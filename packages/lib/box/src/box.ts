@@ -124,11 +124,14 @@ export abstract class Box<P extends PointerTypes = PointerTypes, F extends Field
     write(output: DataOutput): void {Serializer.writeFields(output, this.#fields)}
     serialize(): ArrayBufferLike {
         const output = ByteArrayOutput.create()
-        output.writeInt(this.#creationIndex) // allows to re-load the boxes in the same order as created
+        this.serializeTo(output)
+        return output.toArrayBuffer()
+    }
+    serializeTo(output: DataOutput): void {
+        output.writeInt(this.#creationIndex)
         output.writeString(this.name)
         output.writeBytes(new Int8Array(this.address.uuid.buffer))
         this.write(output)
-        return output.toArrayBuffer()
     }
     toArrayBuffer(): ArrayBufferLike {
         const output = ByteArrayOutput.create()

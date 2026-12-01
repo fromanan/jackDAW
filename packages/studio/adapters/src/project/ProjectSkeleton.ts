@@ -100,9 +100,13 @@ export namespace ProjectSkeleton {
         const output = ByteArrayOutput.create()
         output.writeInt(MAGIC_HEADER_OPEN)
         output.writeInt(FORMAT_VERSION)
-        const boxGraphChunk = boxGraph.toArrayBuffer()
-        output.writeInt(boxGraphChunk.byteLength)
-        output.writeBytes(new Int8Array(boxGraphChunk))
+        const lengthPosition = output.position
+        output.writeInt(0)
+        boxGraph.writeTo(output)
+        const end = output.position
+        output.position = lengthPosition
+        output.writeInt(end - lengthPosition - Int32Array.BYTES_PER_ELEMENT)
+        output.position = end
         return output.toArrayBuffer()
     }
 
@@ -113,10 +117,9 @@ export namespace ProjectSkeleton {
         assert(input.readInt() === FORMAT_VERSION,
             "Deprecated Format")
         const boxGraphChunkLength = input.readInt()
-        const boxGraphChunk = new Int8Array(boxGraphChunkLength)
-        input.readBytes(boxGraphChunk)
+        const boxGraphChunk = input.readChunk(boxGraphChunkLength)
         const boxGraph = new BoxGraph<BoxIO.TypeMap>(Option.wrap(BoxIO.create))
-        boxGraph.fromArrayBuffer(boxGraphChunk.buffer, false)
+        boxGraph.readFrom(boxGraphChunk, false)
         return {boxGraph, mandatoryBoxes: findMandatoryBoxes(boxGraph)}
     }
 

@@ -98,9 +98,8 @@ export class ByteArrayOutput implements DataOutput {
 
     writeBytes(bytes: Int8Array): void {
         this.#ensureSpace(bytes.length)
-        for (let i: int = 0; i < bytes.length; ++i) {
-            this.#view.setInt8(this.#position++, bytes[i])
-        }
+        new Int8Array(this.#view.buffer, this.#view.byteOffset + this.#position, bytes.length).set(bytes)
+        this.#position += bytes.length
     }
 
     writeString(value: string): void {
@@ -119,9 +118,7 @@ export class ByteArrayOutput implements DataOutput {
         if (this.#position + count > capacity) {
             const o = this.#view
             this.#view = new DataView(new ArrayBuffer(nextPowOf2(capacity + count)))
-            for (let i = 0; i < this.#position; i++) {
-                this.#view.setInt8(i, o.getInt8(i))
-            }
+            new Int8Array(this.#view.buffer).set(new Int8Array(o.buffer, o.byteOffset, this.#position))
         }
     }
 }
@@ -222,7 +219,11 @@ export class ByteArrayInput implements DataInput {
 
     #position: int = 0
 
-    constructor(buffer: ArrayBufferLike, byteOffset: int = 0) {this.#view = new DataView(buffer, byteOffset)}
+    constructor(buffer: ArrayBufferLike,
+                byteOffset: int = 0,
+                byteLength?: int) {
+        this.#view = new DataView(buffer, byteOffset, byteLength)
+    }
 
     get position(): int {return this.#position}
 
@@ -271,7 +272,16 @@ export class ByteArrayInput implements DataInput {
     readBoolean(): boolean {return this.readByte() === 1}
 
     readBytes(array: Int8Array): void {
-        for (let i = 0; i < array.length; i++) {array[i] = this.readByte()}
+        if (!this.available(array.length)) {throw new RangeError("Truncated byte array")}
+        array.set(new Int8Array(this.#view.buffer, this.#view.byteOffset + this.#position, array.length))
+        this.#position += array.length
+    }
+
+    readChunk(length: int): ByteArrayInput {
+        if (length < 0 || !this.available(length)) {throw new RangeError("Invalid chunk length")}
+        const chunk = new ByteArrayInput(this.#view.buffer, this.#view.byteOffset + this.#position, length)
+        this.#position += length
+        return chunk
     }
 
     readString(): string {

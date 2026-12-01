@@ -586,19 +586,30 @@ export class BoxGraph<BoxMap = any> {
 
     toArrayBuffer(): ArrayBufferLike {
         const output = ByteArrayOutput.create()
-        const boxes = this.#boxes.values()
-        output.writeInt(boxes.length)
-        boxes.forEach(box => {
-            const buffer = box.serialize()
-            output.writeInt(buffer.byteLength)
-            output.writeBytes(new Int8Array(buffer))
-        })
+        this.writeTo(output)
         return output.toArrayBuffer()
     }
 
+    writeTo(output: ByteArrayOutput): void {
+        const boxes = this.#boxes.values()
+        output.writeInt(boxes.length)
+        boxes.forEach(box => {
+            const lengthPosition = output.position
+            output.writeInt(0)
+            box.serializeTo(output)
+            const end = output.position
+            output.position = lengthPosition
+            output.writeInt(end - lengthPosition - Int32Array.BYTES_PER_ELEMENT)
+            output.position = end
+        })
+    }
+
     fromArrayBuffer(arrayBuffer: ArrayBufferLike, validate: boolean = true): void {
+        this.readFrom(new ByteArrayInput(arrayBuffer), validate)
+    }
+
+    readFrom(input: ByteArrayInput, validate: boolean = true): void {
         assert(this.#boxes.isEmpty(), "Cannot call fromArrayBuffer if boxes is not empty")
-        const input = new ByteArrayInput(arrayBuffer)
         const numBoxes = input.readInt()
         this.beginTransaction()
         const boxes: Array<{
@@ -609,9 +620,7 @@ export class BoxGraph<BoxMap = any> {
         }> = []
         for (let i = 0; i < numBoxes; i++) {
             const length = input.readInt()
-            const int8Array = new Int8Array(length)
-            input.readBytes(int8Array)
-            const boxStream = new ByteArrayInput(int8Array.buffer)
+            const boxStream = input.readChunk(length)
             const creationIndex = boxStream.readInt()
             const name = boxStream.readString() as keyof BoxMap
             const uuid = UUID.fromDataInput(boxStream)

@@ -6,6 +6,18 @@ describe("data helpers", () => {
      * ByteArrayOutput / ByteArrayInput round-trip
      * ------------------------------------------------------------------ */
     describe("ByteArrayOutput ↔ ByteArrayInput", () => {
+        it("bounds a chunk to its declared length and leaves the following bytes readable", () => {
+            const input = new ByteArrayInput(Uint8Array.of(10, 20, 30, 40).buffer, 1)
+            const chunk = input.readChunk(2)
+            expect(chunk.readByte()).toBe(20)
+            expect(() => chunk.readBytes(new Int8Array(2))).toThrow(RangeError)
+            expect(chunk.readByte()).toBe(30)
+            expect(() => chunk.readByte()).toThrow(RangeError)
+            expect(() => input.readChunk(2)).toThrow(RangeError)
+            expect(() => input.readChunk(-1)).toThrow(RangeError)
+            expect(input.readByte()).toBe(40)
+        })
+
         it("correctly serialises and deserialises all primitive types", () => {
             // create an intentionally tiny buffer to exercise auto-growth logic
             const out = ByteArrayOutput.create(8)
