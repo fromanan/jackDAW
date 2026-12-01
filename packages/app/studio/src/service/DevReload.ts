@@ -1,4 +1,4 @@
-import {isNull, Option, RuntimeNotifier, UUID} from "@opendaw/lib-std"
+import {EmptyExec, isNull, Option, RuntimeNotifier, UUID} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {Project, ProjectMeta, ProjectProfile, Workers} from "@opendaw/studio-core"
 import JSZip from "jszip"
@@ -11,8 +11,11 @@ export namespace DevReload {
     const DraftKey = "opendaw.dev-reload.draft"
 
     let approved = false
+    const actions = {request: EmptyExec}
 
     export const isApproved = (): boolean => approved
+    export const canRequest = (): boolean => actions.request !== EmptyExec
+    export const request = (): void => actions.request()
 
     const readRevision = async (): Promise<DevUpdateProtocol.Snapshot> => {
         const response = await fetch(DevUpdateProtocol.RevisionRoute, {
@@ -28,6 +31,10 @@ export namespace DevReload {
         const zip = new JSZip()
         zip.file("project.od", profile.project.toArrayBuffer() as ArrayBuffer)
         zip.file("meta.json", JSON.stringify(profile.meta))
+        if (profile.saved()) {
+            zip.file("uuid", UUID.toString(profile.uuid))
+            zip.file("saved-modified", profile.lastSavedModified)
+        }
         profile.cover.ifSome(bytes => zip.file("cover", bytes))
         await Workers.Opfs.write(path, await zip.generateAsync({type: "uint8array"}))
         sessionStorage.setItem(DraftKey, path)
@@ -52,8 +59,15 @@ export namespace DevReload {
         const project = await data.async("arraybuffer").then(buffer => Project.loadAnyVersion(service, buffer))
         const meta = ProjectMeta.fromJSON(JSON.parse(await metadata.async("string")))
         const cover = zip.file("cover")
-        const profile = new ProjectProfile(UUID.generate(), project, meta,
-            isNull(cover) ? Option.None : Option.wrap(await cover.async("arraybuffer")))
+        const coverBytes = isNull(cover) ? Option.None : Option.wrap(await cover.async("arraybuffer"))
+        const savedUuid = zip.file("uuid")
+        const savedModified = zip.file("saved-modified")
+        if (!isNull(savedUuid) && !isNull(savedModified)) {
+            const uuid = UUID.parse(UUID.asString(await savedUuid.async("string")))
+            const modified = await savedModified.async("string")
+            return Option.wrap(new ProjectProfile(uuid, project, meta, coverBytes, true, Option.wrap(modified)))
+        }
+        const profile = new ProjectProfile(UUID.generate(), project, meta, coverBytes)
         if (!profile.meta.name.endsWith(" (recovered)")) {
             profile.updateMetaData("name", `${profile.meta.name} (recovered)`)
         } else {
@@ -109,6 +123,20 @@ export namespace DevReload {
             approved = true
             location.reload()
         }
+        const confirmRefresh = (headline: string): void => {
+            if (approved || confirming || refreshRequested) {return}
+            confirming = true
+            Dialogs.approve({
+                headline,
+                message: "Refreshing stops playback and can lose unsaved changes. Project edits will be cached locally before reloading. Unsaved Sample Editor changes will be lost.",
+                approveText: "Cache and refresh",
+                cancelText: "Keep editing"
+            }).then(confirm => {
+                confirming = false
+                refreshRequested = confirm
+                if (confirm) {check()}
+            })
+        }
         const poll = async (): Promise<void> => {
             if (refreshRequested) {return refresh()}
             const result = await Promises.tryCatch(readRevision())
@@ -130,17 +158,7 @@ export namespace DevReload {
             const shared = `${update.generation}:${update.shared}`
             if (shared === seenRevision || confirming) {return}
             seenRevision = shared
-            confirming = true
-            Dialogs.approve({
-                headline: "Development update available",
-                message: "Refreshing stops playback and can lose unsaved changes. Project edits will be cached locally before reloading. Unsaved Sample Editor changes will be lost.",
-                approveText: "Cache and refresh",
-                cancelText: "Keep editing"
-            }).then(confirm => {
-                confirming = false
-                refreshRequested = confirm
-                if (confirm) {check()}
-            })
+            confirmRefresh("Development update available")
         }
         const check = (): void => {
             if (busy || approved) {return}
@@ -151,6 +169,7 @@ export namespace DevReload {
                 seenRevision = ""
             }).finally(() => busy = false)
         }
+        actions.request = () => confirmRefresh("Refresh Studio?")
         check()
         window.setInterval(check, 5_000)
     }

@@ -14,6 +14,7 @@ import {NeuralDemux} from "@/service/NeuralDemux.tsx"
 import {NextcloudDialogs} from "@/project/NextcloudDialogs"
 import {openManual} from "@/ui/manuals"
 import {ScreenRecorder} from "@/service/ScreenRecorder"
+import {DevReload} from "@/service/DevReload"
 
 export const populateStudioMenu = (service: StudioService) => {
     const Global = GlobalShortcuts
@@ -182,6 +183,12 @@ export const populateStudioMenu = (service: StudioService) => {
                         icon: IconSymbol.Folder
                     }).setTriggerProcedure(() => RouteLocation.get().navigateTo("/storage")),
                     createDebugMenu(service),
+                    MenuItem.default({
+                        label: "Refresh Studio...",
+                        hidden: !import.meta.env.DEV,
+                        selectable: DevReload.canRequest()
+                    })
+                        .setTriggerProcedure(DevReload.request),
                     MenuItem.default({
                         label: "Record Studio...",
                         icon: IconSymbol.RecordStudio,

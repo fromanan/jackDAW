@@ -13,8 +13,14 @@ class SelectedModifyStrategy implements NoteModifyStrategy {
 
     constructor(tool: NoteDurationModifier) {this.#tool = tool}
 
-    readPosition(adapter: NoteEventBoxAdapter): ppqn {return adapter.position}
+    readPosition(adapter: NoteEventBoxAdapter): ppqn {
+        if (!this.#tool.trimStart) {return adapter.position}
+        const start = (this.#tool.aligned ? this.#tool.reference.position : adapter.position) + this.#tool.deltaDuration
+        const minDuration = this.#tool.unsnapped ? 1 : Math.min(this.#tool.snapping.value(adapter.position), adapter.duration)
+        return Math.max(Math.min(0, adapter.position), Math.min(start, adapter.complete - minDuration))
+    }
     readComplete(adapter: NoteEventBoxAdapter): ppqn {
+        if (this.#tool.trimStart) {return adapter.complete}
         const duration = this.#tool.aligned
             ? (this.#tool.reference.position + this.#tool.reference.duration + this.#tool.deltaDuration) - adapter.position
             : adapter.duration + this.#tool.deltaDuration
@@ -26,8 +32,10 @@ class SelectedModifyStrategy implements NoteModifyStrategy {
     readCent(adapter: NoteEventBoxAdapter): number {return adapter.cent}
     readChance(adapter: NoteEventBoxAdapter): number {return adapter.chance}
     iterateRange<R extends NoteEvent>(regions: EventCollection<R>, from: ppqn, to: ppqn): Iterable<R> {
+        const selected = this.#tool.selection.selected()
         return regions.iterateRange(
-            this.#tool.selection.selected().reduce((from, adapter) => Math.min(from, adapter.position), from), to)
+            selected.reduce((from, adapter) => Math.min(from, adapter.position), from),
+            this.#tool.trimStart ? selected.reduce((to, adapter) => Math.max(to, adapter.complete), to) : to)
     }
 }
 
@@ -38,6 +46,7 @@ type Construct = Readonly<{
     snapping: Snapping
     pointerPulse: ppqn
     reference: NoteEventBoxAdapter
+    trimStart: boolean
 }>
 
 export class NoteDurationModifier implements NoteModifier {
@@ -51,6 +60,7 @@ export class NoteDurationModifier implements NoteModifier {
     readonly #snapping: Snapping
     readonly #pointerPulse: ppqn
     readonly #reference: NoteEventBoxAdapter
+    readonly #trimStart: boolean
 
     readonly #notifier: Notifier<void>
     readonly #selectedModifyStrategy: NoteModifyStrategy
@@ -59,13 +69,14 @@ export class NoteDurationModifier implements NoteModifier {
     #unsnapped: boolean
     #deltaDuration: ppqn
 
-    private constructor({editing, element, selection, snapping, pointerPulse, reference}: Construct) {
+    private constructor({editing, element, selection, snapping, pointerPulse, reference, trimStart}: Construct) {
         this.#editing = editing
         this.#element = element
         this.#selection = selection
         this.#snapping = snapping
         this.#pointerPulse = pointerPulse
         this.#reference = reference
+        this.#trimStart = trimStart
 
         this.#notifier = new Notifier<void>()
         this.#selectedModifyStrategy = new SelectedModifyStrategy(this)
@@ -77,6 +88,7 @@ export class NoteDurationModifier implements NoteModifier {
 
     subscribeUpdate(observer: Observer<void>): Terminable {return this.#notifier.subscribe(observer)}
 
+    get trimStart(): boolean {return this.#trimStart}
     get aligned(): boolean {return this.#aligned}
     get unsnapped(): boolean {return this.#unsnapped}
     get reference(): NoteEventBoxAdapter {return this.#reference}
@@ -92,8 +104,9 @@ export class NoteDurationModifier implements NoteModifier {
 
     update({clientX, ctrlKey: aligned, shiftKey}: Dragging.Event): void {
         const clientRect = this.#element.getBoundingClientRect()
+        const anchor = this.#trimStart ? this.#reference.position : this.#reference.duration
         const deltaDuration: int = this.#snapping
-            .computeDelta(this.#pointerPulse, clientX - clientRect.left, this.#reference.duration, shiftKey)
+            .computeDelta(this.#pointerPulse, clientX - clientRect.left, anchor, shiftKey)
         let change = false
         if (this.#aligned !== aligned) {
             this.#aligned = aligned
@@ -115,13 +128,14 @@ export class NoteDurationModifier implements NoteModifier {
     approve(): void {
         if (this.#deltaDuration === 0) {return}
         const result = this.#selection.selected()
-            .map<{ adapter: NoteEventBoxAdapter, duration: ppqn }>(adapter => ({
-                adapter,
-                duration: this.#selectedModifyStrategy.readComplete(adapter)
-                    - this.#selectedModifyStrategy.readPosition(adapter)
-            }))
-        this.#editing.modify(() => result
-            .forEach(({adapter: {box}, duration}) => box.duration.setValue(duration)))
+            .map(adapter => {
+                const position = this.#selectedModifyStrategy.readPosition(adapter)
+                return {adapter, position, duration: this.#selectedModifyStrategy.readComplete(adapter) - position}
+            })
+        this.#editing.modify(() => result.forEach(({adapter: {box}, position, duration}) => {
+            if (this.#trimStart) {box.position.setValue(position)}
+            box.duration.setValue(duration)
+        }))
         if (this.#reference.box.isAttached()) {NoteDrawDefaults.remember(this.#reference)}
     }
 

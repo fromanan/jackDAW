@@ -5,14 +5,22 @@ import {StudioPreferences} from "./StudioPreferences"
 
 export class BufferUnderrunDetector implements Terminable {
     static readonly CONSECUTIVE_THRESHOLD: int = 10
+    static readonly #MIN_UNDERRUN_RATIO = 0.1
+    static readonly #POLL_INTERVAL_MS = 1_000
+    static readonly #MAX_OBSERVATION_INTERVAL_MS = 3_000
+    static readonly #DIAGNOSTIC_INTERVAL_MS = 5_000
 
     readonly #terminator = new Terminator()
     readonly #pollLifecycle: Terminator
     readonly #playbackStats: AudioPlaybackStats
     readonly #engine: EngineFacade
 
-    #lastValue: int = 0
-    #consecutiveIncreases: int = 0
+    #lastEvents: int = 0
+    #lastUnderrunDuration = 0
+    #lastTotalDuration = 0
+    #consecutiveSevereChecks: int = 0
+    #lastStatsAt = 0
+    #lastDiagnosticAt = Number.NEGATIVE_INFINITY
 
     constructor(playbackStats: AudioPlaybackStats, engine: EngineFacade) {
         this.#playbackStats = playbackStats
@@ -24,44 +32,78 @@ export class BufferUnderrunDetector implements Terminable {
 
     #startPolling(): void {
         this.#pollLifecycle.terminate()
-        this.#lastValue = this.#playbackStats.underrunEvents
-        this.#consecutiveIncreases = 0
-        this.#pollLifecycle.own(Runtime.scheduleInterval(() => this.#poll(), 1000))
+        this.#lastEvents = this.#playbackStats.underrunEvents
+        this.#lastUnderrunDuration = this.#playbackStats.underrunDuration
+        this.#lastTotalDuration = this.#playbackStats.totalDuration
+        this.#consecutiveSevereChecks = 0
+        this.#lastStatsAt = performance.now()
+        this.#pollLifecycle.own(Runtime.scheduleInterval(() => this.#poll(), BufferUnderrunDetector.#POLL_INTERVAL_MS))
     }
 
     #stopPolling(): void {this.#pollLifecycle.terminate()}
 
     #poll(): void {
-        const events = this.#playbackStats.underrunEvents
-        const newUnderruns = events - this.#lastValue
-        this.#consecutiveIncreases = newUnderruns > 0 ? this.#consecutiveIncreases + 1 : 0
-        if (newUnderruns > 0 && StudioPreferences.settings.debug["enable-debug-menu"]) {
-            console.debug("[openDAW audio] Underruns", {
-                newUnderruns,
-                totalUnderruns: events,
-                consecutiveChecks: this.#consecutiveIncreases,
-                playhead: this.#engine.position.getValue(),
-                cpuLoad: this.#engine.cpuLoad.getValue()
-            })
+        const {underrunEvents, underrunDuration, totalDuration} = this.#playbackStats
+        const observedSeconds = totalDuration - this.#lastTotalDuration
+        if (observedSeconds === 0) {return}
+        const now = performance.now()
+        const observationIntervalMs = now - this.#lastStatsAt
+        const newUnderruns = underrunEvents - this.#lastEvents
+        const underrunSeconds = underrunDuration - this.#lastUnderrunDuration
+        this.#lastStatsAt = now
+        this.#lastEvents = underrunEvents
+        this.#lastUnderrunDuration = underrunDuration
+        this.#lastTotalDuration = totalDuration
+        if (observedSeconds < 0 || underrunSeconds < 0 || newUnderruns < 0) {
+            this.#consecutiveSevereChecks = 0
+            return
         }
-        this.#lastValue = events
-        if (this.#consecutiveIncreases >= BufferUnderrunDetector.CONSECUTIVE_THRESHOLD) {
-            this.#consecutiveIncreases = 0
-            this.#handleOverload()
+        const missingRatio = underrunSeconds / observedSeconds
+        const timelyObservation = observationIntervalMs <= BufferUnderrunDetector.#MAX_OBSERVATION_INTERVAL_MS
+        this.#consecutiveSevereChecks = timelyObservation && missingRatio >= BufferUnderrunDetector.#MIN_UNDERRUN_RATIO
+            ? this.#consecutiveSevereChecks + 1 : 0
+        const stopEnabled = StudioPreferences.settings.engine["stop-playback-when-overloading"]
+        const shouldStop = stopEnabled && this.#consecutiveSevereChecks >= BufferUnderrunDetector.CONSECUTIVE_THRESHOLD
+        if (newUnderruns === 0 && underrunSeconds === 0) {return}
+        const stoppingPlayback = shouldStop && this.#handleOverload()
+        const shouldLog = stoppingPlayback || now - this.#lastDiagnosticAt >= BufferUnderrunDetector.#DIAGNOSTIC_INTERVAL_MS
+        if (shouldLog || StudioPreferences.settings.debug["enable-debug-menu"]) {
+            const details = {
+                newUnderruns,
+                totalUnderruns: underrunEvents,
+                underrunSeconds,
+                observedSeconds,
+                missingRatio,
+                observationIntervalMs,
+                timelyObservation,
+                consecutiveSevereChecks: this.#consecutiveSevereChecks,
+                playhead: this.#engine.position.getValue(),
+                documentVisibility: document.visibilityState,
+                sampleRate: this.#engine.sampleRate,
+                browserLatencyMs: {
+                    average: this.#playbackStats.averageLatency * 1_000,
+                    minimum: this.#playbackStats.minimumLatency * 1_000,
+                    maximum: this.#playbackStats.maximumLatency * 1_000
+                },
+                compensationLatencyMs: this.#engine.compensationLatency.getValue() * 1_000,
+                renderTiming: this.#engine.worklet.map(worklet => worklet.renderTiming).unwrapOrNull(),
+                stopEnabled
+            }
+            if (shouldLog) {
+                console.warn(stoppingPlayback ? "[openDAW audio] Stopping playback after sustained dropouts"
+                    : "[openDAW audio] Output underruns detected", details)
+                this.#lastDiagnosticAt = now
+            } else {
+                console.debug("[openDAW audio] Output underruns detected", details)
+            }
         }
     }
 
-    #handleOverload(): void {
-        if (!StudioPreferences.settings.engine["stop-playback-when-overloading"]) {return}
-        console.warn("[openDAW audio] Stopping playback after repeated underruns", {
-            totalUnderruns: this.#lastValue,
-            consecutiveChecks: BufferUnderrunDetector.CONSECUTIVE_THRESHOLD,
-            playhead: this.#engine.position.getValue(),
-            cpuLoad: this.#engine.cpuLoad.getValue()
-        })
+    #handleOverload(): boolean {
+        if (!this.#engine.stopOnOverload()) {return false}
         this.#stopPolling()
-        this.#engine.stopOnOverload()
         RuntimeNotifier.notify({message: "Audio dropout. Playback stopped.", icon: "Info"})
+        return true
     }
 
     terminate(): void {this.#terminator.terminate()}

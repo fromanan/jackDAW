@@ -56,7 +56,7 @@ export class ErrorHandler {
     }
 
     #looksLikeExtension(error: ErrorInfo): boolean {
-        if (document.scripts.length > 1) {return true}
+        if (!import.meta.env.DEV && document.scripts.length > 1) {return true}
         if (ExtensionPatterns.some(pattern =>
             error.message?.includes(pattern) || error.stack?.includes(pattern))) {return true}
         // Safari content scripts (Vimari et al.) inject into an isolated world,

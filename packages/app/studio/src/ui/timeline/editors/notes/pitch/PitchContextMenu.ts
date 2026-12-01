@@ -23,8 +23,7 @@ export const installContextMenu =
         ContextMenu.subscribe(element, (collector: ContextMenu.Collector) => {
             const target = capturing.captureEvent(collector.client)
             if (isNull(target)) {return}
-            if ((target.type === "note-end" || target.type === "note-position")
-                && !selection.isSelected(target.event)) {
+            if (target.type !== "loop-duration" && !selection.isSelected(target.event)) {
                 selection.deselectAll()
                 selection.select(target.event)
             }

@@ -81,3 +81,44 @@ describe("NoteGrouping", () => {
         project.terminate()
     })
 })
+
+describe("note start resize", () => {
+    it("moves the start, keeps the end fixed, and undoes both values together", async () => {
+        const {project, selection, adapters: [note]} = await createChord()
+        const {TimelineRange} = await import("@opendaw/studio-core")
+        const {Snapping} = await import("@/ui/timeline/Snapping")
+        const {NoteDurationModifier} = await import("./NoteDurationModifier")
+        const range = new TimelineRange({padding: 0})
+        range.maxUnits = 3840
+        range.width = 3840
+        range.showAll()
+        const {createPitchEventCapturing} = await import("./pitch/PitchEventCapturing")
+        const capture = createPitchEventCapturing(
+            {getBoundingClientRect: () => ({left: 0, top: 0})} as never,
+            {yToPitch: () => note.pitch} as never,
+            range,
+            {offset: 0, loopDuration: 3840, content: note.collection.unwrap("note collection")} as never
+        )
+        expect(capture.captureLocalPoint(range.unitToX(1), 0)?.type).toBe("note-start")
+        expect(capture.captureLocalPoint(range.unitToX(480), 0)?.type).toBe("note-position")
+        expect(capture.captureLocalPoint(range.unitToX(959), 0)?.type).toBe("note-end")
+        selection.select(note)
+        const modifier = NoteDurationModifier.create({
+            editing: project.editing,
+            element: {getBoundingClientRect: () => ({left: 0})} as never,
+            selection,
+            snapping: new Snapping(range),
+            pointerPulse: note.position,
+            reference: note,
+            trimStart: true
+        })
+        modifier.update({clientX: range.unitToX(240), clientY: 0, shiftKey: true, altKey: false, ctrlKey: false})
+        expect(modifier.selectedModifyStrategy().readPosition(note)).toBe(240)
+        expect(modifier.selectedModifyStrategy().readComplete(note)).toBe(960)
+        modifier.approve()
+        expect([note.position, note.duration, note.complete]).toEqual([240, 720, 960])
+        project.editing.undo()
+        expect([note.position, note.duration, note.complete]).toEqual([0, 960, 960])
+        project.terminate()
+    })
+})

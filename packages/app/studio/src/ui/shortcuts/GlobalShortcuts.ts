@@ -56,7 +56,7 @@ export const GlobalShortcutsFactory = ShortcutValidator.validate({
         description: "Start recording"
     },
     "restart-recording": {
-        shortcut: Shortcut.of(Key.KeyR, {ctrl}),
+        shortcut: Shortcut.of(Key.KeyR, {ctrl, alt}),
         description: "Restart recording (deletes recordings and starts over)"
     },
     "start-recording-direct": {

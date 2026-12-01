@@ -1,5 +1,7 @@
-import {describe, expect, it} from "vitest"
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest"
+import {BufferUnderrunDetector} from "./BufferUnderrunDetector"
 import {DefaultObservableValue, isDefined, MutableObservableOption, Terminable, UUID} from "@opendaw/lib-std"
+import {AudioContexts} from "./AudioContexts"
 import {EngineFacade} from "./EngineFacade"
 import type {EngineWorklet} from "./EngineWorklet"
 
@@ -29,6 +31,10 @@ const createFakeWorklet = () => {
         context: {state: "running"},
         play: () => calls.push("play"),
         stop: (reset: boolean) => calls.push(`stop:${reset}`),
+        stopOnOverload: () => {
+            calls.push("stop:false")
+            return true
+        },
         setPosition: (position: number) => calls.push(`position:${position}`),
         prepareRecordingState: (countIn: boolean) => calls.push(`record:${countIn}`),
         stopRecording: () => calls.push("stopRecording"),
@@ -89,7 +95,8 @@ describe("EngineFacade transport lock", () => {
         const lock = facade.lockTransport()
         facade.stopRecording()
         facade.panic()
-        expect(worklet.calls).toEqual(["stopRecording", "panic"])
+        facade.stopOnOverload()
+        expect(worklet.calls).toEqual(["stopRecording", "panic", "stop:false"])
         lock.terminate()
     })
     it("gives control back on release and disarms the released lock", () => {
@@ -136,6 +143,125 @@ describe("EngineFacade transport lock", () => {
         first.terminate()
         expect(facade.transportLocked.getValue()).toBe(true)
         second.terminate()
+    })
+})
+
+describe("EngineFacade playback while audio resumes", () => {
+    afterEach(() => vi.restoreAllMocks())
+    it("only starts playback for the latest request", async () => {
+        const {facade, worklet} = createFacade()
+        const resume = Promise.withResolvers<boolean>()
+        vi.spyOn(AudioContexts, "resume").mockReturnValue(resume.promise)
+        worklet.context.state = "suspended"
+        facade.play()
+        facade.play()
+        resume.resolve(true)
+        await resume.promise
+        expect(worklet.calls).toEqual(["play"])
+    })
+    it("cancels pending playback when the overload guard pauses the transport", async () => {
+        const {facade, worklet} = createFacade()
+        const resume = Promise.withResolvers<boolean>()
+        vi.spyOn(AudioContexts, "resume").mockReturnValue(resume.promise)
+        worklet.context.state = "suspended"
+        facade.play()
+        facade.stopOnOverload()
+        resume.resolve(true)
+        await resume.promise
+        expect(worklet.calls).toEqual(["stop:false"])
+    })
+    it("cancels pending playback when the worklet is released", async () => {
+        const {facade, worklet} = createFacade()
+        const resume = Promise.withResolvers<boolean>()
+        vi.spyOn(AudioContexts, "resume").mockReturnValue(resume.promise)
+        worklet.context.state = "suspended"
+        facade.play()
+        facade.releaseWorklet()
+        resume.resolve(true)
+        await resume.promise
+        expect(worklet.calls).toEqual([])
+    })
+})
+
+describe("Audio dropout protection", () => {
+    const setup = () => {
+        const {facade, worklet} = createFacade()
+        const stats = {
+            underrunEvents: 1_700,
+            underrunDuration: 50,
+            totalDuration: 3_000,
+            averageLatency: 0,
+            minimumLatency: 0,
+            maximumLatency: 0,
+            resetLatency: () => {},
+            toJSON: () => ({})
+        } satisfies AudioPlaybackStats
+        const detector = new BufferUnderrunDetector(stats, facade)
+        const sample = (missingSeconds: number, newEvents = 20) => {
+            stats.underrunEvents += newEvents
+            stats.underrunDuration += missingSeconds
+            stats.totalDuration += 1
+            vi.advanceTimersByTime(1_000)
+        }
+        worklet.isPlaying.setValue(true)
+        return {facade, worklet, detector, sample}
+    }
+
+    beforeEach(() => {
+        vi.useFakeTimers()
+        vi.spyOn(console, "warn").mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+        vi.useRealTimers()
+        vi.restoreAllMocks()
+    })
+
+    it("keeps playback running through frequent brief underruns", () => {
+        const {worklet, detector, sample} = setup()
+        for (let check = 0; check < 12; check++) {sample(0.02)}
+        expect(worklet.calls).toEqual([])
+        detector.terminate()
+    })
+
+    it("logs missing audio that extends an existing underrun without repeating every poll", () => {
+        const {detector, sample} = setup()
+        sample(0.02, 1)
+        sample(0.03, 0)
+        sample(0.04, 0)
+        expect(console.warn).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(4_000)
+        sample(0.05, 0)
+        expect(console.warn).toHaveBeenCalledTimes(2)
+        expect(console.warn).toHaveBeenLastCalledWith("[openDAW audio] Output underruns detected",
+            expect.objectContaining({newUnderruns: 0, totalUnderruns: 1_701, missingRatio: expect.any(Number)}))
+        detector.terminate()
+    })
+
+    it("does not carry a severe-underrun streak across a stale statistics gap", () => {
+        const {worklet, detector, sample} = setup()
+        for (let check = 0; check < 9; check++) {sample(0.2)}
+        vi.advanceTimersByTime(4_000)
+        sample(0.2)
+        expect(worklet.calls).toEqual([])
+        detector.terminate()
+    })
+
+    it("stops for sustained missing audio, then allows a seek and restarts from current stats", () => {
+        const {facade, worklet, detector, sample} = setup()
+        for (let check = 0; check < 9; check++) {sample(0.2)}
+        vi.advanceTimersByTime(1_000)
+        expect(worklet.calls).toEqual([])
+        sample(0.2)
+        expect(worklet.calls).toEqual(["stop:false"])
+        worklet.isPlaying.setValue(false)
+        facade.setPosition(1920)
+        facade.play()
+        worklet.isPlaying.setValue(true)
+        vi.advanceTimersByTime(10_000)
+        for (let check = 0; check < 9; check++) {sample(0.2)}
+        expect(worklet.calls).toEqual(["stop:false", "position:1920", "play"])
+        detector.terminate()
     })
 })
 

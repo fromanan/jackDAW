@@ -7,6 +7,7 @@ import {NoteEventBoxAdapter} from "@opendaw/studio-adapters"
 import {NoteEventOwnerReader} from "@/ui/timeline/editors/EventOwnerReader.ts"
 
 export type PitchCaptureTarget =
+    | { type: "note-start", event: NoteEventBoxAdapter }
     | { type: "note-end", event: NoteEventBoxAdapter }
     | { type: "note-position", event: NoteEventBoxAdapter }
     | { type: "loop-duration", reader: NoteEventOwnerReader }
@@ -22,12 +23,15 @@ export const createPitchEventCapturing = (element: Element,
             const localPosition = Math.floor(range.xToUnit(x)) - offset
             const event = reader.content.events.lowerEqual(localPosition, event => event.pitch === pitch)
             if (isDefined(event)) {
-                if (Math.abs(range.unitToX(event.complete + offset) - x) < PointerRadiusDistance) {
-                    return {event, type: "note-end"}
-                }
+                const start = range.unitToX(event.position + offset)
+                const end = range.unitToX(event.complete + offset)
+                const edgeWidth = Math.min(PointerRadiusDistance, (end - start) / 3)
                 if (localPosition < event.complete) {
+                    if (x - start < edgeWidth) {return {event, type: "note-start"}}
+                    if (end - x < edgeWidth) {return {event, type: "note-end"}}
                     return {event, type: "note-position"}
                 }
+                if (Math.abs(end - x) < PointerRadiusDistance) {return {event, type: "note-end"}}
             }
             return Math.abs(range.unitToX(reader.loopDuration + offset) - x) < PointerRadiusDistance
                 ? {reader, type: "loop-duration"}

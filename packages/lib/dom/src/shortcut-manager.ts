@@ -123,7 +123,8 @@ export class Shortcut {
         if (typeof ctrl !== "boolean") {return Option.None}
         if (typeof shift !== "boolean") {return Option.None}
         if (typeof alt !== "boolean") {return Option.None}
-        return Option.wrap(new Shortcut(code, ctrl, shift, alt))
+        const shortcut = new Shortcut(code, ctrl, shift, alt)
+        return ReservedShortcuts.isReserved(shortcut) ? Option.None : Option.wrap(shortcut)
     }
 
     static resolveCode(event: KeyboardEvent): string {
@@ -288,7 +289,14 @@ export namespace ReservedShortcuts {
     export const Cut = Shortcut.of(Key.KeyX, {ctrl: true})
     export const Paste = Shortcut.of(Key.KeyV, {ctrl: true})
 
-    const all: ReadonlyArray<Shortcut> = [Copy, Cut, Paste]
+    const all: ReadonlyArray<Shortcut> = [
+        Copy, Cut, Paste,
+        Shortcut.of(Key.KeyR, {ctrl: true}),
+        Shortcut.of(Key.KeyR, {ctrl: true, shift: true}),
+        Shortcut.of(Key.F5),
+        Shortcut.of(Key.F5, {ctrl: true}),
+        Shortcut.of(Key.F5, {shift: true})
+    ]
 
     export const isReserved = (shortcut: Shortcut): boolean => all.some(reserved => reserved.equals(shortcut))
 }

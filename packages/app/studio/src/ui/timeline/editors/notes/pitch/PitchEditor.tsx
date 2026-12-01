@@ -50,6 +50,7 @@ import {ContentEditorShortcuts} from "@/ui/shortcuts/ContentEditorShortcuts"
 const className = Html.adoptStyleSheet(css, "PitchEditor")
 
 const CursorMap = {
+    "note-start": "w-resize",
     "note-end": "e-resize",
     "note-position": "default",
     "loop-duration": "ew-resize"
@@ -271,7 +272,7 @@ export const PitchEditor = ({
                 })
                 modifier.subscribePitchChanged(pitch => auditionNote(pitch, duration, velocity))
                 return modifyContext.startModifier(modifier)
-            } else if (target.type === "note-end") {
+            } else if (target.type === "note-start" || target.type === "note-end") {
                 const noteEventBoxAdapter = target.event
                 const {pitch, duration, velocity} = noteEventBoxAdapter
                 auditionNote(pitch, duration, velocity)
@@ -281,7 +282,8 @@ export const PitchEditor = ({
                     selection,
                     pointerPulse: range.xToUnit(event.clientX - clientRect.left),
                     snapping,
-                    reference: target.event
+                    reference: target.event,
+                    trimStart: target.type === "note-start"
                 }))
             } else {
                 return panic("Unknown capture")
