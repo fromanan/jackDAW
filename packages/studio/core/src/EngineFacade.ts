@@ -142,8 +142,18 @@ export class EngineFacade implements Engine {
     #play(): void {
         this.#worklet.ifSome(worklet => {
             const context = worklet.context as AudioContext
+            console.debug("[openDAW transport] Play requested", {
+                contextState: context.state,
+                playhead: this.#position.getValue(),
+                sampleRate: context.sampleRate,
+                baseLatency: context.baseLatency,
+                outputLatency: context.outputLatency
+            })
             if (context.state === "suspended") {
-                AudioContexts.resume(context).then(resumed => {if (resumed) {worklet.play()}})
+                AudioContexts.resume(context).then(resumed => {
+                    console.debug("[openDAW transport] Audio context resume", {resumed, contextState: context.state})
+                    if (resumed) {worklet.play()}
+                })
             } else {
                 worklet.play()
             }
@@ -179,6 +189,7 @@ export class EngineFacade implements Engine {
     restart(): void {
         this.#worklet.ifSome(worklet => worklet.dispatchEvent(new ErrorEvent("error", {error: new Error("Restart requested")})))
     }
+    stopOnOverload(): void {this.#stop(false)}
     sleep(): void {this.#worklet.ifSome(worklet => worklet.sleep())}
     wake(): void {this.#worklet.ifSome(worklet => worklet.wake())}
     loadClickSound(index: 0 | 1, data: AudioData): void {

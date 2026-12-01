@@ -5,10 +5,19 @@ import crossOriginIsolation from "vite-plugin-cross-origin-isolation"
 import viteCompression from "vite-plugin-compression"
 import {BuildInfo} from "./src/BuildInfo"
 import {existsSync} from "node:fs"
+import {relative, sep} from "node:path"
+import {DevServerDiagnostics} from "./dev/DevServerDiagnostics"
+import {DevUpdateProtocol} from "./src/service/DevUpdateProtocol"
 
 export default defineConfig(({command}) => {
     const uuid = generateUUID()
-    console.debug(uuid)
+    const diagnostics = DevServerDiagnostics.create()
+    const state = {revision: 0, shared: 0}
+    const scoped = new Map<DevUpdateProtocol.Scope, number>()
+    const owners = new Map<string, DevUpdateProtocol.Scope>()
+    for (const scope of DevUpdateProtocol.Scope.options) {
+        for (const file of DevUpdateProtocol.Scopes[scope]) {owners.set(file, scope)}
+    }
 
     const env = process.env.NODE_ENV as BuildInfo["env"]
     const date = Date.now()
@@ -57,6 +66,7 @@ export default defineConfig(({command}) => {
             target: "esnext"
         },
         clearScreen: false,
+        customLogger: command === "serve" ? diagnostics.logger : undefined,
         server: {
             port: 8080,
             host: certsExist ? true : "localhost", // network-reachable only over HTTPS
@@ -76,9 +86,8 @@ export default defineConfig(({command}) => {
             proxy: {
                 "/manuals": {target: `${certsExist ? "https" : "http"}://localhost:8081`, secure: false}
             },
-            hmr: {
-                overlay: false
-            }
+            hmr: {overlay: false},
+            ws: false
         },
         preview: {
             port: 8080,
@@ -94,6 +103,39 @@ export default defineConfig(({command}) => {
             }
         },
         plugins: [
+            command === "serve" && diagnostics.plugin,
+            {
+                name: "opendaw-dev-revision",
+                transformIndexHtml(_html, context) {
+                    return context.server ? [{
+                        tag: "meta", attrs: {name: DevUpdateProtocol.BaselineMeta, content: `${uuid}:${state.revision}`},
+                        injectTo: "head"
+                    }] : []
+                },
+                configureServer(server) {
+                    const buildInfoPath = resolve(__dirname, "public", "build-info.json")
+                    server.watcher.add([
+                        resolve(__dirname, "../../studio/core/dist"),
+                        resolve(__dirname, "../../studio/core-wasm/dist")
+                    ])
+                    server.watcher.on("all", (event, file) => {
+                        if (event === "addDir" || event === "unlinkDir" || resolve(file) === buildInfoPath
+                            || /\.(?:map|d\.ts|test\.tsx?)$/.test(file)) {return}
+                        const path = `/${relative(__dirname, file).split(sep).join("/")}`
+                        const owner = owners.get(path)
+                        if (event !== "unlink" && owner) {scoped.set(owner, ++state.revision)}
+                        else {state.shared = ++state.revision}
+                    })
+                    server.middlewares.use(DevUpdateProtocol.RevisionRoute, (_request, response) => {
+                        response.setHeader("Content-Type", "application/json")
+                        response.setHeader("Cache-Control", "no-store")
+                        const snapshot: DevUpdateProtocol.Snapshot = {
+                            generation: uuid, ...state, changed: Array.from(scoped)
+                        }
+                        response.end(JSON.stringify(snapshot))
+                    })
+                }
+            },
             crossOriginIsolation(),
             viteCompression({
                 algorithm: "brotliCompress",
@@ -169,22 +211,14 @@ export default defineConfig(({command}) => {
                 }
             },
             {
-                name: "spa",
+                name: "overlay-preview-route",
                 configureServer(server) {
-                    server.middlewares.use((req, res, next) => {
-                        const url: string | undefined = req.url
-                        if (url !== undefined && url.startsWith("/manuals")) {return next()}
-                        if (url !== undefined && url.indexOf(".") === -1 && !url.startsWith("/@vite/")) {
-                            if (url === "/overlay-preview") {
-                                const previewPath = resolve(__dirname, "overlay-preview.html")
-                                res.end(readFileSync(previewPath))
-                            } else {
-                                const indexPath = resolve(__dirname, "index.html")
-                                res.end(readFileSync(indexPath))
-                            }
-                        } else {
-                            next()
+                    server.middlewares.use((request, _response, next) => {
+                        const url = request.url
+                        if (url === "/overlay-preview" || url?.startsWith("/overlay-preview?")) {
+                            request.url = url.replace("/overlay-preview", "/overlay-preview.html")
                         }
+                        next()
                     })
                 }
             }

@@ -66,6 +66,7 @@ export namespace PreferencesPageLabels {
             label: "Editing",
             fields: {
                 "overlapping-regions-behaviour": "Overlapping regions behaviour",
+                "autosave": "Autosave saved projects",
                 "show-clipboard-menu": "Show clipboard menu (Cut, Copy, Paste)"
             }
         },

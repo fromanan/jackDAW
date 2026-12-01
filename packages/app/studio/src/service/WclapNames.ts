@@ -2,7 +2,7 @@
 export namespace WclapNames {
     const isWordCharacter = (char: string): boolean => /[\p{L}\p{N}]/u.test(char)
 
-    export const distinct = (names: ReadonlyArray<string>): ReadonlyArray<string> => {
+    const defaultDistinct = (names: ReadonlyArray<string>): ReadonlyArray<string> => {
         if (names.length < 2) {return names}
         const shortest = names.reduce((min, name) => name.length < min.length ? name : min)
         const common = Array.from(shortest).findIndex((char, index) => names.some(name => name[index] !== char))
@@ -12,4 +12,10 @@ export namespace WclapNames {
         const stripped = names.map(name => name.substring(cut).replace(/^[^\p{L}\p{N}]+/u, ""))
         return stripped.some(name => name.length === 0) ? names : stripped
     }
+
+    const implementation = {distinct: defaultDistinct}
+
+    export const distinct: typeof defaultDistinct = names => implementation.distinct(names)
+
+    export const replaceDistinct = (replacement: typeof defaultDistinct): void => {implementation.distinct = replacement}
 }

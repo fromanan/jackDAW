@@ -1,3 +1,4 @@
+import {DevReload} from "@/service/DevReload"
 import {
     asInstanceOf,
     DefaultObservableValue,
@@ -7,6 +8,7 @@ import {
     int,
     isAbsent,
     isDefined,
+    isNull,
     MutableObservableOption,
     Notifier,
     Nullable,
@@ -49,7 +51,7 @@ import {AudioOutputDevice} from "@/audio/AudioOutputDevice"
 import {FooterLabel} from "@/service/FooterLabel"
 import {PPQN} from "@opendaw/lib-dsp"
 import {AnimationFrame, Browser, ConsoleCommands, Dragging, Files} from "@opendaw/lib-dom"
-import {Promises} from "@opendaw/lib-runtime"
+import {Promises, Runtime} from "@opendaw/lib-runtime"
 import {DawProjectClaps} from "./DawProjectClaps"
 import {ExportConfiguration, InstrumentFactories, SampleLoader} from "@opendaw/studio-adapters"
 import {Address} from "@opendaw/lib-box"
@@ -62,7 +64,6 @@ import {
     CloudAuthManager,
     DawProjectService,
     EngineFacade,
-    EngineWorklet,
     ExternalLib,
     FilePickerAcceptTypes,
     GlobalSampleLoaderManager,
@@ -151,6 +152,7 @@ export class StudioService implements ProjectEnv {
     readonly assetCache: AssetCache
     readonly sampleEditor: SampleEditorService
     readonly recovery = new Recovery(() => this.#projectProfileService.getValue(), this)
+    readonly recoveryReady: Promise<void>
     readonly engine = new EngineFacade()
     readonly engineErrors = new Notifier<Event>()
     readonly presets = new PresetService(this)
@@ -220,7 +222,7 @@ export class StudioService implements ProjectEnv {
         this.#listenProject()
         this.#installConsoleCommands()
         this.#configBeforeUnload()
-        this.#checkRecovery()
+        this.recoveryReady = this.#checkRecovery()
         this.#listenPreferences()
     }
 
@@ -529,6 +531,28 @@ export class StudioService implements ProjectEnv {
             if (optProfile.nonEmpty()) {
                 const profile = optProfile.unwrap()
                 const {project, meta} = profile
+                const canAutosave = () => this.#projectProfileService.getValue().contains(profile)
+                    && StudioPreferences.settings.editing.autosave
+                    && isNull(document.querySelector(":active"))
+                let autosavePending = false
+                let autosaveFailed = false
+                lifeTime.own(Runtime.scheduleInterval(() => {
+                    if (autosavePending || !StudioPreferences.settings.editing.autosave) {return}
+                    autosavePending = true
+                    profile.autosave(canAutosave)
+                        .then(saved => {if (saved) {autosaveFailed = false}})
+                        .catch(error => {
+                            if (autosaveFailed) {return}
+                            autosaveFailed = true
+                            console.warn("Could not autosave project", error)
+                            RuntimeNotifier.notify({
+                                message: error instanceof Errors.Warning
+                                    ? error.message : "Could not autosave project. Try saving manually.",
+                                icon: "Warning"
+                            })
+                        })
+                        .finally(() => autosavePending = false)
+                }, 5_000))
                 console.debug(`switch to %c${meta.name}%c`, "color: hsl(25, 69%, 63%)", "color: inherit")
                 const {timelineBox, timelineBoxAdapter, userEditingManager} = project
                 range.showUnitInterval(0, PPQN.fromSignature(9, 1))
@@ -562,25 +586,17 @@ export class StudioService implements ProjectEnv {
                 } else {
                     this.timeline.clips.count.setValue(3)
                 }
-                let screen: Nullable<Workspace.ScreenKeys> = null
                 const restart: RestartWorklet = {
                     unload: async (event: unknown) => {
                         if (event instanceof Event) {this.engineErrors.notify(event)}
-                        screen = this.layout.screen.getValue()
-                        // we need to restart the screen to subscribe to new broadcaster instances
                         this.switchScreen(null)
                         this.engine.releaseWorklet()
                         return Dialogs.info({
                             headline: "Audio-Engine Error",
-                            message: String(safeRead(event, "error", "message") ?? "Unknown error"),
-                            okText: "Restart Engine",
+                            message: `Something went wrong with the audio engine. Refresh the page to try again.\n\n${String(safeRead(event, "error", "message") ?? "Unknown error")}`,
+                            okText: "OK",
                             cancelable: false
                         })
-                    },
-                    load: (engine: EngineWorklet) => {
-                        if (!this.#projectProfileService.getValue().contains(profile)) {return}
-                        this.engine.setWorklet(engine)
-                        this.switchScreen(screen)
                     },
                     failedToStart: (event: unknown) => {
                         WasmEngine.probe(this.audioContext)
@@ -590,8 +606,7 @@ export class StudioService implements ProjectEnv {
                         this.engine.releaseWorklet()
                         Dialogs.show({
                             headline: "Audio-Engine Error",
-                            content: "This machine cannot run the audio engine.",
-                            excludeOk: true,
+                            content: "Something went wrong while starting the audio engine. Refresh the page to try again.",
                             cancelable: false
                         }).catch(EmptyExec)
                     }
@@ -606,7 +621,7 @@ export class StudioService implements ProjectEnv {
                     this.layout.screen.setValue("dashboard")
                     Dialogs.info({
                         headline: "Audio-Engine Error",
-                        message: `Could not start the audio engine. Your browser may not support all required features. (${Errors.toString(error)})`,
+                        message: `Something went wrong while starting the audio engine. Refresh the page to try again. (${Errors.toString(error)})`,
                         okText: "OK",
                         cancelable: false
                     }).finally()
@@ -659,21 +674,22 @@ export class StudioService implements ProjectEnv {
     }
 
     #configBeforeUnload(): void {
-        if (Browser.isLocalHost()) {return}
         window.addEventListener("beforeunload", (event: Event) => {
-            if (!navigator.onLine) {event.preventDefault()}
+            if (import.meta.env.DEV && DevReload.isApproved()) {return}
+            if (!navigator.onLine && !Browser.isLocalHost()) {event.preventDefault()}
             if ((this.hasProfile && this.profile.hasUnsavedChanges()) || this.sampleEditor.hasUnsavedChanges) {
                 event.preventDefault()
             }
         })
     }
 
-    #checkRecovery(): void {
-        this.recovery.restoreProfile().then(optProfile => {
-            if (optProfile.nonEmpty()) {
-                this.#projectProfileService.setValue(optProfile)
+    #checkRecovery(): Promise<void> {
+        return this.recovery.restoreProfile().then(async optProfile => {
+            const recovered = optProfile.isEmpty() && import.meta.env.DEV ? await DevReload.restore(this) : optProfile
+            if (recovered.nonEmpty() && !this.hasProfile) {
+                this.#projectProfileService.setValue(recovered)
             }
-        }, EmptyExec)
+        }).catch(console.warn)
     }
 
     #listenPreferences(): void {

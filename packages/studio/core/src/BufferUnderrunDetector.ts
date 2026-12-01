@@ -33,7 +33,17 @@ export class BufferUnderrunDetector implements Terminable {
 
     #poll(): void {
         const events = this.#playbackStats.underrunEvents
-        this.#consecutiveIncreases = events > this.#lastValue ? this.#consecutiveIncreases + 1 : 0
+        const newUnderruns = events - this.#lastValue
+        this.#consecutiveIncreases = newUnderruns > 0 ? this.#consecutiveIncreases + 1 : 0
+        if (newUnderruns > 0 && StudioPreferences.settings.debug["enable-debug-menu"]) {
+            console.debug("[openDAW audio] Underruns", {
+                newUnderruns,
+                totalUnderruns: events,
+                consecutiveChecks: this.#consecutiveIncreases,
+                playhead: this.#engine.position.getValue(),
+                cpuLoad: this.#engine.cpuLoad.getValue()
+            })
+        }
         this.#lastValue = events
         if (this.#consecutiveIncreases >= BufferUnderrunDetector.CONSECUTIVE_THRESHOLD) {
             this.#consecutiveIncreases = 0
@@ -43,8 +53,14 @@ export class BufferUnderrunDetector implements Terminable {
 
     #handleOverload(): void {
         if (!StudioPreferences.settings.engine["stop-playback-when-overloading"]) {return}
+        console.warn("[openDAW audio] Stopping playback after repeated underruns", {
+            totalUnderruns: this.#lastValue,
+            consecutiveChecks: BufferUnderrunDetector.CONSECUTIVE_THRESHOLD,
+            playhead: this.#engine.position.getValue(),
+            cpuLoad: this.#engine.cpuLoad.getValue()
+        })
         this.#stopPolling()
-        this.#engine.sleep()
+        this.#engine.stopOnOverload()
         RuntimeNotifier.notify({message: "Audio dropout. Playback stopped.", icon: "Info"})
     }
 

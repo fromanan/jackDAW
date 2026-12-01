@@ -6,6 +6,8 @@ openDAW stores everything locally on your device. There is no account and no ser
 
 Projects, samples and soundfonts are saved in your browser's [private file system](/manuals/private-file-system) (OPFS), a storage area that belongs to opendaw.studio on your device. Save your project with **Ctrl/Cmd + S** or via **openDAW menu > Save**. Saved projects appear in the **Projects** list on the dashboard, where you can reopen, rename or delete them. **Save As...** creates a copy under a new name, and **Save as Template...** stores the current project as a starting point for new ones.
 
+After your first save, openDAW saves pending edits automatically when the project is idle. Autosave waits until playback and recording stop. To turn it off, go to **Preferences > Studio UI > Editing > Autosave saved projects**. Use **Ctrl/Cmd + S** to save immediately.
+
 Because this storage belongs to the browser, it is also cleared with it: deleting site data, uninstalling the browser or switching to another device or browser profile means your projects will not be there. For anything you care about, keep a backup.
 
 ## Backing up to your own cloud

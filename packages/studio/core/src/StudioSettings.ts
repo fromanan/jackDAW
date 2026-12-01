@@ -78,10 +78,12 @@ export const StudioSettingsSchema = z.object({
     }),
     "editing": z.object({
         "overlapping-regions-behaviour": z.enum(OverlappingRegionsBehaviourOptions),
-        "show-clipboard-menu": z.boolean()
+        "show-clipboard-menu": z.boolean(),
+        "autosave": z.boolean().catch(true)
     }).default({
         "overlapping-regions-behaviour": "clip",
-        "show-clipboard-menu": false
+        "show-clipboard-menu": false,
+        "autosave": true
     }),
     "webclap": z.object({
         "default-zoom": z.union(WclapZoomOptions.map(value => z.literal(value))).catch(({input}) => nearestWclapZoom(input))

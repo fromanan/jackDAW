@@ -8,6 +8,7 @@ if (localStorage.getItem("opendaw-suppress-unload-guard") !== null) {
 import {App} from "@/ui/App.tsx"
 import {EmptyExec, isDefined, panic, Progress, RuntimeNotification, RuntimeNotifier, UUID} from "@opendaw/lib-std"
 import {StudioService} from "@/service/StudioService"
+import {DevReload} from "@/service/DevReload"
 import {SampleMetaData, SoundfontMetaData} from "@opendaw/studio-adapters"
 import {Dialogs} from "@/ui/components/dialogs.tsx"
 import {installCursors} from "@/ui/Cursors.ts"
@@ -234,8 +235,9 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
                 clearInterval(checkUpdates)
             }
         }, 5_000)
-    } else {
-        console.debug("No production checks (build version & updates).")
+    } else if (import.meta.env.DEV) {
+        await service.recoveryReady
+        DevReload.install(service)
     }
     if (Browser.isFirefox()) {
         const persisted = await Promises.tryCatch(navigator.storage.persisted())

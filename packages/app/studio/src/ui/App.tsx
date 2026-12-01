@@ -36,6 +36,7 @@ import {DemoModeRoute, DevicePreviewRoute} from "@/service/StudioNavigation"
 import {SampleEditorPage} from "@/ui/pages/SampleEditorPage"
 import {SampleEditorRoute} from "@/service/SampleEditorService"
 import {ContestPage} from "@/ui/pages/contest/ContestPage"
+import {DevScopedUpdates} from "@/service/DevScopedUpdates"
 
 const StandaloneRoutes: ReadonlySet<string> = new Set([SampleEditorRoute])
 
@@ -71,9 +72,9 @@ export const App = (service: StudioService) => {
                     {path: "/preferences", factory: PreferencesPage},
                     {path: "/storage", factory: StoragePage},
                     {path: "/storage/samples", factory: SampleFormatsPage},
-                    {path: "/imprint", factory: ImprintPage},
-                    {path: "/privacy", factory: PrivacyPage},
-                    {path: "/manifesto", factory: ManifestoPage},
+                    {path: "/imprint", factory: DevScopedUpdates.page("ImprintPage", ImprintPage)},
+                    {path: "/privacy", factory: DevScopedUpdates.page("PrivacyPage", PrivacyPage)},
+                    {path: "/manifesto", factory: DevScopedUpdates.page("ManifestoPage", ManifestoPage)},
                     {path: "/changelog", factory: ChangelogPage},
                     {path: "/icons", factory: IconsPage},
                     {path: "/code", factory: CodeEditorPage},
