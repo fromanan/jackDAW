@@ -10,6 +10,8 @@ import {
     isDefined,
     isNull,
     MutableObservableOption,
+    ObservableOption,
+    Optional,
     Notifier,
     Nullable,
     Observer,
@@ -100,7 +102,7 @@ import {ArmedCaptures} from "@/service/ArmedCaptures"
 import {ChatService} from "@/chat/ChatService"
 import {CallService} from "@/call/CallService"
 import {FollowService} from "@/follow/FollowService"
-import {AgentConnection} from "@/script/AgentConnection"
+import type {AgentConnection} from "@/script/AgentConnection"
 import {StudioAssetCache} from "@/storage/StudioAssetCache"
 
 /**
@@ -156,7 +158,8 @@ export class StudioService implements ProjectEnv {
     readonly engine = new EngineFacade()
     readonly engineErrors = new Notifier<Event>()
     readonly presets = new PresetService(this)
-    readonly agentConnection = new AgentConnection(this)
+    readonly #agentConnection = new MutableObservableOption<AgentConnection>()
+    #loadingAgentConnection: Optional<Promise<AgentConnection>>
     readonly materialAnalyzer = new AudioMaterialAnalyzer(STRETCH_WASM_URL)
     readonly screenRecorder: ScreenRecorder
 
@@ -435,6 +438,28 @@ export class StudioService implements ProjectEnv {
     setRoomAwareness(value: Nullable<RoomAwareness>): void {this.#roomAwareness.setValue(value)}
     get trafficMeter(): DefaultObservableValue<Nullable<TrafficMeter>> {return this.#trafficMeter}
     setTrafficMeter(value: Nullable<TrafficMeter>): void {this.#trafficMeter.setValue(value)}
+    runNeuralDemux(): Promise<void> {
+        return import("@/service/NeuralDemux").then(({NeuralDemux}) => NeuralDemux.run(this)).catch(error => {
+            console.warn("Neural Demux failed", error)
+            RuntimeNotifier.notify({message: "Neural Demux failed.", icon: "Warning"})
+        })
+    }
+
+    get agentConnection(): ObservableOption<AgentConnection> {return this.#agentConnection}
+
+    loadAgentConnection(): Promise<AgentConnection> {
+        return this.#loadingAgentConnection ??= import("@/script/AgentConnection")
+            .then(({AgentConnection}) => {
+                const connection = new AgentConnection(this)
+                this.#agentConnection.wrap(connection)
+                return connection
+            })
+            .catch(error => {
+                this.#loadingAgentConnection = undefined
+                throw error
+            })
+    }
+
     get chatService(): MutableObservableOption<ChatService> {return this.#chatService}
     get callService(): MutableObservableOption<CallService> {return this.#callService}
     get followService(): MutableObservableOption<FollowService> {return this.#followService}

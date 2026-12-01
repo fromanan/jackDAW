@@ -8,11 +8,10 @@ if (localStorage.getItem("opendaw-suppress-unload-guard") !== null) {
 import {App} from "@/ui/App.tsx"
 import {EmptyExec, isDefined, panic, Progress, RuntimeNotification, RuntimeNotifier, UUID} from "@opendaw/lib-std"
 import {StudioService} from "@/service/StudioService"
-import {DevReload} from "@/service/DevReload"
 import {SampleMetaData, SoundfontMetaData} from "@opendaw/studio-adapters"
 import {Dialogs} from "@/ui/components/dialogs.tsx"
 import {installCursors} from "@/ui/Cursors.ts"
-import {BuildInfo} from "./BuildInfo"
+import type {BuildInfo} from "./BuildInfo"
 import {Surface} from "@/ui/surface/Surface.tsx"
 import {Layers} from "@/ui/surface/Layers.tsx"
 import {replaceChildren} from "@opendaw/lib-jsx"
@@ -30,21 +29,17 @@ import {
 import {OpenPresetAPI, OpenSampleAPI, OpenSoundfontAPI, WclapCatalog} from "@/opendaw-api"
 import {testFeatures} from "@/features.ts"
 import {MissingFeature} from "@/ui/MissingFeature.tsx"
-import {UpdateMessage} from "@/ui/UpdateMessage.tsx"
-import {showStoragePersistDialog} from "@/AppDialogs"
 import {Promises} from "@opendaw/lib-runtime"
 import {AnimationFrame, Browser, Html, ShortcutManager} from "@opendaw/lib-dom"
 import {AudioOutputDevice} from "@/audio/AudioOutputDevice"
-import {reportVisitor} from "@/VisitorReporter"
 import {FontLoader} from "@/ui/FontLoader"
 import {ErrorHandler} from "@/errors/ErrorHandler.ts"
 import {ReportNames} from "@/errors/ReportNames"
 import {AudioData} from "@opendaw/lib-dsp"
 import {ChainedSampleProvider, ChainedSoundfontProvider, ChainedWclapProvider} from "@opendaw/studio-p2p"
 import {IconSymbol, initializeColors, setColorScheme} from "@opendaw/studio-enums"
-import {SampleGarbage, SampleStorage, StudioPreferences, WclapStorage} from "@opendaw/studio-core"
+import {SampleStorage, StudioPreferences, WclapStorage} from "@opendaw/studio-core"
 import {StudioShortcutManager} from "@/service/StudioShortcutManager"
-import {Tour} from "@/ui/tour/Tour"
 import {Menu} from "@/ui/components/Menu"
 import {TouchContextMenu} from "@/ui/TouchContextMenu"
 import {WasmEngine} from "@opendaw/studio-core-wasm"
@@ -55,23 +50,13 @@ import {StorageUsage} from "@/storage/StorageUsage"
 
 if ("stackTraceLimit" in Error) {Error.stackTraceLimit = 50}
 
-const loadBuildInfo = async () => fetch("/build-info.json", {cache: "no-store"})
-    .then(response => response.json())
-    .then(json => BuildInfo.parse(json))
-
 export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOfflineWorkerUrl}: {
     workersUrl: string, workletsUrl: string
     wasmProcessorUrl: string, wasmOfflineWorkerUrl: string
 }) => {
     console.debug("booting...")
     console.debug(location.origin)
-    const fonts = FontLoader.load()
-    const {status, value: buildInfo} = await Promises.tryCatch(loadBuildInfo())
-    if (status === "rejected") {
-        alert("Error loading build info. Please reload the page.")
-        return
-    }
-    console.debug("buildInfo", JSON.stringify(buildInfo, null, 2))
+    FontLoader.load().catch(console.error)
     const testFeaturesResult = await Promises.tryCatch(testFeatures())
     if (testFeaturesResult.status === "rejected") {
         document.querySelector("#preloader")?.remove()
@@ -99,7 +84,6 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     // purge identifiers written by the old client-side counting (§25 TDDDG)
     localStorage.removeItem("__id__")
     localStorage.removeItem("reported-latencies")
-    reportVisitor()
     AudioWorklets.install(workletsUrl)
     WasmEngine.install({
         processorUrl: wasmProcessorUrl,
@@ -110,9 +94,13 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     const [audioWorklets, wasmReady] = await Promise.all([
         Promises.tryCatch(AudioWorklets.createFor(context)),
         WasmEngine.ensureReady(context),
-        Workers.install(workersUrl),
-        fonts
+        Workers.install(workersUrl)
     ])
+    const buildInfo: BuildInfo = {
+        uuid: import.meta.env.BUILD_UUID,
+        date: import.meta.env.BUILD_DATE,
+        env: import.meta.env.PROD ? "production" : "development"
+    }
     if (audioWorklets.status === "rejected") {
         return panic(audioWorklets.error)
     }
@@ -161,7 +149,6 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     const service: StudioService = new StudioService(context, audioWorklets.value, audioDevices,
         sampleManager, soundfontManager, chainedSampleProvider, chainedSoundfontProvider, chainedWclapProvider,
         cloudAuthManager, buildInfo)
-    StudioShortcutManager.install(service)
     if (isDefined(context.playbackStats)) {
         new BufferUnderrunDetector(context.playbackStats, service.engine)
     }
@@ -190,7 +177,6 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
         setColorScheme(scheme)
         Surface.forEach(surface => initializeColors(surface.owner.document.documentElement))
     }, "appearance")
-    document.querySelector("#preloader")?.remove()
     RuntimeNotifier.install({
         info: (request) => Dialogs.info(request),
         approve: (request) => Dialogs.approve({...request, reverse: true}),
@@ -199,55 +185,14 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
             .toast(message, isDefined(icon) ? IconSymbol.fromName(icon) : IconSymbol.Notification)
     })
     StorageFull.install(service.assetCache, () => StorageUsage.refresh().finally())
-    replaceChildren(surface.ground, App(service))
-    Tour.install(service)
     AnimationFrame.start(window)
+    const startupStatus = document.querySelector("#preloader header span")
+    if (isDefined(startupStatus)) {startupStatus.textContent = "Restoring workspace…"}
+    await service.recoveryReady
+    StudioShortcutManager.install(service)
+    replaceChildren(surface.ground, App(service))
+    document.querySelector("#preloader")?.remove()
     installCursors()
-    const opfsProbe = await Promises.tryCatch(Workers.Opfs.isAvailable())
-    if (opfsProbe.status === "rejected" || !opfsProbe.value) {
-        Dialogs.info({
-            headline: "Storage Unavailable",
-            message: "openDAW cannot start because the browser is blocking access to private storage, so samples, presets and projects cannot be persisted. This typically happens in Private Browsing mode. Please reopen openDAW in a regular browser window."
-        }).finally()
-        return
-    }
-    SampleGarbage.purge().catch(console.warn)
-    if (buildInfo.env === "production" && !Browser.isLocalHost()) {
-        if (import.meta.env.BUILD_UUID !== buildInfo.uuid) {
-            console.warn("Cache issue:")
-            console.warn("expected uuid", buildInfo.uuid)
-            console.warn("embedded uuid", import.meta.env.BUILD_UUID)
-            Dialogs.cache()
-            return
-        }
-        const checkExtensions = setInterval(() => {
-            if (document.scripts.length > 1) {
-                Dialogs.info({
-                    headline: "Warning",
-                    message: "Please disable extensions to avoid undefined behavior.",
-                    okText: "Ignore"
-                }).finally()
-                clearInterval(checkExtensions)
-            }
-        }, 5_000)
-        const checkUpdates = setInterval(async () => {
-            if (!navigator.onLine) {return}
-            const {status, value: newBuildInfo} = await Promises.tryCatch(loadBuildInfo())
-            if (status === "resolved" && newBuildInfo.uuid !== undefined && newBuildInfo.uuid !== buildInfo.uuid) {
-                document.body.prepend(UpdateMessage({service}))
-                console.warn("A new version is online.")
-                clearInterval(checkUpdates)
-            }
-        }, 5_000)
-    } else if (import.meta.env.DEV) {
-        await service.recoveryReady
-        DevReload.install(service)
-    }
-    if (Browser.isFirefox()) {
-        const persisted = await Promises.tryCatch(navigator.storage.persisted())
-        console.debug("Firefox.isPersisted", persisted.value)
-        if (persisted.status === "resolved" && !persisted.value) {
-            await Promises.tryCatch(showStoragePersistDialog())
-        }
-    }
+    import("@/BackgroundStartup").then(({BackgroundStartup}) => BackgroundStartup.start(service))
+        .catch(error => console.warn("Background startup failed", error))
 }

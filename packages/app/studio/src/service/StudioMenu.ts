@@ -1,4 +1,4 @@
-import {EmptyExec, StringComparator} from "@opendaw/lib-std"
+import {EmptyExec, RuntimeNotifier, StringComparator} from "@opendaw/lib-std"
 import {Browser, Files} from "@opendaw/lib-dom"
 import {RouteLocation} from "@opendaw/lib-jsx"
 import {Promises} from "@opendaw/lib-runtime"
@@ -9,8 +9,6 @@ import {GlobalShortcuts} from "@/ui/shortcuts/GlobalShortcuts"
 import {VideoRenderer} from "@/video/VideoRenderer"
 import {createDebugMenu} from "@/service/DebugMenu"
 import {connectRoom} from "@/service/StudioLiveRoomConnect"
-import {AgentConnectDialog} from "@/script/AgentConnectDialog"
-import {NeuralDemux} from "@/service/NeuralDemux.tsx"
 import {NextcloudDialogs} from "@/project/NextcloudDialogs"
 import {openManual} from "@/ui/manuals"
 import {ScreenRecorder} from "@/service/ScreenRecorder"
@@ -74,7 +72,7 @@ export const populateStudioMenu = (service: StudioService) => {
                             MenuItem.default({label: "Stems (Zip)..."})
                                 .setTriggerProcedure(() => service.importStems()),
                             MenuItem.default({label: "Neural Demux..."})
-                                .setTriggerProcedure(() => NeuralDemux.run(service).catch(EmptyExec)),
+                                .setTriggerProcedure(() => service.runNeuralDemux()),
                             MenuItem.default({label: "Soundfont Files..."})
                                 .setTriggerProcedure(() => service.soundfontService.browse(true)),
                             MenuItem.default({label: "Preset Bundle..."})
@@ -113,11 +111,17 @@ export const populateStudioMenu = (service: StudioService) => {
                         icon: IconSymbol.Connected,
                         separatorBefore: true
                     }).setTriggerProcedure(() => connectRoom(service)),
-                    service.agentConnection.state.getValue() === "off"
+                    service.agentConnection.mapOr(connection => connection.state.getValue(), "off") === "off"
                         ? MenuItem.default({label: "Connect Agent...", icon: IconSymbol.Robot})
-                            .setTriggerProcedure(() => AgentConnectDialog.show(service.agentConnection))
+                            .setTriggerProcedure(() => Promise.all([
+                                service.loadAgentConnection(), import("@/script/AgentConnectDialog")
+                            ]).then(([connection, {AgentConnectDialog}]) => AgentConnectDialog.show(connection))
+                                .catch(error => {
+                                    console.warn("Could not open Agent Connection", error)
+                                    RuntimeNotifier.notify({message: "Could not open Agent Connection.", icon: "Warning"})
+                                }))
                         : MenuItem.default({label: "Disconnect Agent", icon: IconSymbol.Robot})
-                            .setTriggerProcedure(() => service.agentConnection.disconnect()),
+                            .setTriggerProcedure(() => service.agentConnection.ifSome(connection => connection.disconnect())),
                     MenuItem.default({
                         label: "Show MIDI-Keyboard",
                         icon: IconSymbol.Piano,

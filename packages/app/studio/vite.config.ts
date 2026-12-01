@@ -33,7 +33,8 @@ export default defineConfig(({command}) => {
     return {
         base,
         define: {
-            "import.meta.env.BUILD_UUID": JSON.stringify(uuid)
+            "import.meta.env.BUILD_UUID": JSON.stringify(uuid),
+            "import.meta.env.BUILD_DATE": JSON.stringify(date)
         },
         resolve: {
             alias: {
