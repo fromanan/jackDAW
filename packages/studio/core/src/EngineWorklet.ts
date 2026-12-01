@@ -65,10 +65,13 @@ import {MAX_MONITORING_CHANNELS, MonitoringRouter} from "./MonitoringRouter"
 import {Project} from "./project"
 import {MIDIReceiver} from "./midi"
 import {HRClockWorker} from "./HRClockWorker"
+import {StudioPreferences} from "./StudioPreferences"
 import {WclapBundles, WclapFailures, WclapGuis, WclapParameters, WclapStates} from "./wclap"
 
 export class EngineWorklet extends AudioWorkletNode implements Engine {
     static ID: int = 0 | 0
+    static readonly #OVERLOAD_BLOCKS = 30
+    static readonly #DIAGNOSTIC_INTERVAL_MS = 5_000
 
     readonly id = EngineWorklet.ID++
 
@@ -107,8 +110,14 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
     #perfIndex: int = 0
     #lastPerfReadIndex: int = 0
     #consecutiveOverloadCount: int = 0
+    #overloadStopRequested = false
     #lastCpuLoadUpdate: number = 0
-    #maxMsSinceLastUpdate: number = 0
+    #maxMsSinceLastUpdate = 0
+    #measuredBlocks = 0
+    #overBudgetBlocks = 0
+    #previousRenderTiming = {measuredBlocks: 0, overBudgetBlocks: 0, peakBlockMs: 0}
+    #lastTimingObservedAt = Number.NEGATIVE_INFINITY
+    #lastOverloadLogAt = Number.NEGATIVE_INFINITY
     #monitoringRouter: Nullable<MonitoringRouter> = null
 
     constructor(context: BaseAudioContext,
@@ -118,6 +127,11 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
         const numberOfChannels = ExportConfiguration.countStems(Option.wrap(exportConfiguration)) * 2
         const budgetMs = (RenderQuantum / context.sampleRate) * 1000
         const reader = SyncStream.reader<EngineState>(EngineStateSchema(), state => {
+            if (state.isPlaying && !this.#isPlaying.getValue()) {
+                this.#overloadStopRequested = false
+                this.#consecutiveOverloadCount = 0
+                this.#lastPerfReadIndex = state.perfIndex
+            }
             this.#isPlaying.setValue(state.isPlaying)
             const {recordingStopTime} = state
             if (this.#recordingStop.mapOr(stop => stop.contextTime !== recordingStopTime, true)) {
@@ -133,7 +147,7 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
             this.#bpm.setValue(state.bpm)
             this.#perfBuffer = state.perfBuffer
             this.#perfIndex = state.perfIndex
-            this.#updateCpuLoad(budgetMs, project)
+            this.#updateCpuLoad(budgetMs, state.position, project)
             this.#position.setValue(state.position) // This must be the last to handle the state values before
         })
 
@@ -255,6 +269,7 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
         }
         Communicator.executor<EngineToClient>(messenger.channel("engine-to-client"), {
                 log: (message: string): void => console.log("WORKLET", message),
+                report: (message: string): void => this.#logEngineReport(message),
                 error: (reason: unknown) => this.dispatchEvent(new ErrorEvent("error", {error: reason})),
                 notice: (notice: EngineNotice): void => RuntimeNotifier.notify({message: this.#describeNotice(notice)}),
                 deviceMessage: (uuid: string, message: string): void => {
@@ -346,10 +361,17 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
     }
 
     play(): void {
+        this.#overloadStopRequested = false
         this.wake()
         this.#commands.play()
     }
     stop(reset: boolean = false): void {this.#commands.stop(reset)}
+    stopOnOverload(): boolean {
+        if (this.#overloadStopRequested || !this.#isPlaying.getValue()) {return false}
+        this.#overloadStopRequested = true
+        this.stop(false)
+        return true
+    }
     setPosition(position: ppqn): void {this.#commands.setPosition(position)}
     prepareRecordingState(countIn: boolean): void {
         this.#recordingGeneration++
@@ -429,6 +451,21 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
     }
     get preferences(): PreferencesHost<EngineSettings> {return this.#preferences}
     get cpuLoad(): ObservableValue<number> {return this.#cpuLoad}
+    get renderTiming() {
+        const measurementEnabled = this.#preferences.settings.debug.dspLoadMeasurement
+        const observedAgeMs = performance.now() - this.#lastTimingObservedAt
+        const measurements = this.#measuredBlocks > 0 ? {
+            measuredBlocks: this.#measuredBlocks,
+            overBudgetBlocks: this.#overBudgetBlocks,
+            peakBlockMs: this.#maxMsSinceLastUpdate
+        } : this.#previousRenderTiming
+        return {
+            measurementEnabled,
+            budgetMs: (RenderQuantum / this.context.sampleRate) * 1000,
+            observedAgeMs: measurementEnabled && Number.isFinite(observedAgeMs) ? observedAgeMs : null,
+            measurements: measurementEnabled && observedAgeMs < 2_000 ? measurements : null
+        }
+    }
     get perfBuffer(): Float32Array {return this.#perfBuffer}
     get perfIndex(): number {return this.#perfIndex}
 
@@ -477,27 +514,64 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
         this.#monitoringRouter!.unregisterSource(uuid)
     }
 
-    #updateCpuLoad(budgetMs: number, project: Project): void {
+    #logEngineReport(message: string): void {
+        console.warn("[openDAW audio] Engine render report", {
+            workletId: this.id,
+            message,
+            playhead: this.#position.getValue(),
+            renderTiming: this.renderTiming
+        })
+    }
+
+    #updateCpuLoad(budgetMs: number, playhead: ppqn, project: Project): void {
+        const now = performance.now()
+        const playing = this.#isPlaying.getValue()
+        if (!playing) {this.#consecutiveOverloadCount = 0}
+        if (this.#lastPerfReadIndex !== this.#perfIndex) {this.#lastTimingObservedAt = now}
         while (this.#lastPerfReadIndex !== this.#perfIndex) {
             const ms = this.#perfBuffer[this.#lastPerfReadIndex]
+            const overBudget = ms >= budgetMs
+            this.#measuredBlocks++
             if (ms > this.#maxMsSinceLastUpdate) {this.#maxMsSinceLastUpdate = ms}
-            if (ms >= budgetMs) {
-                this.#consecutiveOverloadCount++
-                if (this.#consecutiveOverloadCount >= 30) {
-                    project.handleCpuOverload()
-                    this.#consecutiveOverloadCount = 0
-                }
-            } else {
+            if (overBudget) {this.#overBudgetBlocks++}
+            this.#consecutiveOverloadCount = playing && overBudget ? this.#consecutiveOverloadCount + 1 : 0
+            if (this.#consecutiveOverloadCount === EngineWorklet.#OVERLOAD_BLOCKS) {
+                this.#handleRenderOverload(now, budgetMs, playhead, project)
                 this.#consecutiveOverloadCount = 0
             }
             this.#lastPerfReadIndex = (this.#lastPerfReadIndex + 1) % PERF_BUFFER_SIZE
         }
-        const now = performance.now()
         if (now - this.#lastCpuLoadUpdate >= 1000) {
+            this.#previousRenderTiming = {
+                measuredBlocks: this.#measuredBlocks,
+                overBudgetBlocks: this.#overBudgetBlocks,
+                peakBlockMs: this.#maxMsSinceLastUpdate
+            }
             this.#cpuLoad.setValue(Math.round((this.#maxMsSinceLastUpdate / budgetMs) * 100))
+            this.#measuredBlocks = 0
+            this.#overBudgetBlocks = 0
             this.#maxMsSinceLastUpdate = 0
             this.#lastCpuLoadUpdate = now
         }
+    }
+
+    #handleRenderOverload(now: number, budgetMs: number, playhead: ppqn, project: Project): void {
+        const stopEnabled = StudioPreferences.settings.engine["stop-playback-when-overloading"]
+        if (now - this.#lastOverloadLogAt >= EngineWorklet.#DIAGNOSTIC_INTERVAL_MS) {
+            console.warn("[openDAW audio] Repeated engine render deadline misses", {
+                workletId: this.id,
+                playhead,
+                sampleRate: this.context.sampleRate,
+                budgetMs,
+                peakBlockMs: this.#maxMsSinceLastUpdate,
+                measuredBlocks: this.#measuredBlocks,
+                overBudgetBlocks: this.#overBudgetBlocks,
+                consecutiveOverBudgetBlocks: EngineWorklet.#OVERLOAD_BLOCKS,
+                stopEnabled
+            })
+            this.#lastOverloadLogAt = now
+        }
+        if (stopEnabled && !this.#overloadStopRequested) {project.handleCpuOverload()}
     }
 
     terminate(): void {

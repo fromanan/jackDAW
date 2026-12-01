@@ -18,7 +18,7 @@ export namespace DevScopedUpdates {
             if (revision <= baseline || revision <= (attempted.get(scope) ?? 0)) {continue}
             attempted.set(scope, revision)
             const [source] = DevUpdateProtocol.Scopes[scope]
-            const url = `${source}?opendaw-revision=${revision}`
+            const url = `${source}?${DevUpdateProtocol.RevisionQuery}=${revision}`
             await import(/* @vite-ignore */ url).then(module => {
                 if (scope === "WclapNames") {
                     const {distinct} = module.WclapNames

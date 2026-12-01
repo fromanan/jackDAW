@@ -6,7 +6,6 @@ import {Workspace} from "@/ui/workspace/Workspace"
 import {DefaultWorkspace} from "@/ui/workspace/Default"
 import {openManual} from "@/ui/manuals"
 import {connectRoom} from "@/service/StudioLiveRoomConnect"
-import {NeuralDemux} from "@/service/NeuralDemux"
 import {SpotlightEntry} from "@/ui/spotlight/SpotlightEntry"
 
 type Place = { readonly name: string, readonly keywords: ReadonlyArray<string>, readonly icon: IconSymbol, readonly open: () => void }
@@ -63,7 +62,7 @@ export namespace SpotlightStudioEntries {
             ["Import Soundfont Files...", ["sf2"], IconSymbol.SoundFont, () => service.soundfontService.browse(true)],
             ["Import Preset Bundle...", ["Presets"], IconSymbol.Box, () => service.importPreset()],
             ["Import DAWproject...", ["Bitwig", "Studio One"], IconSymbol.FileList, () => service.importDawproject()],
-            ["Neural Demux...", ["Split", "Separate", "Stems"], IconSymbol.Robot, () => NeuralDemux.run(service)]
+            ["Neural Demux...", ["Split", "Separate", "Stems"], IconSymbol.Robot, () => service.runNeuralDemux()]
         ]
         return items.map(([label, keywords, icon, run]): SpotlightEntry => ({
             verb: "open", label, names: [label, ...keywords], qualifiers: [], icon, detail: "Studio",

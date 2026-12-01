@@ -19,6 +19,7 @@ import {
     Option,
     Optional,
     panic,
+    Predicate,
     Procedure,
     Subscription,
     UUID
@@ -121,17 +122,17 @@ export abstract class Box<P extends PointerTypes = PointerTypes, F extends Field
     isField(): this is Field {return false}
     isAttached(): boolean {return this.#graph.findBox(this.address.uuid).mapOr(box => box === this, false)}
     read(input: DataInput): void {Serializer.readFields(input, this.#fields)}
-    write(output: DataOutput): void {Serializer.writeFields(output, this.#fields)}
+    write(output: DataOutput, include?: Predicate<Field>): void {Serializer.writeFields(output, this.#fields, include)}
     serialize(): ArrayBufferLike {
         const output = ByteArrayOutput.create()
         this.serializeTo(output)
         return output.toArrayBuffer()
     }
-    serializeTo(output: DataOutput): void {
+    serializeTo(output: DataOutput, include?: Predicate<Field>): void {
         output.writeInt(this.#creationIndex)
         output.writeString(this.name)
         output.writeBytes(new Int8Array(this.address.uuid.buffer))
-        this.write(output)
+        this.write(output, include)
     }
     toArrayBuffer(): ArrayBufferLike {
         const output = ByteArrayOutput.create()

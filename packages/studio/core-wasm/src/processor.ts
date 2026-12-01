@@ -100,6 +100,8 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
     #valid: boolean = true
     #panic: boolean = false
     #transporting: boolean = false
+    #nextReportFrame = 0
+    #suppressedReports = 0
     #measureLoad: boolean = false // debug.dspLoadMeasurement (TS EngineProcessor.render's measureLoad)
     #perfWriteIndex: int = 0
     #playbackTimestamp: ppqn = 0.0 // this is where we start playing again (after paused)
@@ -121,6 +123,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
             dispatcher => new class implements EngineToClient {
                 log(message: string): void {dispatcher.dispatchAndForget(this.log, message)}
                 error(reason: unknown): void {dispatcher.dispatchAndForget(this.error, reason)}
+                report(message: string): void {dispatcher.dispatchAndForget(this.report, message)}
                 notice(notice: EngineNotice): void {dispatcher.dispatchAndForget(this.notice, notice)}
                 deviceMessage(uuid: string, message: string): void {dispatcher.dispatchAndForget(this.deviceMessage, uuid, message)}
                 fetchAudio(uuid: UUID.Bytes): Promise<AudioData> {return dispatcher.dispatchAndReturn(this.fetchAudio, uuid)}
@@ -394,9 +397,9 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
 
     // A failure in a command handler (usually an engine trap) leaves the wasm instance unusable AND would
     // otherwise escape uncaught in the AudioWorkletGlobalScope: invalidate the processor and escalate through
-    // engineToClient.error (with the wasm panic message attached) so the studio's restart flow reboots.
+    // engineToClient.error carries the wasm panic message to the studio.
     #fail(error: unknown): void {
-        console.debug(error)
+        if (!this.#valid) {return}
         this.#valid = false
         this.#engineToClient.error(describeEngineTrap(this.#engine, this.#memory, error))
         this.#terminator.terminate()
@@ -409,6 +412,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
     }
 
     #guarded(exec: Exec): void {
+        if (!this.#valid) {return}
         const {status, error} = tryCatch(exec)
         if (status === "failure") {this.#fail(error)}
     }
@@ -426,6 +430,17 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         const error = new Error("box-graph checksum mismatch: the engine mirror diverged from the source graph")
         this.#engineToClient.error(error)
         return Promise.reject(error)
+    }
+
+    #report(message: string): void {
+        if (this.#quantumFrame < this.#nextReportFrame) {
+            this.#suppressedReports++
+            return
+        }
+        const suppressed = this.#suppressedReports
+        this.#nextReportFrame = this.#quantumFrame + sampleRate
+        this.#suppressedReports = 0
+        this.#engineToClient.report(suppressed > 0 ? `${message} (${suppressed} additional engine reports suppressed)` : message)
     }
 
     #render(inputs: Array<Array<Float32Array>>, [mainOutput, monitorOutput]: Array<Array<Float32Array>>): void {
@@ -451,7 +466,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         this.#scriptBridges.afterRender()
         this.#announceRecordingEdges(engine)
         this.#announceTransportAnchors(engine)
-        takeReportMessage(engine, this.#memory).ifSome(message => this.#engineToClient.error(new Error(`engine: ${message}`)))
+        takeReportMessage(engine, this.#memory).ifSome(message => this.#report(message))
         takeNotices(engine, this.#memory).forEach(notice => this.#engineToClient.notice(notice))
         if (monitoring.length > 0 && monitorOutput !== undefined) {
             const outputPtr = engine.monitor_output_ptr()
@@ -482,6 +497,11 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         if (this.#gonioActive) {this.#gonio.process(chLeft, chRight, this.#gonioValues)}
         if (this.#loudnessActive) {this.#loudness.process(chLeft, chRight)}
         this.#syncBroadcasts()
+        this.#broadcaster.flush()
+        this.#stateSender.tryWrite()
+        this.#drainClipChanges()
+        this.#drainMarkerChanges()
+        this.#midi.drain(engine, this.#memory, this.#quantumFrame / sampleRate * 1000)
         if (this.#measureLoad) {
             const elapsed = this.#hrClock.end()
             if (elapsed > 0.0) {
@@ -489,11 +509,6 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
                 this.#perfWriteIndex = (this.#perfWriteIndex + 1) % PERF_BUFFER_SIZE
             }
         }
-        this.#broadcaster.flush()
-        this.#stateSender.tryWrite()
-        this.#drainClipChanges()
-        this.#drainMarkerChanges()
-        this.#midi.drain(engine, this.#memory, this.#quantumFrame / sampleRate * 1000)
     }
 
     // the quantum frame is the quantum start, the state position is post-render: report the quantum end
@@ -630,20 +645,26 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
     }
 
     #applyUpdates(bytes: ArrayBuffer): void {
+        if (this.#measureLoad) {this.#hrClock.start()}
         const array = new Uint8Array(bytes)
         const pointer = this.#engine.input_reserve(array.length)
         new Uint8Array(this.#memory.buffer, pointer, array.length).set(array)
         const rejected = this.#engine.apply_updates(array.length)
         if (rejected !== 0) {
-            // A rejected transaction permanently desyncs the engine's box-graph mirror: escalate as an engine
-            // error so the studio's restart flow reboots the worklet from a fresh full dump.
-            this.#engineToClient.error(new Error(`apply_updates rejected a transaction (code ${rejected})`))
+            this.#fail(new Error(`apply_updates rejected a transaction (code ${rejected})`))
             return
         }
         if (!this.#bound && this.#engine.bind() === 0) {this.#bound = true}
         // A transaction may have added AudioFileBoxes / SoundfontFileBox targets; dispatch their loads.
         drainResourceRequests(this.#engine, this.#memory, this.#engineToClient, this.#pendingResources,
             sampleRate, error => this.#fail(error), this.#fetchSample)
+        if (this.#measureLoad) {
+            const elapsed = this.#hrClock.end()
+            const budgetMs = RenderQuantum / sampleRate * 1000
+            if (elapsed >= budgetMs) {
+                this.#report(`Project update took ${elapsed.toFixed(2)} ms (${array.length} bytes, ${budgetMs.toFixed(2)} ms audio block)`)
+            }
+        }
     }
 
     // Mirror the engine's broadcast table onto the LiveStreamBroadcaster whenever its generation moved (a

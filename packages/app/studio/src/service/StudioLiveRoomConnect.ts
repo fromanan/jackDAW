@@ -44,7 +44,8 @@ export const connectRoom = async (service: StudioService, prefillRoomName?: Opti
     const sourceCover = sourceProfile.flatMap(profile => profile.cover)
     const sourceCoverId = sourceProfile.mapOr(profile => profile.coverId, "")
     const {status, value: roomResult, error} = await Promises.tryCatch(
-        YService.getOrCreateRoom(sourceProfile.map(profile => profile.project), service, roomName))
+        YService.getOrCreateRoom(sourceProfile.map(profile => profile.project), service, roomName,
+            () => sourceProfile.mapOr(profile => profile.hasUnsavedChanges(), false)))
     if (status === "resolved") {
         reportRoomResult(sessionId, "success")
         const heartbeat = startRoomDurationHeartbeat(sessionId)

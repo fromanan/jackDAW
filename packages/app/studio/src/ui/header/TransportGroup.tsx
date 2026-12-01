@@ -32,6 +32,7 @@ export const TransportGroup = ({lifecycle, service}: Construct) => {
                     tooltip: ShortcutTooltip.create("Start Recording", GlobalShortcuts["start-recording"].shortcut)
                 }}
                 onClick={event => {
+                    if (!service.playbackReady.getValue()) {return}
                     service.runIfProject(project => {
                         if (project.isRecording()) {
                             project.stopRecording()
@@ -49,6 +50,7 @@ export const TransportGroup = ({lifecycle, service}: Construct) => {
                     tooltip: ShortcutTooltip.create("Play", GlobalShortcuts["toggle-playback"].shortcut)
                 }}
                 onClick={() => {
+                    if (!service.playbackReady.getValue()) {return}
                     if (engine.isPlaying.getValue()) {
                         engine.stop()
                     } else {
@@ -71,9 +73,11 @@ export const TransportGroup = ({lifecycle, service}: Construct) => {
             <Icon symbol={IconSymbol.Stop}/>
         </Button>
     )
+    const updateTransport = () => [recordButton, playButton, stopButton].forEach(button =>
+        button.classList.toggle("locked", !service.playbackReady.getValue() || engine.transportLocked.getValue()))
     lifecycle.ownAll(
-        engine.transportLocked.catchupAndSubscribe(owner => [recordButton, playButton, stopButton]
-            .forEach(button => button.classList.toggle("locked", owner.getValue()))),
+        engine.transportLocked.catchupAndSubscribe(updateTransport),
+        service.playbackReady.subscribe(updateTransport),
         engine.isPlaying.subscribe(owner => playButton.classList.toggle("active", owner.getValue())),
         engine.isCountingIn.subscribe(recordingObserver),
         engine.isRecording.subscribe(recordingObserver),

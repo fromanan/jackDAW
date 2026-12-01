@@ -155,6 +155,7 @@ Communicator.executor<OfflineEngineProtocol>(
                 messenger.channel("engine-to-client"),
                 dispatcher => new class implements EngineToClient {
                     log(message: string): void {dispatcher.dispatchAndForget(this.log, message)}
+                    report(message: string): void {dispatcher.dispatchAndForget(this.report, message)}
                     error(reason: unknown): void {dispatcher.dispatchAndForget(this.error, reason)}
                     notice(notice: EngineNotice): void {dispatcher.dispatchAndForget(this.notice, notice)}
                     deviceMessage(uuid: string, message: string): void {dispatcher.dispatchAndForget(this.deviceMessage, uuid, message)}

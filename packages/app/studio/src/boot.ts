@@ -1,18 +1,15 @@
-import "./main.sass"
 
 // Escape hatch for AUTOMATED browser sessions (set `localStorage["opendaw-suppress-unload-guard"]`):
 // swallow every beforeunload prompt so scripted reloads never hang on the native dialog.
 if (localStorage.getItem("opendaw-suppress-unload-guard") !== null) {
     window.addEventListener("beforeunload", event => event.stopImmediatePropagation(), {capture: true})
 }
-import {App} from "@/ui/App.tsx"
-import {EmptyExec, isDefined, panic, Progress, RuntimeNotification, RuntimeNotifier, UUID} from "@opendaw/lib-std"
+import {isDefined, Progress, RuntimeNotification, RuntimeNotifier, tryCatch, UUID} from "@opendaw/lib-std"
 import {StudioService} from "@/service/StudioService"
-import {DevReload} from "@/service/DevReload"
 import {SampleMetaData, SoundfontMetaData} from "@opendaw/studio-adapters"
 import {Dialogs} from "@/ui/components/dialogs.tsx"
 import {installCursors} from "@/ui/Cursors.ts"
-import {BuildInfo} from "./BuildInfo"
+import type {BuildInfo} from "./BuildInfo"
 import {Surface} from "@/ui/surface/Surface.tsx"
 import {Layers} from "@/ui/surface/Layers.tsx"
 import {replaceChildren} from "@opendaw/lib-jsx"
@@ -30,21 +27,18 @@ import {
 import {OpenPresetAPI, OpenSampleAPI, OpenSoundfontAPI, WclapCatalog} from "@/opendaw-api"
 import {testFeatures} from "@/features.ts"
 import {MissingFeature} from "@/ui/MissingFeature.tsx"
-import {UpdateMessage} from "@/ui/UpdateMessage.tsx"
-import {showStoragePersistDialog} from "@/AppDialogs"
 import {Promises} from "@opendaw/lib-runtime"
 import {AnimationFrame, Browser, Html, ShortcutManager} from "@opendaw/lib-dom"
 import {AudioOutputDevice} from "@/audio/AudioOutputDevice"
-import {reportVisitor} from "@/VisitorReporter"
+import {AudioOutputDiagnostics} from "@/audio/AudioOutputDiagnostics"
 import {FontLoader} from "@/ui/FontLoader"
 import {ErrorHandler} from "@/errors/ErrorHandler.ts"
 import {ReportNames} from "@/errors/ReportNames"
 import {AudioData} from "@opendaw/lib-dsp"
 import {ChainedSampleProvider, ChainedSoundfontProvider, ChainedWclapProvider} from "@opendaw/studio-p2p"
 import {IconSymbol, initializeColors, setColorScheme} from "@opendaw/studio-enums"
-import {SampleGarbage, SampleStorage, StudioPreferences, WclapStorage} from "@opendaw/studio-core"
+import {SampleStorage, StudioPreferences, WclapStorage} from "@opendaw/studio-core"
 import {StudioShortcutManager} from "@/service/StudioShortcutManager"
-import {Tour} from "@/ui/tour/Tour"
 import {Menu} from "@/ui/components/Menu"
 import {TouchContextMenu} from "@/ui/TouchContextMenu"
 import {WasmEngine} from "@opendaw/studio-core-wasm"
@@ -55,9 +49,11 @@ import {StorageUsage} from "@/storage/StorageUsage"
 
 if ("stackTraceLimit" in Error) {Error.stackTraceLimit = 50}
 
-const loadBuildInfo = async () => fetch("/build-info.json", {cache: "no-store"})
-    .then(response => response.json())
-    .then(json => BuildInfo.parse(json))
+const showAudioStartupFailure = (message: string, context?: AudioContext): void => {
+    context?.close().catch(error => console.warn("[openDAW audio] Could not close failed audio context", error))
+    document.querySelector("#preloader")?.remove()
+    alert(message)
+}
 
 export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOfflineWorkerUrl}: {
     workersUrl: string, workletsUrl: string
@@ -65,13 +61,7 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
 }) => {
     console.debug("booting...")
     console.debug(location.origin)
-    const fonts = FontLoader.load()
-    const {status, value: buildInfo} = await Promises.tryCatch(loadBuildInfo())
-    if (status === "rejected") {
-        alert("Error loading build info. Please reload the page.")
-        return
-    }
-    console.debug("buildInfo", JSON.stringify(buildInfo, null, 2))
+    FontLoader.load().catch(console.error)
     const testFeaturesResult = await Promises.tryCatch(testFeatures())
     if (testFeaturesResult.status === "rejected") {
         document.querySelector("#preloader")?.remove()
@@ -80,26 +70,24 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     }
     console.debug("isLocalHost", Browser.isLocalHost())
     console.debug("agent", Browser.userAgent)
-    const sampleRate = Browser.isFirefox() ? undefined : 48000
-    console.debug("requesting custom sampleRate", sampleRate ?? "'No (Firefox)'")
-    const context = new AudioContext({sampleRate, latencyHint: 0})
-    console.debug(`AudioContext state: ${context.state}, sampleRate: ${context.sampleRate}`)
+    const audioOptions: AudioContextOptions = {sampleRate: Browser.isFirefox() ? undefined : 48000, latencyHint: 0}
+    const {status: audioContextStatus, value: context, error: audioContextError} =
+        tryCatch(() => new AudioContext(audioOptions))
+    if (audioContextStatus === "failure") {
+        console.error("[openDAW audio] Could not create audio context", audioContextError, audioOptions)
+        return showAudioStartupFailure("Something went wrong while opening the audio device. Refresh the page to try again.")
+    }
+    AudioOutputDiagnostics.observe(context, audioOptions)
     if (context.sampleRate < 44100) {
-        context.close().catch(EmptyExec)
-        document.querySelector("#preloader")?.remove()
-        Dialogs.show({
-            headline: "Unsupported Sample Rate",
-            content: `Your browser runs audio at ${context.sampleRate} Hz. openDAW does not support sample rates below 44100 Hz.`,
-            excludeOk: true,
-            cancelable: false
-        }).catch(EmptyExec)
-        return
+        console.warn("[openDAW audio] Unsupported output sample rate", AudioOutputDiagnostics.output(context))
+        return showAudioStartupFailure(
+            `Your browser runs audio at ${context.sampleRate} Hz. openDAW needs at least 44100 Hz. ` +
+            "Change the output device or its sample rate, then refresh the page.", context)
     }
     console.debug(`Error.stackTraceLimit: ${Error.stackTraceLimit ?? "N/A"}`)
     // purge identifiers written by the old client-side counting (§25 TDDDG)
     localStorage.removeItem("__id__")
     localStorage.removeItem("reported-latencies")
-    reportVisitor()
     AudioWorklets.install(workletsUrl)
     WasmEngine.install({
         processorUrl: wasmProcessorUrl,
@@ -107,27 +95,21 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
         wasmUrl: `${import.meta.env.BASE_URL}wasm-engine`,
         extraDevices: [{url: MasteringDeviceUrl, boxType: MasteringDeviceBoxType}]
     })
-    const [audioWorklets, wasmReady] = await Promise.all([
-        Promises.tryCatch(AudioWorklets.createFor(context)),
-        WasmEngine.ensureReady(context),
-        Workers.install(workersUrl),
-        fonts
-    ])
-    if (audioWorklets.status === "rejected") {
-        return panic(audioWorklets.error)
-    }
-    if (!wasmReady) {
-        document.querySelector("#preloader")?.remove()
-        Dialogs.info({
-            headline: "Engine Unavailable",
-            message: "openDAW could not load its audio engine. This is usually a temporary network issue, please reload the page."
-        }).finally()
-        return
+    const app = Promises.tryCatch(import("@/ui/App.tsx"))
+    const audioModulesReady = Promises.tryCatch(Promise.all([
+        AudioWorklets.createFor(context), WasmEngine.ensureReady(context)
+    ]).then(([, wasmReady]) => {
+        if (!wasmReady) {throw new Error("Could not load the audio engine modules")}
+    }))
+    await Workers.install(workersUrl)
+    const buildInfo: BuildInfo = {
+        uuid: import.meta.env.BUILD_UUID,
+        date: import.meta.env.BUILD_DATE,
+        env: import.meta.env.PROD ? "production" : "development"
     }
     if (context.state === "suspended") {
         const resumeOnClick = async () => {
             if (!await AudioContexts.resume(context)) {return}
-            console.debug(`AudioContext resumed (${context.state})`)
             window.removeEventListener("click", resumeOnClick, {capture: true})
         }
         window.addEventListener("click", resumeOnClick, {capture: true})
@@ -138,7 +120,6 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
         soundfonts: () => OpenSoundfontAPI.get().all(),
         presets: () => OpenPresetAPI.get().list()
     })
-    WclapCatalog.get().tree().finally()
     const chainedSampleProvider = new ChainedSampleProvider({
         fetch: async (uuid: UUID.Bytes, progress: Progress.Handler): Promise<[AudioData, SampleMetaData]> =>
             OpenSampleAPI.get().load(uuid, progress)
@@ -158,10 +139,9 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
         GoogleDrive: "628747153367-gt1oqcn3trr9l9a7jhigja6l1t3f1oik.apps.googleusercontent.com",
         SoundCloud: "t2NZPSxHxTi38C9g6gCMfMr7V1zjdEPa"
     }, () => CustomServerDialogs.connect())
-    const service: StudioService = new StudioService(context, audioWorklets.value, audioDevices,
+    const service: StudioService = new StudioService(context, new AudioWorklets(context), audioModulesReady, audioDevices,
         sampleManager, soundfontManager, chainedSampleProvider, chainedSoundfontProvider, chainedWclapProvider,
         cloudAuthManager, buildInfo)
-    StudioShortcutManager.install(service)
     if (isDefined(context.playbackStats)) {
         new BufferUnderrunDetector(context.playbackStats, service.engine)
     }
@@ -190,7 +170,6 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
         setColorScheme(scheme)
         Surface.forEach(surface => initializeColors(surface.owner.document.documentElement))
     }, "appearance")
-    document.querySelector("#preloader")?.remove()
     RuntimeNotifier.install({
         info: (request) => Dialogs.info(request),
         approve: (request) => Dialogs.approve({...request, reverse: true}),
@@ -199,55 +178,16 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
             .toast(message, isDefined(icon) ? IconSymbol.fromName(icon) : IconSymbol.Notification)
     })
     StorageFull.install(service.assetCache, () => StorageUsage.refresh().finally())
-    replaceChildren(surface.ground, App(service))
-    Tour.install(service)
     AnimationFrame.start(window)
+    const startupStatus = document.querySelector("#preloader header span")
+    if (isDefined(startupStatus)) {startupStatus.textContent = "Restoring workspace…"}
+    const [appResult] = await Promise.all([app, service.recoveryReady])
+    if (appResult.status === "rejected") {throw appResult.error}
+    const {App} = appResult.value
+    StudioShortcutManager.install(service)
+    replaceChildren(surface.ground, App(service))
+    document.querySelector("#preloader")?.remove()
     installCursors()
-    const opfsProbe = await Promises.tryCatch(Workers.Opfs.isAvailable())
-    if (opfsProbe.status === "rejected" || !opfsProbe.value) {
-        Dialogs.info({
-            headline: "Storage Unavailable",
-            message: "openDAW cannot start because the browser is blocking access to private storage, so samples, presets and projects cannot be persisted. This typically happens in Private Browsing mode. Please reopen openDAW in a regular browser window."
-        }).finally()
-        return
-    }
-    SampleGarbage.purge().catch(console.warn)
-    if (buildInfo.env === "production" && !Browser.isLocalHost()) {
-        if (import.meta.env.BUILD_UUID !== buildInfo.uuid) {
-            console.warn("Cache issue:")
-            console.warn("expected uuid", buildInfo.uuid)
-            console.warn("embedded uuid", import.meta.env.BUILD_UUID)
-            Dialogs.cache()
-            return
-        }
-        const checkExtensions = setInterval(() => {
-            if (document.scripts.length > 1) {
-                Dialogs.info({
-                    headline: "Warning",
-                    message: "Please disable extensions to avoid undefined behavior.",
-                    okText: "Ignore"
-                }).finally()
-                clearInterval(checkExtensions)
-            }
-        }, 5_000)
-        const checkUpdates = setInterval(async () => {
-            if (!navigator.onLine) {return}
-            const {status, value: newBuildInfo} = await Promises.tryCatch(loadBuildInfo())
-            if (status === "resolved" && newBuildInfo.uuid !== undefined && newBuildInfo.uuid !== buildInfo.uuid) {
-                document.body.prepend(UpdateMessage({service}))
-                console.warn("A new version is online.")
-                clearInterval(checkUpdates)
-            }
-        }, 5_000)
-    } else if (import.meta.env.DEV) {
-        await service.recoveryReady
-        DevReload.install(service)
-    }
-    if (Browser.isFirefox()) {
-        const persisted = await Promises.tryCatch(navigator.storage.persisted())
-        console.debug("Firefox.isPersisted", persisted.value)
-        if (persisted.status === "resolved" && !persisted.value) {
-            await Promises.tryCatch(showStoragePersistDialog())
-        }
-    }
+    import("@/BackgroundStartup").then(({BackgroundStartup}) => BackgroundStartup.start(service))
+        .catch(error => console.warn("Background startup failed", error))
 }

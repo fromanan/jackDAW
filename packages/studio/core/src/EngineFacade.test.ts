@@ -27,9 +27,11 @@ const createFakeWorklet = () => {
         cpuLoad: new DefaultObservableValue(0),
         recordingStart: new MutableObservableOption(),
         subscribeTransportAnchors: () => Terminable.Empty,
+        subscribeClipNotification: vi.fn(() => Terminable.create(() => calls.push("unsubscribeClip"))),
         preferences: {update: () => {}, subscribeAll: () => Terminable.Empty},
         context: {state: "running"},
         play: () => calls.push("play"),
+        dispatchEvent: (event: Event) => calls.push(event.type),
         stop: (reset: boolean) => calls.push(`stop:${reset}`),
         stopOnOverload: () => {
             calls.push("stop:false")
@@ -49,12 +51,25 @@ const createFakeWorklet = () => {
     return worklet
 }
 
-const createFacade = () => {
+const createFacade = (attached: boolean = true) => {
     const facade = new EngineFacade()
     const worklet = createFakeWorklet()
-    facade.setWorklet(worklet as unknown as EngineWorklet)
-    return {facade, worklet}
+    const attach = () => facade.setWorklet(worklet as unknown as EngineWorklet)
+    if (attached) {attach()}
+    return {facade, worklet, attach}
 }
+
+describe("EngineFacade before worklet startup", () => {
+    it("binds clip listeners on attachment and releases them on teardown", () => {
+        const {facade, worklet, attach} = createFacade(false)
+        const subscription = facade.subscribeClipNotification(() => {})
+        expect(worklet.subscribeClipNotification).not.toHaveBeenCalled()
+        attach()
+        expect(worklet.subscribeClipNotification).toHaveBeenCalledOnce()
+        subscription.terminate()
+        expect(worklet.calls).toEqual(["unsubscribeClip"])
+    })
+})
 
 const driveEverything = (facade: EngineFacade) => {
     facade.play()
@@ -148,6 +163,12 @@ describe("EngineFacade transport lock", () => {
 
 describe("EngineFacade playback while audio resumes", () => {
     afterEach(() => vi.restoreAllMocks())
+    it("escalates a closed context without sending Play", () => {
+        const {facade, worklet} = createFacade()
+        worklet.context.state = "closed"
+        facade.play()
+        expect(worklet.calls).toEqual(["error"])
+    })
     it("only starts playback for the latest request", async () => {
         const {facade, worklet} = createFacade()
         const resume = Promise.withResolvers<boolean>()

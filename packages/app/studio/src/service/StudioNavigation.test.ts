@@ -14,15 +14,19 @@ vi.mock("@opendaw/lib-dom", async importOriginal => {
     return {...original, Html: {...original.Html, adoptStyleSheet: (_css: string, prefix?: string) => prefix ?? "C"}}
 })
 
-const fakeProfiles =(answers: Array<() => Promise<boolean>>) => {
-    const profile = new DefaultObservableValue<Option<unknown>>(Option.wrap({}))
+const fakeProfiles = (answers: Array<() => Promise<boolean>>, open = true) => {
+    const profile = new DefaultObservableValue<Option<unknown>>(open ? Option.wrap({}) : Option.None)
     let asked = 0
     const service = {
         getValue: () => profile.getValue(),
         setValue: (value: Option<unknown>) => profile.setValue(value),
         approveLosingChanges: () => answers[asked++]()
     }
-    return {profiles: service as unknown as ProjectProfileService, isOpen: () => profile.getValue().nonEmpty()}
+    return {
+        profiles: service as unknown as ProjectProfileService,
+        isOpen: () => profile.getValue().nonEmpty(),
+        open: () => profile.setValue(Option.wrap({}))
+    }
 }
 
 describe("StudioNavigation.closeProject", () => {
@@ -58,5 +62,32 @@ describe("StudioNavigation.closeProject", () => {
         await navigation.closeProject()
         expect(isOpen()).toBe(false)
         expect(RouteLocation.get().path).toBe("/")
+    })
+})
+
+describe("StudioNavigation startup", () => {
+    beforeEach(() => history.replaceState(null, "", "/create"))
+
+    it("keeps the workspace history entry when an open project is restored", async () => {
+        const {StudioNavigation} = await import("@/service/StudioNavigation")
+        const {profiles, open} = fakeProfiles([() => Promise.resolve(true)], false)
+        const historyLength = history.length
+        const navigation = new StudioNavigation(new DefaultObservableValue<Nullable<Workspace.ScreenKeys>>(null), profiles)
+        navigation.onProjectClosed()
+        expect(location.pathname).toBe("/create")
+        open()
+        navigation.onProjectOpened()
+        navigation.finishStartup()
+        expect(location.pathname).toBe("/create")
+        expect(history.length).toBe(historyLength)
+        await navigation.closeProject()
+    })
+
+    it("opens Home when startup finds no project", async () => {
+        const {StudioNavigation} = await import("@/service/StudioNavigation")
+        const {profiles} = fakeProfiles([], false)
+        const navigation = new StudioNavigation(new DefaultObservableValue<Nullable<Workspace.ScreenKeys>>(null), profiles)
+        navigation.finishStartup()
+        expect(location.pathname).toBe("/")
     })
 })

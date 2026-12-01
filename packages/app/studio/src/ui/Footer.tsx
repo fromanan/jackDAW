@@ -1,18 +1,19 @@
 import css from "./Footer.sass?inline"
 import {createElement, Frag, LocalLink, replaceChildren, RouteLocation} from "@opendaw/lib-jsx"
-import {isDefined, isNotNull, Lifecycle, Nullable, Terminator, TimeSpan} from "@opendaw/lib-std"
+import {isAbsent, isDefined, isNotNull, Lifecycle, Nullable, Terminator, TimeSpan} from "@opendaw/lib-std"
 import {StudioService} from "@/service/StudioService"
 import {Surface} from "@/ui/surface/Surface"
 import {AnimationFrame, Events, Html} from "@opendaw/lib-dom"
 import {Runtime} from "@opendaw/lib-runtime"
 import {FooterLabel} from "@/service/FooterLabel"
-import {ProjectMeta, StudioPreferences} from "@opendaw/studio-core"
+import {StudioPreferences} from "@opendaw/studio-core"
 import {Colors} from "@opendaw/studio-enums"
 import {AudioData} from "@opendaw/lib-dsp"
 import {FooterItem} from "@/ui/FooterItem"
 import {EngineAddresses} from "@opendaw/studio-adapters"
 import {LatencyWarning} from "@/ui/LatencyWarning"
 import {StorageUsage} from "@/storage/StorageUsage"
+import {AudioOutputDiagnostics} from "@/audio/AudioOutputDiagnostics"
 
 const className = Html.adoptStyleSheet(css, "footer")
 
@@ -49,17 +50,18 @@ export const Footer = ({lifecycle, service}: Construct) => {
                     Events.subscribe(window, "offline", updateOnline))
                 updateOnline()
             }}/>
-            <FooterItem title="Agent" className="agent" minWidth="10ch" onInit={({component, value}) => {
+            <FooterItem title="Agent" className="agent hidden" minWidth="10ch" onInit={({component, value}) => {
                 component.title = "Click to disconnect the agent"
                 const {agentConnection} = service
                 lifecycle.ownAll(
-                    agentConnection.state.catchupAndSubscribe(owner => {
-                        const state = owner.getValue()
-                        value.textContent = state === "connected" ? "Connected" : "Connecting"
-                        component.classList.toggle("connected", state === "connected")
-                        component.classList.toggle("hidden", state === "off")
-                    }),
-                    Events.subscribe(component, "click", () => agentConnection.disconnect()))
+                    agentConnection.catchupAndSubscribe(option => option.ifSome(connection =>
+                        lifecycle.own(connection.state.catchupAndSubscribe(owner => {
+                            const state = owner.getValue()
+                            value.textContent = state === "connected" ? "Connected" : "Connecting"
+                            component.classList.toggle("connected", state === "connected")
+                            component.classList.toggle("hidden", state === "off")
+                        })))),
+                    Events.subscribe(component, "click", () => agentConnection.ifSome(connection => connection.disconnect())))
             }}/>
             <FooterItem className="name" title="Project"
                         onInit={({component, value}) => {
@@ -79,14 +81,33 @@ export const Footer = ({lifecycle, service}: Construct) => {
                                     profileLifecycle.terminate()
                                     if (optProfile.nonEmpty()) {
                                         const profile = optProfile.unwrap()
-                                        const observer = (meta: ProjectMeta) => value.textContent = meta.name
-                                        profileLifecycle.own(profile.subscribeMetaData(observer))
-                                        observer(profile.meta)
+                                        const updateName = (): void => {
+                                            const {name} = profile.meta
+                                            const dirty = profile.hasUnsavedChanges()
+                                            const label = dirty ? `${name}*` : name
+                                            const hint = dirty ? "Unsaved project changes" : ""
+                                            if (value.textContent === label && value.title === hint) {return}
+                                            value.textContent = label
+                                            value.title = hint
+                                            value.setAttribute("aria-label", dirty ? `${name}, unsaved changes` : name)
+                                        }
+                                        updateName()
+                                        profileLifecycle.ownAll(profile.subscribeMetaData(updateName),
+                                            Runtime.scheduleInterval(updateName, 250))
                                     } else {
                                         value.textContent = "⏏︎"
+                                        value.title = ""
+                                        value.removeAttribute("aria-label")
                                     }
                                 }))
                         }}/>
+            <div className="save-status" role="status" onInit={element => {
+                lifecycle.own(projectProfileService.pendingSaves.catchupAndSubscribe(owner => {
+                    const saving = owner.getValue() > 0
+                    element.classList.toggle("saving", saving)
+                    element.textContent = saving ? "Saving…" : ""
+                }))
+            }}/>
             <FooterItem title="SampleRate">{`${audioContext.sampleRate / 1000}k`}</FooterItem>
             <FooterItem title="Output" minWidth="6ch"
                         onInit={({component, value}) => {
@@ -96,13 +117,13 @@ export const Footer = ({lifecycle, service}: Construct) => {
                                 "High output latency", "/manuals/latency", "How to reduce it")
                             lifecycle.ownAll(
                                 Runtime.scheduleInterval(() => {
-                                    const outputLatency = audioContext.outputLatency
-                                    if (outputLatency > 0.0) {
-                                        value.textContent = `${(outputLatency * 1000.0).toFixed(1)}ms`
-                                        value.style.color = outputLatency > threshold()
-                                            ? Colors.orange.toString() : ""
-                                    }
-                                    if (outputLatency > threshold()) {show()} else {hide()}
+                                    const {baseLatencyMs, outputLatencyMs} = AudioOutputDiagnostics.output(audioContext)
+                                    const outputKnown = isNotNull(outputLatencyMs) && outputLatencyMs > 0
+                                    const highLatency = outputKnown && outputLatencyMs > threshold() * 1_000
+                                    value.textContent = outputKnown ? `${outputLatencyMs.toFixed(1)}ms` : "N/A"
+                                    value.style.color = highLatency ? Colors.orange.toString() : ""
+                                    component.title = isAbsent(baseLatencyMs) ? "" : `Browser buffering ${baseLatencyMs.toFixed(1)} ms`
+                                    if (highLatency) {show()} else {hide()}
                                 }, 1000),
                                 {terminate: hide}
                             )
@@ -132,7 +153,7 @@ export const Footer = ({lifecycle, service}: Construct) => {
                                 component.classList.toggle("hidden", !enabled)
                             }, "debug", "dspLoadMeasurement"))
                             lifecycle.own(engine.cpuLoad.catchupAndSubscribe(owner => {
-                                const percent = Math.min(owner.getValue(), 100)
+                                const percent = owner.getValue()
                                 value.textContent = `${percent}%`
                                 value.style.color = percent >= 100 ? Colors.red.toString()
                                     : percent > 75 ? Colors.orange.toString() : ""

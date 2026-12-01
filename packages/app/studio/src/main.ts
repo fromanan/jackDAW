@@ -1,4 +1,3 @@
-import "./main.sass"
 import mobileCss from "./mobile.sass?inline"
 import workersUrl from "@opendaw/studio-core/workers-main.js?worker&url"
 import workletsUrl from "@opendaw/studio-core/processors.js?url"
@@ -8,13 +7,18 @@ import {boot} from "@/boot"
 import {initializeColors} from "@opendaw/studio-enums"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 import {Browser, Html} from "@opendaw/lib-dom"
-import {mountMobileContestPage} from "@/ui/pages/contest/MobileContestPage"
 
 initializeColors(document.documentElement)
 DisplayPaint.initialize(document.documentElement)
 const mobileContest = /^\/contests\/([^/]+)\/?$/.exec(location.pathname)
 if (Browser.isMobile() && mobileContest !== null) {
-    mountMobileContestPage(document.body, mobileContest[1])
+    import("@/ui/pages/contest/MobileContestPage")
+        .then(({mountMobileContestPage}) => mountMobileContestPage(document.body, mobileContest[1]))
+        .catch(error => {
+            console.error("Could not load the contest", error)
+            document.querySelector("#preloader")?.remove()
+            alert("Could not load the contest. Please reload the page.")
+        })
 } else if (Browser.isMobile()) {
     const className = Html.adoptStyleSheet(mobileCss, "Mobile")
     document.body.innerHTML = `<div class="${className}">

@@ -1,4 +1,4 @@
-import {Errors, Option, panic, RuntimeNotifier, TimeSpan, UUID} from "@opendaw/lib-std"
+import {Errors, Option, panic, Provider, RuntimeNotifier, TimeSpan, UUID} from "@opendaw/lib-std"
 import {BoxGraph} from "@opendaw/lib-box"
 import {Promises} from "@opendaw/lib-runtime"
 import {BoxIO, UserInterfaceBox} from "@opendaw/studio-boxes"
@@ -20,7 +20,10 @@ export namespace YService {
 
     export const getOrCreateRoom = async (optProject: Option<Project>,
                                           env: ProjectEnv,
-                                          roomName: string): Promise<RoomResult> => {
+                                          roomName: string,
+                                          hasUnsavedChanges: Provider<boolean> = () =>
+                                              optProject.mapOr(project => project.editing.hasUnsavedChanges(), false)
+    ): Promise<RoomResult> => {
         if (roomName === "signaling") {return panic("Invalid room name: signaling")}
         const doc = new Y.Doc()
         const provider: WebsocketProvider = new WebsocketProvider(serverUrl, roomName, doc)
@@ -50,7 +53,7 @@ export namespace YService {
             return {project, provider}
         } else {
             if (optProject.nonEmpty()) {
-                const hasChanges = optProject.mapOr(({editing}) => editing.hasUnsavedChanges(), false)
+                const hasChanges = hasUnsavedChanges()
                 const approved = await RuntimeNotifier.approve({
                     headline: "Room Already Exists",
                     message: hasChanges

@@ -1,7 +1,8 @@
 import {
     asInstanceOf,
+    Arrays,
     Errors,
-    isDefined,
+    EmptyExec,
     isNull,
     Notifier,
     Observer,
@@ -19,6 +20,9 @@ import {Project} from "./Project"
 import {Workers} from "../Workers"
 import {OpfsQuota} from "../OpfsQuota"
 import {ProjectPaths} from "./ProjectPaths"
+import {ProjectContentChanges} from "./ProjectContentChanges"
+import {ProjectEditorState} from "./ProjectEditorState"
+import {ProjectStorage} from "./ProjectStorage"
 
 export class ProjectProfile {
     readonly #uuid: UUID.Bytes
@@ -31,11 +35,18 @@ export class ProjectProfile {
     readonly #coverUpdated: Notifier<Option<ArrayBuffer>>
     readonly #coverIdUpdated: Notifier<string>
     readonly #metaBox: ProjectMetaBox
+    readonly #content: ProjectContentChanges
 
     #saved: boolean
     #lastSavedModified: string
-    #hasChanges: boolean = false
+    #restoredDraft: boolean
+    #hasUnsavedDraft: boolean
     #revision = 0
+    #coverRevision = 0
+    #savedCoverRevision = 0
+    #savedRadioToken: ProjectMeta["radioToken"]
+    #editorRevision = 0
+    #savedEditorRevision = 0
     #lastEditTime = performance.now()
     #saveQueue: Promise<unknown> = Promise.resolve()
     #applyingLocal: boolean = false
@@ -44,13 +55,18 @@ export class ProjectProfile {
                 project: Project,
                 meta: ProjectMeta,
                 cover: Option<ArrayBuffer>,
-                hasBeenSaved: boolean = false) {
+                hasBeenSaved: boolean = false,
+                draftSavedModified: Option<string> = Option.None,
+                hasUnsavedDraft: boolean = draftSavedModified.nonEmpty()) {
         this.#uuid = uuid
         this.#project = project
         this.#meta = meta
         this.#cover = cover
         this.#saved = hasBeenSaved
-        this.#lastSavedModified = meta.modified
+        this.#lastSavedModified = draftSavedModified.unwrapOrElse(meta.modified)
+        this.#restoredDraft = draftSavedModified.nonEmpty()
+        this.#hasUnsavedDraft = hasUnsavedDraft
+        this.#savedRadioToken = meta.radioToken
         this.#metaUpdated = new Notifier<ProjectMeta>()
         this.#coverUpdated = new Notifier<Option<ArrayBuffer>>()
         this.#coverIdUpdated = new Notifier<string>()
@@ -61,10 +77,17 @@ export class ProjectProfile {
         } else {
             this.#metaBox = this.#createMetaBox()
         }
+        this.#content = new ProjectContentChanges(project.boxGraph)
         project.own(project.boxGraph.subscribeToAllUpdates({onUpdate: update => {
-            this.#recordEdit()
+            if (!this.#content.record(update) && !this.#applyingLocal) {this.#editorRevision++}
             this.#onBoxUpdate(update)
         }}))
+        project.own(project.boxGraph.subscribeTransaction({
+            onBeginTransaction: EmptyExec,
+            onEndTransaction: rolledBack => {
+                if (this.#content.finish(rolledBack)) {this.#recordEdit()}
+            }
+        }))
     }
 
     get uuid(): UUID.Bytes {return this.#uuid}
@@ -72,8 +95,51 @@ export class ProjectProfile {
     get meta(): ProjectMeta {return this.#meta}
     get cover(): Option<ArrayBuffer> {return this.#cover}
     get coverId(): string {return this.#metaBox.coverId.getValue()}
+    get lastSavedModified(): string {return this.#lastSavedModified}
+    get contentRevision(): number {return this.#revision}
+    get editorRevision(): number {return this.#editorRevision}
 
-    save(): Promise<void> {return this.#queueSave(() => this.#save())}
+    hasUncachedEditorState(): boolean {return this.#saved && this.#editorRevision !== this.#savedEditorRevision}
+
+    cacheEditorState(): Promise<void> {
+        if (!this.#canCacheEditorState()) {return Promise.resolve()}
+        return this.#queueSave(async () => {
+            if (!this.#canCacheEditorState()) {return}
+            if (!await Workers.Opfs.exists(ProjectPaths.projectMeta(this.#uuid))) {
+                this.#savedEditorRevision = this.#editorRevision
+                return
+            }
+            const bytes = await Workers.Opfs.read(ProjectPaths.projectMeta(this.#uuid))
+            const diskMeta = ProjectMeta.fromJSON(JSON.parse(new TextDecoder().decode(bytes)))
+            if (diskMeta.modified !== this.#lastSavedModified) {
+                this.#savedEditorRevision = this.#editorRevision
+                return
+            }
+            if (!this.#canCacheEditorState()) {return}
+            await this.#writeEditorState()
+        })
+    }
+
+    async #writeEditorState(): Promise<void> {
+        const revision = this.#editorRevision
+        const bytes = ProjectEditorState.encode(this.#project.boxGraph, this.#lastSavedModified,
+            uuid => this.#content.hasSavedBox(uuid))
+        await Workers.Opfs.write(ProjectPaths.projectEditor(this.#uuid), bytes)
+        this.#savedEditorRevision = revision
+    }
+
+    #canCacheEditorState(): boolean {
+        return this.hasUncachedEditorState() && !this.#project.boxGraph.inTransaction()
+    }
+
+    save(): Promise<void> {
+        return this.#queueSave(async () => {
+            if (this.#restoredDraft) {
+                this.#verifyStoredVersion(await Workers.Opfs.read(ProjectPaths.projectMeta(this.#uuid)))
+            }
+            await this.#save()
+        })
+    }
 
     autosave(isActive: Provider<boolean>): Promise<boolean> {
         const ready = () => isActive() && this.saved() && this.hasUnsavedChanges() && !this.#project.isRecording()
@@ -82,21 +148,23 @@ export class ProjectProfile {
         if (!ready()) {return Promise.resolve(false)}
         return this.#queueSave(async () => {
             if (!ready()) {return false}
-            const bytes = await Workers.Opfs.read(ProjectPaths.projectMeta(this.#uuid))
+            const storedVersion = await Workers.Opfs.read(ProjectPaths.projectMeta(this.#uuid))
             if (!ready()) {return false}
-            const diskMeta = ProjectMeta.fromJSON(JSON.parse(new TextDecoder().decode(bytes)))
-            if (diskMeta.modified !== this.#lastSavedModified) {
-                throw new Errors.Warning("Project was saved in another tab. Use Save As to keep your edits.")
-            }
+            this.#verifyStoredVersion(storedVersion)
             await this.#save()
             return true
         })
     }
 
+    #verifyStoredVersion(bytes: Uint8Array): void {
+        const diskMeta = ProjectMeta.fromJSON(JSON.parse(new TextDecoder().decode(bytes)))
+        if (diskMeta.modified !== this.#lastSavedModified) {
+            throw new Errors.Warning("Project was saved in another tab. Use Save As to keep your edits.")
+        }
+    }
+
     #queueSave<R>(operation: Provider<Promise<R>>): Promise<R> {
-        const write = async (): Promise<R> => isDefined(navigator.locks)
-            ? await navigator.locks.request(`opendaw-save-${UUID.toString(this.#uuid)}`, operation)
-            : operation()
+        const write = (): Promise<R> => ProjectStorage.withWriteLock(this.#uuid, operation)
         const pending = this.#saveQueue.then(write, write)
         this.#saveQueue = pending
         return pending
@@ -107,19 +175,28 @@ export class ProjectProfile {
         this.#lastEditTime = performance.now()
     }
 
-    #markSnapshotSaved(revision: number, modified: string): void {
+    async #writeSnapshot(): Promise<void> {
+        const content = this.#content.snapshot()
+        const cover = this.#coverRevision
+        const radioToken = this.meta.radioToken
+        const modified = this.meta.modified
+        await ProjectProfile.#writeFiles(this)
+        this.#content.markSaved(content)
         this.#lastSavedModified = modified
-        this.#hasChanges = revision !== this.#revision
-        if (!this.#hasChanges) {this.#project.editing.markSaved()}
+        this.#restoredDraft = false
+        this.#hasUnsavedDraft = false
+        this.#savedCoverRevision = cover
+        this.#savedRadioToken = radioToken
+        this.#savedEditorRevision = -1
+        if (!this.hasUnsavedChanges()) {this.#project.editing.markSaved()}
+        await this.#writeEditorState().catch(console.warn)
     }
 
     async #save(): Promise<void> {
         this.updateModifyDate()
         this.#project.editing.mark()
-        const revision = this.#revision
-        const modified = this.meta.modified
         return this.#saved
-            ? ProjectProfile.#writeFiles(this).then(() => this.#markSnapshotSaved(revision, modified))
+            ? this.#writeSnapshot()
             : Promise.reject("Project has not been saved")
     }
 
@@ -138,15 +215,12 @@ export class ProjectProfile {
             const project = this.project.copy()
             const meta = ProjectMeta.copy(this.meta)
             const profile = new ProjectProfile(uuid, project, meta, this.#cover, true)
-            await ProjectProfile.#writeFiles(profile)
+            await profile.#writeSnapshot()
             return Option.wrap(profile)
         } else {
             this.#project.editing.mark()
-            const revision = this.#revision
-            const modified = this.meta.modified
-            return ProjectProfile.#writeFiles(this).then(() => {
+            return this.#writeSnapshot().then(() => {
                 this.#saved = true
-                this.#markSnapshotSaved(revision, modified)
                 this.#metaUpdated.notify(this.meta)
                 return Option.None
             })
@@ -154,7 +228,10 @@ export class ProjectProfile {
     }
 
     saved(): boolean {return this.#saved}
-    hasUnsavedChanges(): boolean {return this.#project.editing.hasUnsavedChanges() || this.#hasChanges}
+    hasUnsavedChanges(): boolean {
+        return this.#content.hasChanges() || this.#hasUnsavedDraft || this.#coverRevision !== this.#savedCoverRevision
+            || this.meta.radioToken !== this.#savedRadioToken
+    }
 
     subscribeMetaData(observer: Observer<ProjectMeta>): Subscription {
         return this.#metaUpdated.subscribe(observer)
@@ -171,26 +248,29 @@ export class ProjectProfile {
 
     updateCover(cover: Option<ArrayBuffer>): void {
         const next = cover.unwrapOrNull()
-        if (next === this.#cover.unwrapOrNull()) {return}
+        const previous = this.#cover.unwrapOrNull()
+        if (next === previous || !isNull(next) && !isNull(previous)
+            && Arrays.equals(new Uint8Array(next), new Uint8Array(previous))) {return}
         this.#cover = isNull(next) ? Option.None : Option.wrap(next)
-        this.#hasChanges = true
+        this.#coverRevision++
         const coverId = isNull(next) ? "" : UUID.toString(UUID.generate())
         this.#runLocal(() => this.#metaBox.coverId.setValue(coverId))
+        this.#coverUpdated.notify(this.#cover)
     }
 
     /** Stores cover bytes fetched over P2P for the current cover-id (does not change the shared id). */
     setFetchedCover(cover: ArrayBuffer): void {
         this.#cover = Option.wrap(cover)
         this.#recordEdit()
+        this.#coverRevision++
         this.#coverUpdated.notify(this.#cover)
     }
 
     updateMetaData<KEY extends keyof ProjectMeta>(key: KEY, value: ProjectMeta[KEY]): void {
         if (this.meta[key] === value) {return}
         this.meta[key] = value
-        this.#recordEdit()
-        this.#hasChanges = true
-        if (key !== "radioToken") {this.#runLocal(() => this.#writeMetaField(this.#metaBox, key))}
+        if (key === "radioToken") {this.#recordEdit()}
+        else {this.#runLocal(() => this.#writeMetaField(this.#metaBox, key))}
         this.#metaUpdated.notify(this.meta)
     }
 
@@ -296,7 +376,7 @@ export class ProjectProfile {
 
     static async #writeFiles({uuid, project, meta, cover}: ProjectProfile): Promise<void> {
         const started = performance.now()
-        const projectBytes = new Uint8Array(project.toArrayBuffer())
+        const projectBytes = ProjectEditorState.encodeProject(project.boxGraph)
         const encoded = performance.now()
         const metaBytes = new TextEncoder().encode(JSON.stringify(meta))
         const entries: Array<OpfsProtocol.WriteEntry> = [{name: ProjectPaths.ProjectFile, bytes: projectBytes}]

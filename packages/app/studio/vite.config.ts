@@ -33,7 +33,8 @@ export default defineConfig(({command}) => {
     return {
         base,
         define: {
-            "import.meta.env.BUILD_UUID": JSON.stringify(uuid)
+            "import.meta.env.BUILD_UUID": JSON.stringify(uuid),
+            "import.meta.env.BUILD_DATE": JSON.stringify(date)
         },
         resolve: {
             alias: {
@@ -87,7 +88,7 @@ export default defineConfig(({command}) => {
             proxy: {
                 "/manuals": {target: `${certsExist ? "https" : "http"}://localhost:8081`, secure: false}
             },
-            hmr: {overlay: false},
+            hmr: false,
             ws: false
         },
         preview: {
@@ -107,11 +108,33 @@ export default defineConfig(({command}) => {
             command === "serve" && diagnostics.plugin,
             {
                 name: "opendaw-dev-revision",
-                transformIndexHtml(_html, context) {
-                    return context.server ? [{
-                        tag: "meta", attrs: {name: DevUpdateProtocol.BaselineMeta, content: `${uuid}:${state.revision}`},
-                        injectTo: "head"
-                    }] : []
+                apply: "serve",
+                transformIndexHtml: {
+                    order: "post",
+                    handler(html, context) {
+                        if (!context.server) {return html}
+                        return {
+                            html: html.replace('<script type="module" src="/@vite/client"></script>', ""),
+                            tags: [{
+                                tag: "meta", attrs: {name: DevUpdateProtocol.BaselineMeta, content: `${uuid}:${state.revision}`},
+                                injectTo: "head"
+                            }]
+                        }
+                    }
+                },
+                transform(code, id) {
+                    const [filename, search] = id.split("?")
+                    const revision = new URLSearchParams(search).get(DevUpdateProtocol.RevisionQuery)
+                    if (typeof revision !== "string" || !/^\d+$/.test(revision)) {return}
+                    const path = `/${relative(__dirname, filename).split(sep).join("/")}`
+                    const scope = owners.get(path)
+                    if (typeof scope !== "string") {return}
+                    const files: ReadonlyArray<string> = DevUpdateProtocol.Scopes[scope]
+                    if (files[0] !== path) {return}
+                    const stylesheet = files.find(file => file.endsWith(".sass"))
+                    if (typeof stylesheet !== "string") {return}
+                    const source = `./${stylesheet.slice(stylesheet.lastIndexOf("/") + 1)}?inline`
+                    return code.replace(`"${source}"`, `"${source}&${DevUpdateProtocol.RevisionQuery}=${revision}"`)
                 },
                 configureServer(server) {
                     const buildInfoPath = resolve(__dirname, "public", "build-info.json")

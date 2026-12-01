@@ -1,6 +1,7 @@
 import {
     DefaultObservableValue,
     int,
+    Func,
     MutableObservableOption,
     Notifier,
     Nullable,
@@ -40,6 +41,7 @@ import {Project} from "./project"
 import {Preferences} from "@opendaw/lib-fusion"
 
 export class EngineFacade implements Engine {
+    static readonly RestartEvent = "restart-audio-engine"
     readonly #terminator: Terminator = new Terminator()
     readonly #lifecycle: Terminator = this.#terminator.own(new Terminator())
     readonly #playbackTimestamp: DefaultObservableValue<ppqn> = new DefaultObservableValue(0.0)
@@ -63,6 +65,7 @@ export class EngineFacade implements Engine {
     readonly #monitoringSources: SortedSet<UUID.Bytes, MonitoringSource>
 
     #worklet: Option<EngineWorklet> = Option.None
+    #playRequest: int = 0
 
     constructor() {
         this.#preferencesFacade = Preferences.facade("engine-preferences", EngineSettingsSchema)
@@ -105,19 +108,30 @@ export class EngineFacade implements Engine {
 
     releaseWorklet(): void {
         this.#worklet.ifSome(worklet => worklet.terminate())
-        this.#preferencesFacade.releaseHost()
+        this.detachWorklet()
+    }
+
+    detachWorklet(): void {
+        this.#playRequest++
         this.#lifecycle.terminate()
+        this.#preferencesFacade.releaseHost()
         this.#worklet = Option.None
+        this.#isPlaying.setValue(false)
+        this.#isRecording.setValue(false)
+        this.#isCountingIn.setValue(false)
+        this.#cpuLoad.setValue(0)
     }
 
     // while locked only the lock drives the transport, every other caller is ignored
     lockTransport(): TransportLock {
         if (this.#transportLocked.getValue()) {return panic("Transport is already locked")}
+        this.#playRequest++
         this.#transportLocked.setValue(true)
         const state = {active: true}
         const release = Terminable.create(() => {
             if (!state.active) {return}
             state.active = false
+            this.#playRequest++
             this.#transportLocked.setValue(false)
         })
         return {
@@ -140,6 +154,7 @@ export class EngineFacade implements Engine {
     stopRecording(): void {this.#worklet.ifSome(worklet => worklet.stopRecording())}
 
     #play(): void {
+        const request = ++this.#playRequest
         this.#worklet.ifSome(worklet => {
             const context = worklet.context as AudioContext
             console.debug("[openDAW transport] Play requested", {
@@ -149,17 +164,23 @@ export class EngineFacade implements Engine {
                 baseLatency: context.baseLatency,
                 outputLatency: context.outputLatency
             })
-            if (context.state === "suspended") {
-                AudioContexts.resume(context).then(resumed => {
-                    console.debug("[openDAW transport] Audio context resume", {resumed, contextState: context.state})
-                    if (resumed) {worklet.play()}
-                })
-            } else {
+            if (context.state === "running") {
                 worklet.play()
+            } else if (context.state === "closed") {
+                worklet.dispatchEvent(new ErrorEvent("error", {error: new Error("Audio context closed before playback")}))
+            } else {
+                AudioContexts.resume(context).then(resumed => {
+                    const current = request === this.#playRequest && this.#worklet.contains(worklet)
+                    console.debug("[openDAW transport] Audio context resume", {resumed, current, contextState: context.state})
+                    if (resumed && current) {worklet.play()}
+                })
             }
         })
     }
-    #stop(reset: boolean): void {this.#worklet.ifSome(worklet => worklet.stop(reset))}
+    #stop(reset: boolean): void {
+        this.#playRequest++
+        this.#worklet.ifSome(worklet => worklet.stop(reset))
+    }
     #setPosition(position: ppqn): void {this.#worklet.ifSome(worklet => worklet.setPosition(position))}
 
     get position(): ObservableValue<ppqn> {return this.#position}
@@ -187,9 +208,13 @@ export class EngineFacade implements Engine {
     }
     panic(): void {this.#worklet.ifSome(worklet => worklet.panic())}
     restart(): void {
-        this.#worklet.ifSome(worklet => worklet.dispatchEvent(new ErrorEvent("error", {error: new Error("Restart requested")})))
+        this.#worklet.ifSome(worklet => worklet.dispatchEvent(new Event(EngineFacade.RestartEvent)))
     }
-    stopOnOverload(): void {this.#stop(false)}
+    stopOnOverload(): boolean {
+        const stopped = this.#worklet.mapOr(worklet => worklet.stopOnOverload(), false)
+        if (stopped) {this.#playRequest++}
+        return stopped
+    }
     sleep(): void {this.#worklet.ifSome(worklet => worklet.sleep())}
     wake(): void {this.#worklet.ifSome(worklet => worklet.wake())}
     loadClickSound(index: 0 | 1, data: AudioData): void {
@@ -224,37 +249,49 @@ export class EngineFacade implements Engine {
         return this.#worklet.mapOr(worklet => worklet.querySignalGraph(), Promise.resolve({sampleRate: 0, maxCompensation: 0, nodes: [], edges: []}))
     }
     subscribeClipNotification(observer: Observer<ClipNotification>): Subscription {
-        return this.#worklet.unwrap("No worklet to subscribeClipNotification").subscribeClipNotification(observer)
+        return this.#subscribeToWorklet(worklet => worklet.subscribeClipNotification(observer))
     }
     subscribeTransportAnchors(observer: Observer<ReadonlyArray<TransportAnchor>>): Subscription {
         return this.#transportAnchors.subscribe(observer)
     }
     subscribeNotes(observer: Observer<NoteSignal>): Subscription {
-        return this.#worklet.unwrap("No worklet to subscribeNotes").subscribeNotes(observer)
+        return this.#subscribeToWorklet(worklet => worklet.subscribeNotes(observer))
     }
     ignoreNoteRegion(uuid: UUID.Bytes): void {
-        this.#worklet.unwrap("No worklet to ignoreNoteRegion").ignoreNoteRegion(uuid)
+        this.#worklet.ifSome(worklet => worklet.ignoreNoteRegion(uuid))
     }
     suspendAutomation(uuid: UUID.Bytes): void {
-        this.#worklet.unwrap("No worklet to suspendAutomation").suspendAutomation(uuid)
+        this.#worklet.ifSome(worklet => worklet.suspendAutomation(uuid))
     }
     noteSignal(signal: NoteSignal): void {
-        this.#worklet.unwrap("No worklet to noteOn").noteSignal(signal)
+        this.#worklet.ifSome(worklet => worklet.noteSignal(signal))
     }
     scheduleClipPlay(clipIds: ReadonlyArray<UUID.Bytes>): void {
         if (this.#transportLocked.getValue()) {return}
-        this.#worklet.unwrap("No worklet to scheduleClipPlay").scheduleClipPlay(clipIds)
+        this.#worklet.ifSome(worklet => worklet.scheduleClipPlay(clipIds))
     }
     scheduleClipStop(trackIds: ReadonlyArray<UUID.Bytes>): void {
         if (this.#transportLocked.getValue()) {return}
-        this.#worklet.unwrap("No worklet to scheduleClipStop").scheduleClipStop(trackIds)
+        this.#worklet.ifSome(worklet => worklet.scheduleClipStop(trackIds))
     }
     subscribeDeviceMessage(uuid: string, listener: Procedure<string>): Subscription {
-        return this.#worklet.unwrap("No worklet to subscribeDeviceMessage").subscribeDeviceMessage(uuid, listener)
+        return this.#subscribeToWorklet(worklet => worklet.subscribeDeviceMessage(uuid, listener))
     }
     subscribeWclapStatus(uuid: string, listener: Procedure<WclapStatus>): Subscription {
-        return this.#worklet.unwrap("No worklet to subscribeWclapStatus").subscribeWclapStatus(uuid, listener)
+        return this.#subscribeToWorklet(worklet => worklet.subscribeWclapStatus(uuid, listener))
     }
+    #subscribeToWorklet(subscribe: Func<EngineWorklet, Subscription>): Subscription {
+        const lifecycle = new Terminator()
+        const current = lifecycle.own(new Terminator())
+        const update = () => {
+            current.terminate()
+            this.#worklet.ifSome(worklet => current.own(subscribe(worklet)))
+        }
+        lifecycle.own(this.subscribeWorkletChanged(update))
+        update()
+        return lifecycle
+    }
+
     // kept to register them again with a new worklet after a restart
     registerMonitoringSource(uuid: UUID.Bytes, node: AudioNode, numChannels: 1 | 2, destinationNode: AudioNode): void {
         this.#monitoringSources.add({uuid, sourceNode: node, numChannels, destinationNode}, true)

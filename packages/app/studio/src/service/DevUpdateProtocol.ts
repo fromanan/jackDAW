@@ -8,6 +8,7 @@ export namespace DevUpdateProtocol {
         WclapNames: ["/src/service/WclapNames.ts"]
     } as const
     export const RevisionRoute = "/__opendaw-dev-revision"
+    export const RevisionQuery = "opendaw-revision"
     export const BaselineMeta = "opendaw-dev-revision"
     export const Scope = z.enum(["ImprintPage", "PrivacyPage", "ManifestoPage", "WclapNames"])
     export type Scope = z.infer<typeof Scope>

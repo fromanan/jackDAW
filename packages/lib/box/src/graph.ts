@@ -590,13 +590,15 @@ export class BoxGraph<BoxMap = any> {
         return output.toArrayBuffer()
     }
 
-    writeTo(output: ByteArrayOutput): void {
-        const boxes = this.#boxes.values()
+    writeTo(output: ByteArrayOutput,
+            includeBox: Predicate<Box> = Predicates.alwaysTrue,
+            includeField?: Predicate<Field>): void {
+        const boxes = this.#boxes.values().filter(includeBox)
         output.writeInt(boxes.length)
         boxes.forEach(box => {
             const lengthPosition = output.position
             output.writeInt(0)
-            box.serializeTo(output)
+            box.serializeTo(output, includeField)
             const end = output.position
             output.position = lengthPosition
             output.writeInt(end - lengthPosition - Int32Array.BYTES_PER_ELEMENT)
@@ -608,8 +610,8 @@ export class BoxGraph<BoxMap = any> {
         this.readFrom(new ByteArrayInput(arrayBuffer), validate)
     }
 
-    readFrom(input: ByteArrayInput, validate: boolean = true): void {
-        assert(this.#boxes.isEmpty(), "Cannot call fromArrayBuffer if boxes is not empty")
+    readFrom(input: ByteArrayInput, validate: boolean = true, merge: boolean = false): void {
+        assert(merge || this.#boxes.isEmpty(), "Cannot call fromArrayBuffer if boxes is not empty")
         const numBoxes = input.readInt()
         this.beginTransaction()
         const boxes: Array<{
@@ -628,7 +630,14 @@ export class BoxGraph<BoxMap = any> {
         }
         boxes
             .sort((a, b) => a.creationIndex - b.creationIndex)
-            .forEach(({name, uuid, boxStream}) => this.createBox(name, uuid, box => box.read(boxStream)))
+            .forEach(({name, uuid, boxStream}) => this.findBox(uuid).match({
+                none: () => this.createBox(name, uuid, box => box.read(boxStream)),
+                some: box => {
+                    assert(merge && box.name === name, "Cannot merge a different box")
+                    box.read(boxStream)
+                    return box
+                }
+            }))
         if (validate) {
             this.endTransaction()
         } else {

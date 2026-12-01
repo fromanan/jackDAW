@@ -16,10 +16,16 @@ export const DemoModeRoute = "/demo-mode"
 // Routes never mutate state directly: "/" with an open project is a close request (confirmed when
 // there are unsaved changes), "/create" without a project is invalid and re-derived back to "/".
 export class StudioNavigation {
+    static opensProject(path: string): boolean {
+        return path === DevicePreviewRoute || path === DemoModeRoute || ConsumedRoutes.some(prefix =>
+            path === prefix || path.startsWith(`${prefix}/`))
+    }
+
     readonly #screen: DefaultObservableValue<Nullable<Workspace.ScreenKeys>>
     readonly #profiles: ProjectProfileService
 
     #confirming: boolean = false
+    #restoring: boolean = true
 
     constructor(screen: DefaultObservableValue<Nullable<Workspace.ScreenKeys>>, profiles: ProjectProfileService) {
         this.#screen = screen
@@ -28,10 +34,15 @@ export class StudioNavigation {
             const hasProfile = this.#profiles.getValue().nonEmpty()
             if (path === "/" && hasProfile) {
                 this.closeProject().then(EmptyExec)
-            } else if (path === "/create" && !hasProfile) {
+            } else if (path === "/create" && !hasProfile && !this.#restoring) {
                 RouteLocation.get().replaceWith("/")
             }
         })
+    }
+
+    finishStartup(): void {
+        this.#restoring = false
+        if (this.#profiles.getValue().isEmpty()) {this.onProjectClosed()}
     }
 
     switchScreen(key: Nullable<Workspace.ScreenKeys>): void {
@@ -78,6 +89,6 @@ export class StudioNavigation {
     onProjectClosed(): void {
         this.#screen.setValue("dashboard")
         const route = RouteLocation.get()
-        if (route.path === "/create") {route.replaceWith("/")}
+        if (route.path === "/create" && !this.#restoring) {route.replaceWith("/")}
     }
 }

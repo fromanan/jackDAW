@@ -12,6 +12,7 @@ import {
     Option,
     Optional,
     panic,
+    Predicate,
     safeExecute,
     Subscription
 } from "@opendaw/lib-std"
@@ -45,7 +46,7 @@ export abstract class ObjectField<FIELDS extends Fields> extends Field<Unreferen
     }
 
     read(input: DataInput): void {Serializer.readFields(input, this.#fields)}
-    write(output: DataOutput): void {Serializer.writeFields(output, this.#fields)}
+    write(output: DataOutput, include?: Predicate<Field>): void {Serializer.writeFields(output, this.#fields, include)}
 
     toJSON(): Optional<JSONValue> {
         if (this.deprecated) {return undefined}

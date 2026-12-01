@@ -1,4 +1,4 @@
-import {Errors, isDefined, RuntimeNotifier} from "@opendaw/lib-std"
+import {Errors, isDefined, Provider, RuntimeNotifier} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {Files} from "@opendaw/lib-dom"
 import {BoxGraph} from "@opendaw/lib-box"
@@ -8,6 +8,11 @@ import {WclapCatalog} from "@/opendaw-api"
 // A project's locally stored bundles that are gone: restored from the cloud by id, or browsed for like a missing sample
 export namespace WclapMissing {
     export const resolve = async (boxGraph: BoxGraph): Promise<void> => {
+        const complete = prepare(boxGraph)
+        await complete()
+    }
+
+    export const prepare = (boxGraph: BoxGraph): Provider<Promise<void>> => {
         const boxes = boxGraph.boxes().filter(WclapBoxes.is)
         const byUrl = new Map<string, typeof boxes>()
         for (const box of boxes) {
@@ -18,48 +23,50 @@ export namespace WclapMissing {
         }
         const checks = Array.from(byUrl, ([url, users]) =>
             ({url, users, exists: Promises.tryCatch(WclapStorage.exists(WclapStorage.idOf(url)))}))
-        const installed = new Set<string>()
-        for (const {url, users, exists} of checks) {
-            const check = await exists
-            if (installed.has(url)) {continue}
-            if (check.status === "rejected") {throw check.error}
-            if (check.value) {continue}
-            const name = `'${users[0].label.getValue()}' (${users[0].clapId.getValue()})`
-            if (await restoreFromCloud(url)) {
-                RuntimeNotifier.notify({message: `WebCLAP plugin ${name} has been restored from the cloud`, icon: "Checkbox"})
-                continue
-            }
-            const approved = await RuntimeNotifier.approve({
-                headline: "Missing Plugin",
-                message: `Could not find WebCLAP plugin ${name}`,
-                cancelText: "Ignore",
-                approveText: "Browse"
-            })
-            if (!approved) {continue}
-            const {error, status, value: files} =
-                await Promises.tryCatch(Files.open({...FilePickerAcceptTypes.WclapFiles, multiple: false}))
-            if (status === "rejected") {
-                if (Errors.isAbort(error) || Errors.isNotAllowed(error)) {return}
-                console.warn(`File browse failed: ${error}`)
-                RuntimeNotifier.notify({message: "File access error.", icon: "Warning"})
-                return
-            }
-            if (files.length === 0) {return}
-            const stored = await Promises.tryCatch(files[0].arrayBuffer().then(archive => WclapStorage.store(archive)))
-            if (stored.status === "rejected") {
-                await RuntimeNotifier.info({
-                    headline: "Plugin Import Failed",
-                    message: `'${files[0].name}' could not be imported: ${String(stored.error)}`
+        return async () => {
+            const installed = new Set<string>()
+            for (const {url, users, exists} of checks) {
+                const check = await exists
+                if (installed.has(url)) {continue}
+                if (check.status === "rejected") {throw check.error}
+                if (check.value) {continue}
+                const name = `'${users[0].label.getValue()}' (${users[0].clapId.getValue()})`
+                if (await restoreFromCloud(url)) {
+                    RuntimeNotifier.notify({message: `WebCLAP plugin ${name} has been restored from the cloud`, icon: "Checkbox"})
+                    continue
+                }
+                const approved = await RuntimeNotifier.approve({
+                    headline: "Missing Plugin",
+                    message: `Could not find WebCLAP plugin ${name}`,
+                    cancelText: "Ignore",
+                    approveText: "Browse"
                 })
-                continue
+                if (!approved) {continue}
+                const {error, status, value: files} =
+                    await Promises.tryCatch(Files.open({...FilePickerAcceptTypes.WclapFiles, multiple: false}))
+                if (status === "rejected") {
+                    if (Errors.isAbort(error) || Errors.isNotAllowed(error)) {return}
+                    console.warn(`File browse failed: ${error}`)
+                    RuntimeNotifier.notify({message: "File access error.", icon: "Warning"})
+                    return
+                }
+                if (files.length === 0) {return}
+                const stored = await Promises.tryCatch(files[0].arrayBuffer().then(archive => WclapStorage.store(archive)))
+                if (stored.status === "rejected") {
+                    await RuntimeNotifier.info({
+                        headline: "Plugin Import Failed",
+                        message: `'${files[0].name}' could not be imported: ${String(stored.error)}`
+                    })
+                    continue
+                }
+                installed.add(stored.value)
+                if (stored.value !== url) {
+                    boxGraph.beginTransaction()
+                    users.forEach(box => box.url.setValue(stored.value))
+                    boxGraph.endTransaction()
+                }
+                RuntimeNotifier.notify({message: `WebCLAP plugin ${name} has been replaced`, icon: "Checkbox"})
             }
-            installed.add(stored.value)
-            if (stored.value !== url) {
-                boxGraph.beginTransaction()
-                users.forEach(box => box.url.setValue(stored.value))
-                boxGraph.endTransaction()
-            }
-            RuntimeNotifier.notify({message: `WebCLAP plugin ${name} has been replaced`, icon: "Checkbox"})
         }
     }
 

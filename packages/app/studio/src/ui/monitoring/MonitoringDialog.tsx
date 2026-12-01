@@ -99,6 +99,7 @@ export namespace MonitoringDialog {
         const meterTerminator = lifecycle.own(new Terminator())
         const reconnectMeter = () => {
             meterTerminator.terminate()
+            if (!service.playbackReady.getValue()) {return}
             try {
                 const meterWorklet = service.audioWorklets.createMeter(2)
                 capture.monitorPanNode.connect(meterWorklet)
@@ -113,7 +114,7 @@ export namespace MonitoringDialog {
                 peaksInDb.fill(Number.NEGATIVE_INFINITY)
             }
         }
-        reconnectMeter()
+        lifecycle.own(service.playbackReady.catchupAndSubscribe(reconnectMeter))
         const modeModel = lifecycle.own(new DefaultObservableValue<MonitoringMode>(capture.monitoringMode))
         lifecycle.own(modeModel.subscribe(owner => {
             capture.monitoringMode = owner.getValue()

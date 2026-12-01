@@ -1,4 +1,4 @@
-import {BoxGraph} from "@opendaw/lib-box"
+import {Box, BoxGraph, Field} from "@opendaw/lib-box"
 import {
     AudioBusBox,
     AudioUnitBox,
@@ -20,6 +20,7 @@ import {
     Maybe,
     Option,
     panic,
+    Predicate,
     UUID
 } from "@opendaw/lib-std"
 import {AudioUnitType, Colors, IconSymbol} from "@opendaw/studio-enums"
@@ -96,13 +97,13 @@ export namespace ProjectSkeleton {
         }
     }
 
-    export const encode = (boxGraph: BoxGraph) => {
+    export const encode = (boxGraph: BoxGraph, includeBox?: Predicate<Box>, includeField?: Predicate<Field>) => {
         const output = ByteArrayOutput.create()
         output.writeInt(MAGIC_HEADER_OPEN)
         output.writeInt(FORMAT_VERSION)
         const lengthPosition = output.position
         output.writeInt(0)
-        boxGraph.writeTo(output)
+        boxGraph.writeTo(output, includeBox, includeField)
         const end = output.position
         output.position = lengthPosition
         output.writeInt(end - lengthPosition - Int32Array.BYTES_PER_ELEMENT)

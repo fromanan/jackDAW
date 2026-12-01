@@ -13,8 +13,32 @@ component
   > div.agent.connected > .value
     color: var(--color-green)
 
+  > .save-status
+    position: absolute
+
+    &.saving
+      position: static
+      display: flex
+      align-items: center
+      gap: 0.35rem
+
+      &::before
+        content: ""
+        width: 0.65rem
+        height: 0.65rem
+        border: 1px solid currentColor
+        border-right-color: transparent
+        border-radius: 50%
+
+        @media (prefers-reduced-motion: no-preference)
+          animation: footer-save-spin 0.75s linear infinite
+
   > div.storage
     &.warning
       &:after
         content: " > 80% ⚠️"
         color: var(--color-orange)
+
+@keyframes footer-save-spin
+  to
+    transform: rotate(1turn)

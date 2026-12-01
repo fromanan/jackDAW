@@ -93,7 +93,7 @@ export const AudioUnitChannelControls = ({lifecycle, service, adapter}: Construc
                     streamRunning = false
                     metered = null
                     meterLifeCycle.terminate()
-                    if (!isDefined(next)) {return}
+                    if (!isDefined(next) || !service.playbackReady.getValue()) {return}
                     const meterWorklet = service.audioWorklets.createMeter(numberOfChannels)
                     next.connect(meterWorklet)
                     streamRunning = true
@@ -108,6 +108,7 @@ export const AudioUnitChannelControls = ({lifecycle, service, adapter}: Construc
                     )
                 }
                 return Terminable.many(
+                    service.playbackReady.subscribe(connectMeter),
                     capture.stream.catchupAndSubscribe(() => connectMeter()),
                     capture.subscribeOutputNode(() => connectMeter()),
                     capture.captureBox.requestChannels.subscribe(() => connectMeter()),

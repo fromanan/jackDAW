@@ -103,6 +103,7 @@ export type EngineNotice =
 export interface EngineToClient {
     log(message: string): void
     error(reason: unknown): void
+    report(message: string): void
     notice(notice: EngineNotice): void
     deviceMessage(uuid: string, message: string): void
     fetchAudio(uuid: UUID.Bytes): Promise<AudioData>

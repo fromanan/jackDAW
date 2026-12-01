@@ -20,6 +20,7 @@ import {
     Terminable,
     TerminableOwner,
     Terminator,
+    tryCatch,
     UUID
 } from "@opendaw/lib-std"
 import {AudioUnitType} from "@opendaw/studio-enums"
@@ -103,7 +104,7 @@ import {AutomationSuspension} from "./AutomationSuspension"
 
 export type RestartWorklet = {
     unload: Func<unknown, Promise<unknown>>
-    load: Procedure<EngineWorklet>
+    load?: Procedure<EngineWorklet>
     failedToStart?: Procedure<unknown>
 }
 
@@ -357,21 +358,28 @@ export class Project implements BoxAdaptersContext, Terminable, TerminableOwner 
         const worklet: EngineWorklet = lifecycle.own(this.#env.audioWorklets.createEngine({project: this, options}))
         let ready = false
         const handler = async (event: unknown) => {
-            console.warn(event)
-            // we will only accept the first error
-            worklet.removeEventListener("error", handler)
-            worklet.removeEventListener("processorerror", handler)
+            const manual = event instanceof Event && event.type === EngineFacade.RestartEvent
             lifecycle.terminate()
-            if (!ready && isDefined(restart?.failedToStart)) {return restart.failedToStart(event)}
-            await safeExecute(restart?.unload, event)
-            if (this.#terminated) {return}
-            safeExecute(restart?.load, this.startAudioWorklet(restart))
+            if (!this.engine.worklet.contains(worklet)) {return}
+            this.engine.detachWorklet()
+            if (!manual && !ready && isDefined(restart?.failedToStart)) {return restart.failedToStart(event)}
+            const proceed = await safeExecute(restart?.unload, event)
+            if (this.#terminated || proceed === false || (isDefined(restart) && isAbsent(restart.load))) {return}
+            const result = tryCatch(() => this.startAudioWorklet(restart, options))
+            if (result.status === "failure") {
+                console.error("[openDAW audio] Engine restart failed", result.error)
+                if (isDefined(restart?.failedToStart)) {restart.failedToStart(result.error)}
+                return
+            }
+            safeExecute(restart?.load, result.value)
         }
-        worklet.addEventListener("error", handler)
-        worklet.addEventListener("processorerror", handler)
+        const eventTypes = ["error", "processorerror", EngineFacade.RestartEvent]
+        eventTypes.forEach(type => worklet.addEventListener(type, handler))
+        lifecycle.own(Terminable.create(() => eventTypes.forEach(type => worklet.removeEventListener(type, handler))))
         worklet.connect(worklet.context.destination, 0)
         this.engine.setWorklet(worklet)
         worklet.isReady().then(() => {
+            if (!this.engine.worklet.contains(worklet)) {return}
             ready = true
             this.audioUnitFreeze.replay(worklet)
         })
@@ -380,7 +388,7 @@ export class Project implements BoxAdaptersContext, Terminable, TerminableOwner 
 
     handleCpuOverload(): void {
         if (!StudioPreferences.settings.engine["stop-playback-when-overloading"]) {return}
-        this.engine.sleep()
+        if (!this.engine.stopOnOverload()) {return}
         RuntimeNotifier.notify({message: "CPU overload. Playback stopped.", icon: "Info"})
     }
 

@@ -80,6 +80,7 @@ export namespace StudioShortcutManager {
             }
         } = service
         const gs = GlobalShortcuts
+        const timelineBoundaryOptions = {priority: -1}
         const jumpToTimelinePosition = (destination: number): void => {
             if (engine.transportLocked.getValue()) {return}
             engine.setPosition(destination)
@@ -108,16 +109,19 @@ export namespace StudioShortcutManager {
                     engine.setPosition(Math.max(0, snapping.ceil(pos) - snapping.value(pos)))
                 }
             }, {allowRepeat: true}),
-            gc.register(gs["position-start"].shortcut, () => service.runIfProject(() => jumpToTimelinePosition(0))),
+            gc.register(gs["position-start"].shortcut, () => service.runIfProject(() => jumpToTimelinePosition(0)),
+                timelineBoundaryOptions),
             gc.register(gs["position-end"].shortcut, () => service.runIfProject(({timelineBox: {durationInPulses}}) =>
-                jumpToTimelinePosition(durationInPulses.getValue()))),
+                jumpToTimelinePosition(durationInPulses.getValue())), timelineBoundaryOptions),
             gc.register(gs["toggle-playback"].shortcut, () => {
+                if (!service.playbackReady.getValue()) {return}
                 const {engine} = service
                 const isPlaying = engine.isPlaying.getValue()
                 if (isPlaying) {engine.stop()} else {engine.play()}
             }),
             gc.register(gs["stop-playback"].shortcut, () => engine.stop(true)),
             gc.register(gs["start-recording"].shortcut, () => {
+                if (!service.playbackReady.getValue()) {return}
                 if (isCountingIn.getValue()) {
                     engine.stop()
                 } else if (isRecording.getValue()) {
@@ -127,8 +131,11 @@ export namespace StudioShortcutManager {
                     document.querySelector<HTMLElement>("[data-scope=\"regions\"]")?.focus()
                 }
             }),
-            gc.register(gs["restart-recording"].shortcut, () => service.runIfProject(project => project.restartRecording())),
+            gc.register(gs["restart-recording"].shortcut, () => {
+                if (service.playbackReady.getValue()) {service.runIfProject(project => project.restartRecording())}
+            }),
             gc.register(gs["start-recording-direct"].shortcut, () => {
+                if (!service.playbackReady.getValue()) {return}
                 if (isCountingIn.getValue()) {
                     engine.stop()
                 } else if (isRecording.getValue()) {

@@ -94,6 +94,49 @@ describe("Worklet restart chain on a terminated project (live error 1083)", () =
         expect(worklets.length, "no engine resurrected for a terminated project").toBe(1)
         expect(loads.length, "restart.load must not fire after termination").toBe(0)
     })
+    it("unloads without recreating the processor when recovery requires a page refresh", async () => {
+        const {Project} = await import("./Project")
+        const worklets: Array<FakeWorklet> = []
+        const project = Project.fromSkeleton(createEnv(worklets),
+            ProjectSkeleton.empty({createDefaultUser: true, createOutputMaximizer: false}))
+        const unloaded: Array<unknown> = []
+        const event = {type: "processorerror"}
+        const loaded: Array<EngineWorklet> = []
+        project.startAudioWorklet({
+            unload: async error => {
+                unloaded.push(error)
+                return false
+            },
+            load: worklet => loaded.push(worklet)
+        }, {})
+        worklets[0].dispatch("processorerror", event)
+        await flushRestartChain()
+        expect(unloaded).toEqual([event])
+        expect(loaded).toEqual([])
+        expect(project.engine.worklet.isEmpty()).toBe(true)
+        expect(worklets.length).toBe(1)
+        project.terminate()
+    })
+    it("permits a manual restart before the processor is ready", async () => {
+        const {EngineFacade} = await import("../EngineFacade")
+        const {Project} = await import("./Project")
+        const worklets: Array<FakeWorklet> = []
+        const project = Project.fromSkeleton(createEnv(worklets),
+            ProjectSkeleton.empty({createDefaultUser: true, createOutputMaximizer: false}))
+        const loaded: Array<EngineWorklet> = []
+        const failed: Array<unknown> = []
+        project.startAudioWorklet({
+            unload: async () => {},
+            load: worklet => loaded.push(worklet),
+            failedToStart: event => failed.push(event)
+        }, {})
+        worklets[0].dispatch(EngineFacade.RestartEvent, new Event(EngineFacade.RestartEvent))
+        await flushRestartChain()
+        expect(failed).toEqual([])
+        expect(loaded).toEqual([worklets[1]])
+        expect(worklets.length).toBe(2)
+        project.terminate()
+    })
     it("still restarts the engine when the project is alive", async () => {
         const {Project} = await import("./Project")
         const worklets: Array<FakeWorklet> = []

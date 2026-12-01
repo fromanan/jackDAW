@@ -2,7 +2,6 @@ import {DevReload} from "@/service/DevReload"
 import {
     asInstanceOf,
     DefaultObservableValue,
-    EmptyExec,
     Errors,
     Func,
     int,
@@ -10,6 +9,9 @@ import {
     isDefined,
     isNull,
     MutableObservableOption,
+    ObservableOption,
+    ObservableValue,
+    Optional,
     Notifier,
     Nullable,
     Observer,
@@ -45,6 +47,7 @@ import {SamplePlayback} from "@/service/SamplePlayback"
 import {SampleEditorService} from "@/service/SampleEditorService"
 import {ScreenRecorder} from "@/service/ScreenRecorder"
 import {ProjectProfileService} from "./ProjectProfileService"
+import {ProjectReload} from "./ProjectReload"
 import {StudioNavigation} from "./StudioNavigation"
 import {StudioSignal} from "./StudioSignal"
 import {AudioOutputDevice} from "@/audio/AudioOutputDevice"
@@ -61,6 +64,7 @@ import {
     AudioContexts,
     AudioMaterialAnalyzer,
     AudioWorklets,
+    EngineWorklet,
     CloudAuthManager,
     DawProjectService,
     EngineFacade,
@@ -100,7 +104,7 @@ import {ArmedCaptures} from "@/service/ArmedCaptures"
 import {ChatService} from "@/chat/ChatService"
 import {CallService} from "@/call/CallService"
 import {FollowService} from "@/follow/FollowService"
-import {AgentConnection} from "@/script/AgentConnection"
+import type {AgentConnection} from "@/script/AgentConnection"
 import {StudioAssetCache} from "@/storage/StudioAssetCache"
 
 /**
@@ -154,9 +158,12 @@ export class StudioService implements ProjectEnv {
     readonly recovery = new Recovery(() => this.#projectProfileService.getValue(), this)
     readonly recoveryReady: Promise<void>
     readonly engine = new EngineFacade()
+    readonly #playbackReady = new DefaultObservableValue(false)
+    get playbackReady(): ObservableValue<boolean> {return this.#playbackReady}
     readonly engineErrors = new Notifier<Event>()
     readonly presets = new PresetService(this)
-    readonly agentConnection = new AgentConnection(this)
+    readonly #agentConnection = new MutableObservableOption<AgentConnection>()
+    #loadingAgentConnection: Optional<Promise<AgentConnection>>
     readonly materialAnalyzer = new AudioMaterialAnalyzer(STRETCH_WASM_URL)
     readonly screenRecorder: ScreenRecorder
 
@@ -180,6 +187,7 @@ export class StudioService implements ProjectEnv {
 
     constructor(readonly audioContext: AudioContext,
                 readonly audioWorklets: AudioWorklets,
+                private readonly audioModulesReady: ReturnType<typeof Promises.tryCatch<void>>,
                 readonly audioDevices: AudioOutputDevice,
                 readonly sampleManager: GlobalSampleLoaderManager,
                 readonly soundfontManager: GlobalSoundfontLoaderManager,
@@ -222,7 +230,7 @@ export class StudioService implements ProjectEnv {
         this.#listenProject()
         this.#installConsoleCommands()
         this.#configBeforeUnload()
-        this.recoveryReady = this.#checkRecovery()
+        this.recoveryReady = this.#checkRecovery().catch(console.warn).finally(() => this.#navigation.finishStartup())
         this.#listenPreferences()
     }
 
@@ -230,6 +238,37 @@ export class StudioService implements ProjectEnv {
     get sampleService(): SampleService {return this.#sampleService}
     get soundfontService(): SoundfontService {return this.#soundfontService}
     get projectProfileService(): ProjectProfileService {return this.#projectProfileService}
+
+    async #showAudioEngineFailure(phase: "startup" | "runtime", fault: unknown): Promise<void> {
+        const eventType = fault instanceof Event ? fault.type : undefined
+        const detail = safeRead(fault, "error", "message") ?? safeRead(fault, "message") ?? eventType ?? Errors.toString(fault)
+        console.error("[openDAW audio] Engine failure", {
+            phase,
+            eventType,
+            detail,
+            contextState: this.audioContext.state,
+            sampleRate: this.audioContext.sampleRate,
+            baseLatencyMs: this.audioContext.baseLatency * 1000,
+            outputLatencyMs: this.audioContext.outputLatency * 1000,
+            playhead: this.engine.position.getValue(),
+            playing: this.engine.isPlaying.getValue(),
+            recording: this.engine.isRecording.getValue(),
+            transportLocked: this.engine.transportLocked.getValue(),
+            peakEngineLoadPercent: this.engine.cpuLoad.getValue()
+        }, fault)
+        if (fault instanceof Event) {this.engineErrors.notify(fault)}
+        if (phase === "runtime") {this.switchScreen(null)}
+        this.#playbackReady.setValue(false)
+        this.engine.detachWorklet()
+        await Dialogs.info({
+            headline: "Audio-Engine Error",
+            message: `Something went wrong with the audio engine. Refresh the page to try again.
+
+${String(detail)}`,
+            okText: "OK",
+            cancelable: false
+        })
+    }
 
     panicEngine(): void {this.runIfProject(({engine}) => engine.panic())}
     restartEngine(): void {this.runIfProject(({engine}) => engine.restart())}
@@ -252,14 +291,12 @@ export class StudioService implements ProjectEnv {
 
     async exportBundle() {return this.#projectProfileService.exportBundle()}
     async importBundle() {return this.#projectProfileService.importBundle()}
-    async deleteProject(uuid: UUID.Bytes, meta: ProjectMeta): Promise<void> {
+    async deleteProject(uuid: UUID.Bytes, meta: ProjectMeta, mode?: "recoverable" | "permanent"): Promise<void> {
         if (this.#projectProfileService.getValue().ifSome(profile => UUID.equals(profile.uuid, uuid)) === true) {
             await this.closeProject()
         }
-        const {status} = await Promises.tryCatch(ProjectStorage.deleteProject(uuid))
-        if (status === "resolved") {
-            this.#signals.notify({type: "delete-project", meta})
-        }
+        await ProjectStorage.deleteProject(uuid, mode)
+        this.#signals.notify({type: "delete-project", meta})
     }
 
     async deleteTemplate(uuid: UUID.Bytes): Promise<void> {
@@ -435,6 +472,28 @@ export class StudioService implements ProjectEnv {
     setRoomAwareness(value: Nullable<RoomAwareness>): void {this.#roomAwareness.setValue(value)}
     get trafficMeter(): DefaultObservableValue<Nullable<TrafficMeter>> {return this.#trafficMeter}
     setTrafficMeter(value: Nullable<TrafficMeter>): void {this.#trafficMeter.setValue(value)}
+    runNeuralDemux(): Promise<void> {
+        return import("@/service/NeuralDemux").then(({NeuralDemux}) => NeuralDemux.run(this)).catch(error => {
+            console.warn("Neural Demux failed", error)
+            RuntimeNotifier.notify({message: "Neural Demux failed.", icon: "Warning"})
+        })
+    }
+
+    get agentConnection(): ObservableOption<AgentConnection> {return this.#agentConnection}
+
+    loadAgentConnection(): Promise<AgentConnection> {
+        return this.#loadingAgentConnection ??= import("@/script/AgentConnection")
+            .then(({AgentConnection}) => {
+                const connection = new AgentConnection(this)
+                this.#agentConnection.wrap(connection)
+                return connection
+            })
+            .catch(error => {
+                this.#loadingAgentConnection = undefined
+                throw error
+            })
+    }
+
     get chatService(): MutableObservableOption<ChatService> {return this.#chatService}
     get callService(): MutableObservableOption<CallService> {return this.#callService}
     get followService(): MutableObservableOption<FollowService> {return this.#followService}
@@ -522,25 +581,47 @@ export class StudioService implements ProjectEnv {
 
     #listenProject(): void {
         const lifeTime = new Terminator()
-        const observer = (optProfile: Option<ProjectProfile>) => {
+        const observer = (optProfile: Option<ProjectProfile>, remember: boolean) => {
             this.layout.screen.setValue(null)
             this.#activeCodeEditor.clear()
             this.panelLayout.releasePopouts()
             lifeTime.terminate()
+            this.#playbackReady.setValue(false)
             document.body.classList.toggle("no-project", optProfile.isEmpty())
+            if (remember) {ProjectReload.remember(optProfile.mapOr(profile => profile.saved() ? profile.uuid : null, null))}
             if (optProfile.nonEmpty()) {
                 const profile = optProfile.unwrap()
                 const {project, meta} = profile
+                if (!profile.saved()) {
+                    const subscription = profile.subscribeMetaData(() => {
+                        if (!profile.saved()) {return}
+                        ProjectReload.remember(profile.uuid)
+                        subscription.terminate()
+                    })
+                    lifeTime.own(subscription)
+                }
                 const canAutosave = () => this.#projectProfileService.getValue().contains(profile)
                     && StudioPreferences.settings.editing.autosave
                     && isNull(document.querySelector(":active"))
                 let autosavePending = false
                 let autosaveFailed = false
+                let editorCachePending = false
                 lifeTime.own(Runtime.scheduleInterval(() => {
+                    if (!editorCachePending) {
+                        editorCachePending = true
+                        void profile.cacheEditorState().catch(console.warn).finally(() => editorCachePending = false)
+                    }
                     if (autosavePending || !StudioPreferences.settings.editing.autosave) {return}
                     autosavePending = true
                     profile.autosave(canAutosave)
-                        .then(saved => {if (saved) {autosaveFailed = false}})
+                        .then(saved => {
+                            if (!saved) {return}
+                            autosaveFailed = false
+                            if (import.meta.env.DEV && this.#projectProfileService.getValue().contains(profile)
+                                && !profile.hasUnsavedChanges()) {
+                                DevReload.discardDraft().catch(console.warn)
+                            }
+                        })
                         .catch(error => {
                             if (autosaveFailed) {return}
                             autosaveFailed = true
@@ -586,48 +667,37 @@ export class StudioService implements ProjectEnv {
                 } else {
                     this.timeline.clips.count.setValue(3)
                 }
+                const markReady = (worklet: EngineWorklet): void => {
+                    worklet.isReady().then(() => {
+                        if (this.engine.worklet.contains(worklet)) {this.#playbackReady.setValue(true)}
+                    }).catch(console.warn)
+                }
+                const restartState = {screen: this.layout.screen.getValue()}
                 const restart: RestartWorklet = {
-                    unload: async (event: unknown) => {
-                        if (event instanceof Event) {this.engineErrors.notify(event)}
+                    unload: async event => {
+                        if (!(event instanceof Event && event.type === EngineFacade.RestartEvent)) {
+                            await this.#showAudioEngineFailure("runtime", event)
+                            return false
+                        }
+                        restartState.screen = this.layout.screen.getValue()
+                        this.#playbackReady.setValue(false)
                         this.switchScreen(null)
-                        this.engine.releaseWorklet()
-                        return Dialogs.info({
-                            headline: "Audio-Engine Error",
-                            message: `Something went wrong with the audio engine. Refresh the page to try again.\n\n${String(safeRead(event, "error", "message") ?? "Unknown error")}`,
-                            okText: "OK",
-                            cancelable: false
-                        })
+                        this.engine.detachWorklet()
+                        return true
                     },
-                    failedToStart: (event: unknown) => {
+                    load: (engine: EngineWorklet) => {
+                        if (!this.#projectProfileService.getValue().contains(profile)) {return}
+                        this.engine.setWorklet(engine)
+                        markReady(engine)
+                        this.switchScreen(restartState.screen)
+                    },
+                    failedToStart: event => {
                         WasmEngine.probe(this.audioContext)
-                            .catch(reason => console.warn("[WorkletProbe] failed", reason))
-                            .finally(() => {if (event instanceof Event) {this.engineErrors.notify(event)}})
-                        this.switchScreen(null)
-                        this.engine.releaseWorklet()
-                        Dialogs.show({
-                            headline: "Audio-Engine Error",
-                            content: "Something went wrong while starting the audio engine. Refresh the page to try again.",
-                            cancelable: false
-                        }).catch(EmptyExec)
+                            .catch(reason => console.warn("[openDAW audio] Worklet probe failed", reason))
+                        this.#showAudioEngineFailure("startup", event).catch(console.error)
                     }
                 }
                 this.engine.releaseWorklet()
-                const {status, value: worklet, error} = tryCatch(() => project.startAudioWorklet(restart, {}))
-                if (status === "failure") {
-                    // The worklet failed to start, so #worklet stays None. The profile is still installed and
-                    // DevicePanel is bound to it, so it would mount worklet-dependent device editors (e.g. Apparat's
-                    // subscribeDeviceMessage) that unwrap the absent worklet and panic. Leave no worklet-dependent
-                    // screen up.
-                    this.layout.screen.setValue("dashboard")
-                    Dialogs.info({
-                        headline: "Audio-Engine Error",
-                        message: `Something went wrong while starting the audio engine. Refresh the page to try again. (${Errors.toString(error)})`,
-                        okText: "OK",
-                        cancelable: false
-                    }).finally()
-                    return
-                }
-                this.engine.setWorklet(worklet)
                 lifeTime.ownAll(
                     project,
                     snapping.registerSignatureTrackAdapter(project.timelineBoxAdapter.signatureTrack),
@@ -637,8 +707,16 @@ export class StudioService implements ProjectEnv {
                     timelineBox.durationInPulses.catchupAndSubscribe(owner => range.maxUnits = owner.getValue() + PPQN.Bar)
                 )
                 this.#navigation.onProjectOpened()
-                ArmedCaptures.restore(project)
-                MidiAccessOnLoad.check(project).finally()
+                this.audioModulesReady.then(result => {
+                    if (!this.#projectProfileService.getValue().contains(profile)) {return}
+                    if (result.status === "rejected") {return this.#showAudioEngineFailure("startup", result.error)}
+                    const started = tryCatch(() => project.startAudioWorklet(restart, {}))
+                    if (started.status === "failure") {return this.#showAudioEngineFailure("startup", started.error)}
+                    this.engine.setWorklet(started.value)
+                    markReady(started.value)
+                    ArmedCaptures.restore(project)
+                    return MidiAccessOnLoad.check(project)
+                }).catch(console.error)
             } else {
                 this.engine.releaseWorklet()
                 range.maxUnits = PPQN.fromSignature(128, 1)
@@ -646,7 +724,8 @@ export class StudioService implements ProjectEnv {
                 this.#navigation.onProjectClosed()
             }
         }
-        this.#projectProfileService.catchupAndSubscribe(observer)
+        observer(this.#projectProfileService.getValue(), false)
+        this.#projectProfileService.subscribe(optProfile => observer(optProfile, true))
     }
 
     #installConsoleCommands(): void {
@@ -676,20 +755,33 @@ export class StudioService implements ProjectEnv {
     #configBeforeUnload(): void {
         window.addEventListener("beforeunload", (event: Event) => {
             if (import.meta.env.DEV && DevReload.isApproved()) {return}
-            if (!navigator.onLine && !Browser.isLocalHost()) {event.preventDefault()}
             if ((this.hasProfile && this.profile.hasUnsavedChanges()) || this.sampleEditor.hasUnsavedChanges) {
                 event.preventDefault()
             }
         })
     }
 
-    #checkRecovery(): Promise<void> {
-        return this.recovery.restoreProfile().then(async optProfile => {
-            const recovered = optProfile.isEmpty() && import.meta.env.DEV ? await DevReload.restore(this) : optProfile
-            if (recovered.nonEmpty() && !this.hasProfile) {
-                this.#projectProfileService.setValue(recovered)
-            }
-        }).catch(console.warn)
+    async #checkRecovery(): Promise<void> {
+        if (StudioNavigation.opensProject(location.pathname)) {return}
+        const recovery = await Promises.tryCatch(this.recovery.restoreProfile().then(optProfile =>
+            optProfile.isEmpty() && import.meta.env.DEV ? DevReload.restore(this) : optProfile))
+        if (recovery.status === "rejected") {console.warn(recovery.error)}
+        if (this.hasProfile) {return}
+        if (recovery.status === "resolved" && recovery.value.nonEmpty()) {
+            this.#projectProfileService.setValue(recovery.value)
+            return
+        }
+        const remembered = ProjectReload.read()
+        if (remembered.isEmpty()) {return}
+        const uuid = remembered.unwrap("remembered")
+        const result = await Promises.tryCatch(ProjectStorage.loadMeta(uuid).then(buffer =>
+            ProjectMeta.fromJSON(JSON.parse(new TextDecoder().decode(buffer)))))
+        if (result.status === "rejected") {
+            console.warn("Could not reopen the last project", result.error)
+            ProjectReload.remember(null)
+        } else if (!this.hasProfile) {
+            await this.#projectProfileService.load(uuid, result.value).catch(console.warn)
+        }
     }
 
     #listenPreferences(): void {

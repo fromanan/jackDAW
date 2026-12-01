@@ -2,12 +2,14 @@ import {
     Arrays,
     Class,
     DefaultObservableValue,
+    EmptyExec,
     Errors,
     int,
     isInstanceOf,
     Notifier,
     Observer,
     Progress,
+    Provider,
     RuntimeNotifier,
     Subscription,
     UUID
@@ -17,6 +19,8 @@ import {Promises} from "@opendaw/lib-runtime"
 import {BoxGraph} from "@opendaw/lib-box"
 import {Sample, Soundfont} from "@opendaw/studio-adapters"
 import {AudioFileBox, SoundfontFileBox} from "@opendaw/studio-boxes"
+
+const noMissingFiles = async (): Promise<void> => EmptyExec()
 
 export namespace AssetService {
     export type ImportArgs = {
@@ -60,9 +64,16 @@ export abstract class AssetService<T extends Sample | Soundfont, RAW = void> {
     protected collectFactoryFiles(): Promise<ReadonlyArray<T>> {return this.collectAllFiles()}
 
     async replaceMissingFiles(boxGraph: BoxGraph, manager: { invalidate: (uuid: UUID.Bytes) => void }): Promise<void> {
+        const resolve = await this.prepareMissingFiles(boxGraph, manager)
+        await resolve()
+    }
+
+    async prepareMissingFiles(
+        boxGraph: BoxGraph, manager: { invalidate: (uuid: UUID.Bytes) => void }
+    ): Promise<Provider<Promise<void>>> {
         // a project without such files needs no catalogue (offline it may never arrive)
         const boxes = boxGraph.boxes().filter(box => isInstanceOf(box, this.boxType))
-        if (boxes.length === 0) {return}
+        if (boxes.length === 0) {return noMissingFiles}
         const local = await Promises.tryCatch(Promise.all(boxes.map(box => this.hasLocalFile(box.address.uuid))))
         if (local.status === "rejected") {
             console.warn(`Could not check local ${this.namePlural}:`, local.error)
@@ -70,10 +81,10 @@ export abstract class AssetService<T extends Sample | Soundfont, RAW = void> {
                 message: `Could not check local ${this.namePlural}. Missing files were not checked.`,
                 icon: "Warning"
             })
-            return
+            return noMissingFiles
         }
         const unresolved = boxes.filter((_box, index) => !local.value[index])
-        if (unresolved.length === 0) {return}
+        if (unresolved.length === 0) {return noMissingFiles}
         const {status, error, value: available} = await Promises.tryCatch(this.collectFactoryFiles())
         if (status === "rejected") {
             console.warn(`Could not collect ${this.namePlural}:`, error)
@@ -81,12 +92,17 @@ export abstract class AssetService<T extends Sample | Soundfont, RAW = void> {
                 message: `Could not reach the ${this.namePlural} catalog. Missing files were not checked.`,
                 icon: "Warning"
             })
-            return
+            return noMissingFiles
         }
         const availableIds = new Set(available.map(({uuid}) => uuid))
-        for (const box of unresolved) {
+        const missing = unresolved.filter(box => !availableIds.has(UUID.toString(box.address.uuid)))
+        return () => this.#replaceMissingFiles(missing, manager)
+    }
+
+    async #replaceMissingFiles(boxes: ReadonlyArray<AudioFileBox | SoundfontFileBox>,
+                               manager: { invalidate: (uuid: UUID.Bytes) => void }): Promise<void> {
+        for (const box of boxes) {
             const uuid = box.address.uuid
-            if (availableIds.has(UUID.toString(uuid))) {continue}
             const approved = await RuntimeNotifier.approve({
                 headline: "Missing Asset",
                 message: `Could not find ${this.nameSingular} '${box.fileName.getValue()}'`,

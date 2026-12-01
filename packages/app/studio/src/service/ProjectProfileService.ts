@@ -1,12 +1,17 @@
 import {
     DefaultObservableValue,
+    EmptyProcedure,
     Errors,
     MutableObservableOption,
+    ObservableValue,
     Observer,
     Option,
+    Procedure,
+    Provider,
     RuntimeNotifier,
     RuntimeSignal,
     Terminable,
+    tryCatch,
     UUID
 } from "@opendaw/lib-std"
 import {ProjectDialogs} from "@/project/ProjectDialogs"
@@ -17,6 +22,7 @@ import {
     FilePickerAcceptTypes,
     Project,
     ProjectBundle,
+    ProjectEditorState,
     ProjectEnv,
     ProjectMeta,
     ProjectMigration,
@@ -31,9 +37,11 @@ import {ProjectSkeleton, SampleLoaderManager, SoundfontLoaderManager} from "@ope
 import {BoxGraph} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
 import {WclapMissing} from "@/service/WclapMissing"
+import {DevReload} from "@/service/DevReload"
 
 export class ProjectProfileService {
     readonly #profile: MutableObservableOption<ProjectProfile>
+    readonly #pendingSaves = new DefaultObservableValue(0)
 
     readonly #env: ProjectEnv
     readonly #sampleService: SampleService
@@ -57,6 +65,7 @@ export class ProjectProfileService {
     }
 
     getValue(): Option<ProjectProfile> {return this.#profile}
+    get pendingSaves(): ObservableValue<number> {return this.#pendingSaves}
     setValue(value: Option<ProjectProfile>): void {this.#profile.wrapOption(value)}
     subscribe(observer: Observer<Option<ProjectProfile>>): Terminable {
         return this.#profile.subscribe(observer)
@@ -66,50 +75,78 @@ export class ProjectProfileService {
         return this.#profile.subscribe(observer)
     }
 
-    async save(): Promise<void> {
-        return this.#profile.ifSome(async profile => {
-            if (!profile.saved()) {return this.saveAs()}
-            // OPFS can go unavailable AFTER a successful boot probe (Safari/Firefox flakiness, storage eviction),
-            // so the write can reject even though startup passed. Fail soft and retryable: the profile and its
-            // unsaved changes stay intact, the user can save again.
-            const {status, error} = await Promises.tryCatch(profile.save())
+    async save(): Promise<boolean> {
+        return this.#profile.mapOr(async profile => {
+            if (!profile.saved()) {return this.#saveAs(profile)}
+            const {status, error} = await this.#trackSave(() => profile.save())
             if (status === "rejected") {
                 console.warn(error)
                 RuntimeNotifier.notify({
-                    message: "Could not save project (storage temporarily unavailable). Please try again.",
+                    message: error instanceof Errors.Warning ? error.message
+                        : "Could not save project (storage temporarily unavailable). Please try again.",
                     icon: "Warning"
                 })
+                return false
             }
-        })
+            if (!this.#profile.contains(profile)) {return false}
+            this.#discardSavedDraft(profile)
+            RuntimeNotifier.notify({message: "Save successful", icon: "Checkbox"})
+            return true
+        }, () => Promise.resolve(true))
     }
 
     async approveLosingChanges(): Promise<boolean> {
-        const hasChanges = this.#profile.mapOr(profile => profile.hasUnsavedChanges(), false)
-        if (!hasChanges) {return true}
-        return RuntimeNotifier.approve({
-            headline: "Closing Project?",
-            message: "You will lose all progress!"
-        })
+        return this.#profile.mapOr(async profile => {
+            if (profile.hasUnsavedChanges() && !await RuntimeNotifier.approve({
+                headline: "Closing Project?",
+                message: "You will lose all progress!"
+            })) {return false}
+            await profile.cacheEditorState().catch(console.warn)
+            return true
+        }, Promise.resolve(true))
     }
 
     async saveAs(): Promise<void> {
-        return this.#profile.ifSome(async profile => {
-            const {status, value: meta} = await Promises.tryCatch(ProjectDialogs.showSaveDialog({
-                headline: "Save Project",
-                meta: profile.meta
-            }))
-            if (status === "rejected") {return}
-            const {status: saveStatus, value: optProfile, error} = await Promises.tryCatch(profile.saveAs(meta))
-            if (saveStatus === "rejected") {
-                console.warn(error)
-                RuntimeNotifier.notify({
-                    message: "Could not save project (storage temporarily unavailable). Please try again.",
-                    icon: "Warning"
-                })
-                return
-            }
-            optProfile.ifSome(profile => this.#profile.wrap(profile))
-        })
+        if (this.#profile.nonEmpty()) {await this.#saveAs(this.#profile.unwrap())}
+    }
+
+    async #saveAs(profile: ProjectProfile): Promise<boolean> {
+        const dialog = await Promises.tryCatch(ProjectDialogs.showSaveDialog({
+            headline: "Save Project",
+            meta: profile.meta
+        }))
+        if (dialog.status === "rejected") {
+            if (!Errors.isAbort(dialog.error)) {console.warn(dialog.error)}
+            return false
+        }
+        if (!this.#profile.contains(profile)) {return false}
+        const {status, value: optProfile, error} = await this.#trackSave(() => profile.saveAs(dialog.value))
+        if (status === "rejected") {
+            console.warn(error)
+            RuntimeNotifier.notify({
+                message: "Could not save project (storage temporarily unavailable). Please try again.",
+                icon: "Warning"
+            })
+            return false
+        }
+        if (!this.#profile.contains(profile)) {return false}
+        if (optProfile.nonEmpty()) {
+            this.#profile.wrap(optProfile.unwrap())
+        } else {
+            this.#discardSavedDraft(profile)
+        }
+        RuntimeNotifier.notify({message: "Save successful", icon: "Checkbox"})
+        return true
+    }
+
+    async #trackSave<T>(save: Provider<Promise<T>>) {
+        this.#pendingSaves.setValue(this.#pendingSaves.getValue() + 1)
+        return Promises.tryCatch(Promise.resolve().then(save))
+            .finally(() => this.#pendingSaves.setValue(this.#pendingSaves.getValue() - 1))
+    }
+
+    #discardSavedDraft(profile: ProjectProfile): void {
+        if (import.meta.env.DEV && !profile.hasUnsavedChanges()) {DevReload.discardDraft().catch(console.warn)}
     }
 
     async saveAsTemplate(): Promise<void> {
@@ -139,9 +176,7 @@ export class ProjectProfileService {
             return
         }
         const pendingCover = TemplateStorage.loadCover(uuid)
-        await this.#sampleService.replaceMissingFiles(project.boxGraph, this.#sampleManager)
-        await this.#soundfontService.replaceMissingFiles(project.boxGraph, this.#soundfontManager)
-        await WclapMissing.resolve(project.boxGraph)
+        await this.#prepareAssets(project.boxGraph)
         const cover = await pendingCover
         this.#setProfile(UUID.generate(), project, ProjectMeta.copy(meta), cover)
     }
@@ -152,29 +187,48 @@ export class ProjectProfileService {
         const trace = (stage: string) =>
             console.debug(`[ProjectLoad] ${stage} (${(performance.now() - start).toFixed(0)}ms)`)
         trace(`start '${meta.name}'`)
-        const {status, value: project, error} = await Promises.tryCatch(
-            ProjectStorage.loadProject(uuid)
-                .then(buffer => {
-                    trace(`read ${buffer.byteLength} bytes`)
-                    return Project.loadAnyVersion(this.#env, buffer)
-                }))
+        const pendingCover = ProjectStorage.loadCover(uuid)
+        const {status, value: skeleton, error} = await Promises.tryCatch(ProjectStorage.loadProject(uuid)
+            .then(async buffer => {
+                trace(`read ${buffer.byteLength} bytes`)
+                const decoded = await ProjectStorage.loadLocalSkeleton(uuid, buffer, meta.modified)
+                trace("decoded")
+                await ProjectMigration.migrate(this.#env, decoded)
+                trace("migrated")
+                return decoded
+            }))
         if (status === "rejected") {
             console.warn(error)
             RuntimeNotifier.notify({message: "Could not load project.", icon: "Warning"})
             return
         }
-        trace("decoded and migrated")
-        const pendingCover = ProjectStorage.loadCover(uuid)
-        await this.#sampleService.replaceMissingFiles(project.boxGraph, this.#sampleManager)
-        trace("samples checked")
-        await this.#soundfontService.replaceMissingFiles(project.boxGraph, this.#soundfontManager)
-        trace("soundfonts checked")
-        await WclapMissing.resolve(project.boxGraph)
-        trace("plugins checked")
+        await this.#prepareAssets(skeleton.boxGraph, trace)
         const cover = await pendingCover
         trace("cover loaded")
-        this.#setProfile(uuid, project, meta, cover, true)
+        const constructed = tryCatch(() => Project.fromSkeleton(this.#env, skeleton))
+        if (constructed.status === "failure") {
+            console.warn(constructed.error)
+            RuntimeNotifier.notify({message: "Could not load project.", icon: "Warning"})
+            return
+        }
+        trace("project constructed")
+        this.#setProfile(uuid, constructed.value, meta, cover, true)
         trace("profile installed")
+    }
+
+    async #prepareAssets(boxGraph: BoxGraph, trace: Procedure<string> = EmptyProcedure): Promise<void> {
+        const samples = this.#sampleService.prepareMissingFiles(boxGraph, this.#sampleManager)
+            .then(resolve => {trace("sample scan complete"); return resolve})
+        const soundfonts = this.#soundfontService.prepareMissingFiles(boxGraph, this.#soundfontManager)
+            .then(resolve => {trace("soundfont scan complete"); return resolve})
+        const resolvePlugins = WclapMissing.prepare(boxGraph)
+        const [resolveSamples, resolveSoundfonts] = await Promise.all([samples, soundfonts])
+        await resolveSamples()
+        trace("samples checked")
+        await resolveSoundfonts()
+        trace("soundfonts checked")
+        await resolvePlugins()
+        trace("plugins checked")
     }
 
     async exportBundle() {
@@ -225,7 +279,7 @@ export class ProjectProfileService {
 
     async saveFile() {
         this.#profile.ifSome(async profile => {
-            const arrayBuffer = profile.project.toArrayBuffer() as ArrayBuffer
+            const arrayBuffer = ProjectEditorState.encodeProject(profile.project.boxGraph).slice().buffer
             try {
                 const fileName = await Files.save(arrayBuffer, {
                     suggestedName: "project.od",

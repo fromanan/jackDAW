@@ -56,6 +56,7 @@ import {Project} from "./Project"
 import {ProjectProfile} from "./ProjectProfile"
 import {ProjectMeta} from "./ProjectMeta"
 import {ProjectPaths} from "./ProjectPaths"
+import {ProjectStorage} from "./ProjectStorage"
 
 const createProfile = (saved: boolean) => {
     const sampleManager = {
@@ -89,11 +90,56 @@ describe("ProjectProfile storage", () => {
         expect(filesOf(profile.uuid)).toEqual([])
     })
 
-    it("writes the meta file last", async () => {
+    it("writes project metadata after the project and caches editor state separately", async () => {
         const profile = createProfile(false)
         await profile.saveAs(profile.meta)
         expect(Array.from(disk.files.keys()).filter(path => path.startsWith(ProjectPaths.projectFolder(profile.uuid))))
-            .toEqual([ProjectPaths.projectFile(profile.uuid), ProjectPaths.projectMeta(profile.uuid)])
+            .toEqual([ProjectPaths.projectFile(profile.uuid), ProjectPaths.projectMeta(profile.uuid),
+                ProjectPaths.projectEditor(profile.uuid)])
+    })
+
+    it("caches editor-only changes without changing the project file or its save date", async () => {
+        const profile = createProfile(false)
+        await profile.saveAs(profile.meta)
+        const path = ProjectPaths.projectFile(profile.uuid)
+        const projectBytes = disk.files.get(path)
+        const savedModified = profile.lastSavedModified
+        const user = profile.project.userInterfaceBoxes[0]
+        profile.project.editing.modify(() => user.mixerAudioEffectsCollapsed.setValue(true), false)
+        profile.project.editing.modify(() => profile.project.rootBox.pianoMode.noteLabels.setValue(true))
+        expect(profile.hasUnsavedChanges()).toBe(false)
+        expect(profile.hasUncachedEditorState()).toBe(true)
+        await profile.cacheEditorState()
+        expect(disk.files.get(path)).toBe(projectBytes)
+        expect(profile.lastSavedModified).toBe(savedModified)
+        expect(profile.hasUncachedEditorState()).toBe(false)
+        const buffer = await ProjectStorage.loadProject(profile.uuid)
+        expect(ProjectSkeleton.decode(buffer).mandatoryBoxes.userInterfaceBoxes[0]
+            .mixerAudioEffectsCollapsed.getValue()).toBe(false)
+        const local = await ProjectStorage.loadLocalSkeleton(profile.uuid, buffer, savedModified)
+        expect(local.mandatoryBoxes.userInterfaceBoxes[0].mixerAudioEffectsCollapsed.getValue()).toBe(true)
+        expect(local.mandatoryBoxes.rootBox.pianoMode.noteLabels.getValue()).toBe(true)
+        expect(ProjectSkeleton.decode(buffer).mandatoryBoxes.rootBox.pianoMode.noteLabels.getValue()).toBe(false)
+    })
+
+    it("clears material dirty state after undo even when the editor state differs", async () => {
+        const profile = createProfile(false)
+        await profile.saveAs(profile.meta)
+        const user = profile.project.userInterfaceBoxes[0]
+        profile.project.editing.modify(() => profile.project.primaryAudioBusBox.label.setValue("New output"))
+        profile.project.editing.modify(() => user.mixerMidiEffectsCollapsed.setValue(true))
+        expect(profile.hasUnsavedChanges()).toBe(true)
+        profile.project.editing.undo()
+        expect(profile.hasUnsavedChanges()).toBe(true)
+        profile.project.editing.undo()
+        expect(profile.hasUnsavedChanges()).toBe(false)
+        profile.project.editing.modify(() => user.mixerAudioEffectsCollapsed.setValue(true))
+        expect(profile.hasUnsavedChanges()).toBe(false)
+        const originalName = profile.meta.name
+        profile.updateMetaData("name", "New name")
+        expect(profile.hasUnsavedChanges()).toBe(true)
+        profile.updateMetaData("name", originalName)
+        expect(profile.hasUnsavedChanges()).toBe(false)
     })
 
     it("autosaves idle edits only after the project has a first save", async () => {
@@ -138,6 +184,37 @@ describe("ProjectProfile storage", () => {
         expect(profile.hasUnsavedChanges()).toBe(true)
     })
 
+    it("saves a restored draft back to the original project", async () => {
+        const profile = createProfile(false)
+        await profile.saveAs(profile.meta)
+        const originalPaths = Array.from(disk.files.keys())
+        const modified = profile.lastSavedModified
+        profile.updateMetaData("name", "Draft edit")
+        const restored = new ProjectProfile(profile.uuid, profile.project.copy(), ProjectMeta.copy(profile.meta),
+            profile.cover, true, Option.wrap(modified))
+        expect(restored.hasUnsavedChanges()).toBe(true)
+        await restored.save()
+        expect(restored.hasUnsavedChanges()).toBe(false)
+        expect(Array.from(disk.files.keys())).toEqual(originalPaths)
+        const metadata = disk.files.get(ProjectPaths.projectMeta(profile.uuid))
+        expect(JSON.parse(new TextDecoder().decode(metadata)).name).toBe("Draft edit")
+    })
+
+    it("keeps a restored draft dirty if the original project has a newer save", async () => {
+        const profile = createProfile(false)
+        await profile.saveAs(profile.meta)
+        const restored = new ProjectProfile(profile.uuid, profile.project.copy(), ProjectMeta.copy(profile.meta),
+            profile.cover, true, Option.wrap(profile.lastSavedModified))
+        const path = ProjectPaths.projectMeta(profile.uuid)
+        const meta = ProjectMeta.copy(profile.meta)
+        meta.modified = "newer"
+        const latest = new TextEncoder().encode(JSON.stringify(meta))
+        disk.files.set(path, latest)
+        await expect(restored.save()).rejects.toThrow("Project was saved in another tab")
+        expect(restored.hasUnsavedChanges()).toBe(true)
+        expect(disk.files.get(path)).toEqual(latest)
+    })
+
     it("keeps edits made during a save dirty and queues the next write", async () => {
         const profile = createProfile(false)
         await profile.saveAs(profile.meta)
@@ -172,10 +249,11 @@ describe("ProjectProfile storage", () => {
         const profile = createProfile(false)
         await profile.saveAs(profile.meta)
         const before = disk.files.get(ProjectPaths.projectFile(profile.uuid))
+        const beforePaths = filesOf(profile.uuid)
         profile.updateMetaData("name", "A much longer name than the one before")
         disk.free = 0
         await expect(profile.save()).rejects.toThrow("No space")
         expect(disk.files.get(ProjectPaths.projectFile(profile.uuid))).toEqual(before)
-        expect(filesOf(profile.uuid).length).toBe(2)
+        expect(filesOf(profile.uuid)).toEqual(beforePaths)
     })
 })
