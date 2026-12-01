@@ -26,8 +26,8 @@ describe("DAWproject round trip", () => {
     it.each(fixtures)("%s comes back the same", async file => {
         const source = await loadSkeleton(file)
         const {projectXml, metaDataXml, exportIssues, readIssues, imported} = await roundTrip(source)
-        expect(validate(projectXml, "Project")).toBe("valid")
-        expect(validate(metaDataXml, "MetaData")).toBe("valid")
+        expect(await validate(projectXml, "Project")).toBe("valid")
+        expect(await validate(metaDataXml, "MetaData")).toBe("valid")
         expect(readIssues).toEqual([])
         expect(imported.issues).toEqual([])
         expect(describeProject(imported.skeleton)).toEqual(describeProject(source))

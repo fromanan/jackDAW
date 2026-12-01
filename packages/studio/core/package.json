@@ -67,7 +67,8 @@
     "@opendaw/studio-core-processors": "^0.0.156",
     "@opendaw/studio-core-workers": "^0.0.145",
     "@opendaw/studio-forge-boxes": "^0.3.1",
-    "@opendaw/typescript-config": "^0.0.32"
+    "@opendaw/typescript-config": "^0.0.32",
+    "xmllint-wasm": "^5.3.0"
   },
   "gitHead": "8350421e29d38c9f31e88def06e1f2e6d174acff"
 }

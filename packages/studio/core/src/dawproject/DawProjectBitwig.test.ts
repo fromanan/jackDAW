@@ -61,7 +61,7 @@ describe("importing Bitwig Studio projects", () => {
         const {skeleton, readIssues} = await importFile(file)
         expect(readIssues).toEqual([])
         expect(skeleton.boxGraph.boxes().length).toBeGreaterThan(0)
-        expect(validate(reexport(skeleton), "Project")).toBe("valid")
+        expect(await validate(reexport(skeleton), "Project")).toBe("valid")
     })
 
     it("reads the loop windows of note clips", async () => {

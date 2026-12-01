@@ -23,7 +23,7 @@ describe("DAWproject features", () => {
     it("every feature comes back the same and the export is schema valid", async () => {
         const source = buildProject()
         const {xml, exportIssues, readIssues, imported} = await exportAndImport(source)
-        expect(validate(xml, "Project")).toBe("valid")
+        expect(await validate(xml, "Project")).toBe("valid")
         expect(exportIssues).toEqual([])
         expect(readIssues).toEqual([])
         expect(imported.issues).toEqual([])

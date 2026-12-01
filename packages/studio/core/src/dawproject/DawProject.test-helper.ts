@@ -1,7 +1,6 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
-import {spawnSync} from "node:child_process"
-import * as os from "node:os"
+import {validateXML} from "xmllint-wasm"
 import {asDefined, asInstanceOf, Class, isDefined, isInstanceOf, Observer, Option, Subscription, Terminable, UUID} from "@opendaw/lib-std"
 import {Box, Field, IndexedBox} from "@opendaw/lib-box"
 import {AudioData, AudioInfo, Interpolation, PPQN, TimeBase} from "@opendaw/lib-dsp"
@@ -51,16 +50,12 @@ import {ProjectEnv} from "../project/ProjectEnv"
 
 export const testFiles = path.resolve(__dirname, "../../../../../test-files")
 
-// the system xmllint against the vendored schemas, a missing xmllint fails the test
-export const validate = (xml: string, schema: "Project" | "MetaData"): string => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "dawproject-"))
-    const file = path.join(directory, `${schema}.xml`)
-    fs.writeFileSync(file, xml)
-    const xsd = path.resolve(__dirname, `../../../../lib/dawproject/xsd/${schema}.xsd`)
-    const result = spawnSync("xmllint", ["--noout", "--schema", xsd, file], {encoding: "utf-8"})
-    fs.rmSync(directory, {recursive: true, force: true})
-    if (isDefined(result.error)) {return `xmllint failed: ${result.error.message}`}
-    return result.status === 0 ? "valid" : result.stderr.split(file).join(schema).trim()
+export const validate = async (xml: string, schema: "Project" | "MetaData"): Promise<string> => {
+    const fileName = `${schema}.xsd`
+    const contents = fs.readFileSync(path.resolve(__dirname, "../../../../lib/dawproject/xsd", fileName), "utf8")
+    const {valid, rawOutput} = await validateXML({xml: {fileName: `${schema}.xml`, contents: xml},
+        schema: {fileName, contents}})
+    return valid ? "valid" : rawOutput.trim()
 }
 
 // as the studio has it: decoded and migrated

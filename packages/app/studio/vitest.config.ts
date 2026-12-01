@@ -10,6 +10,12 @@ export default defineConfig({
     test: {
         globals: true,
         environment: "node",
+        pool: "forks",
+        poolOptions: {forks: {execArgv: process.allowedNodeEnvironmentFlags.has("--no-experimental-webstorage")
+            ? ["--no-experimental-webstorage"] : []}},
+        maxWorkers: 4,
+        silent: true,
+        testTimeout: 20_000,
         include: ["src/**/*.test.ts"]
     },
     esbuild: {
