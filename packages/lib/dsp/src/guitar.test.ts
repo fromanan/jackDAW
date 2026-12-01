@@ -40,7 +40,7 @@ describe("Guitar.tab", () => {
     })
     it("matches the Rust fretting for every chord, tuning and position", () => {
         if (process.env.GUITAR_FIXTURE === "write") {writeFileSync(Fixture, rows())}
-        expect(rows()).toBe(readFileSync(Fixture, "utf8"))
+        expect(rows()).toBe(readFileSync(Fixture, "utf8").replace(/\r\n/g, "\n"))
     })
     it("packs custom shapes into one int32 and back", () => {
         const shape = [12, 0, 0, 0, 12, 0]

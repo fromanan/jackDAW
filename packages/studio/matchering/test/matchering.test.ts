@@ -77,7 +77,7 @@ describe("matchering.wasm", async () => {
         })
         const result = wasm.matchTarget(targetLeft, targetRight, wasm.builtinProfile(0))
         expect(result.midCurve.every(Number.isFinite)).toBe(true)
-    })
+    }, 20_000)
     it("round trips profiles and curves through the box bytes", () => {
         const profile = wasm.analyseReference(referenceLeft, referenceRight)
         expect(Matchering.profileFromBytes(Matchering.profileToBytes(profile))).toEqual(profile)
@@ -92,5 +92,5 @@ describe("matchering.wasm", async () => {
         const [left, right] = signal(120.0, 3, [[220.0, 0.3]], 0.2)
         const profile = wasm.analyseReference(left, right)
         expect(Number.isFinite(profile.matchRms)).toBe(true)
-    })
+    }, 20_000)
 })

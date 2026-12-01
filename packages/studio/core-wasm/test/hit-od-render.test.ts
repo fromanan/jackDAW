@@ -2,6 +2,7 @@
 // to diff the studio path against the offline harness render of the same patch.
 import {readFileSync, writeFileSync} from "node:fs"
 import {describe, expect, it} from "vitest"
+import {isDefined} from "@opendaw/lib-std"
 import {NeonDeviceBox, TimelineBox} from "@opendaw/studio-boxes"
 import {ProjectSkeleton} from "@opendaw/studio-adapters"
 import {loadFullEngine} from "./helpers/load-full-engine"
@@ -11,7 +12,7 @@ const SR = 48000
 
 describe("hit.od studio render", () => {
     it("renders and dumps", async () => {
-        const raw = readFileSync("/Users/am/Repositories/andre.michelle/openDAW/test-files/probe/synthlib/hit.od")
+        const raw = readFileSync(new URL("../../../../test-files/probe/synthlib/hit.od", import.meta.url))
         const {boxGraph} = ProjectSkeleton.decode(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer)
         for (const box of boxGraph.boxes()) {
             if (box instanceof TimelineBox) {
@@ -56,6 +57,9 @@ describe("hit.od studio render", () => {
         }
         const peak = mono.reduce((acc, value) => Math.max(acc, Math.abs(value)), 0)
         console.log("peak:", peak)
+        expect(peak).toBeGreaterThan(1e-4)
+        const output = process.env.OPENDAW_HIT_WAV
+        if (!isDefined(output)) {return}
         const scale = peak > 0 ? 0.9 / peak : 1
         const bytes = new Uint8Array(44 + mono.length * 2)
         const view = new DataView(bytes.buffer)
@@ -65,7 +69,6 @@ describe("hit.od studio render", () => {
         view.setUint32(24, SR, true); view.setUint32(28, SR * 2, true); view.setUint16(32, 2, true)
         view.setUint16(34, 16, true); writeAscii(36, "data"); view.setUint32(40, mono.length * 2, true)
         mono.forEach((value, index) => view.setInt16(44 + index * 2, Math.round(value * scale * 32767), true))
-        writeFileSync("/Users/am/Downloads/neon-ab/studio-hit.wav", bytes)
-        expect(peak).toBeGreaterThan(1e-4)
+        writeFileSync(output, bytes)
     }, 120_000)
 })

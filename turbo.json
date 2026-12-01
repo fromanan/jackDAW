@@ -158,8 +158,8 @@
       "cache": false
     },
     "@opendaw/studio-core-wasm#test:rust": {
+      "env": ["LIBCLANG_PATH"],
       "inputs": [
-        "cargo-env.sh",
         "$TURBO_ROOT$/crates/**",
         "!$TURBO_ROOT$/crates/target/**"
       ],
