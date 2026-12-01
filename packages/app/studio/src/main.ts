@@ -39,7 +39,12 @@ if (Browser.isMobile() && mobileContest !== null) {
         workletsUrl,
         wasmProcessorUrl,
         wasmOfflineWorkerUrl
-    }).then(() => console.debug(`Booted in ${Math.ceil(Date.now() - now)}ms`))
+    }).then(() => console.debug(`Booted in ${Math.ceil(Date.now() - now)}ms`)).catch(error => {
+        console.error("Could not start openDAW", error)
+        document.querySelector("#preloader")?.remove()
+        alert("Could not start openDAW. Please reload the page.")
+    })
 } else {
+    document.querySelector("#preloader")?.remove()
     alert("crossOriginIsolated must be enabled")
 }
