@@ -16,6 +16,7 @@ export namespace OpfsWorker {
         Communicator.executor(messenger.channel("opfs"), new class implements OpfsProtocol.Batched {
             readonly #locks = new Map<string, Promise<void>>()
             readonly #holders = new Map<string, LockHolder>()
+            readonly #metadataReads = new Map<string, Promise<Uint8Array>>()
 
             async write(path: string, data: Uint8Array): Promise<void> {
                 await this.#write(path, data)
@@ -77,6 +78,17 @@ export namespace OpfsWorker {
             }
 
             async read(path: string): Promise<Uint8Array> {
+                if (pathToSegments(path).at(-1) !== MetaFileName) {return this.#read(path)}
+                const existing = this.#metadataReads.get(path)
+                if (isNotUndefined(existing)) {return (await existing).slice()}
+                const reading: Promise<Uint8Array> = this.#read(path).finally(() => {
+                    if (this.#metadataReads.get(path) === reading) {this.#metadataReads.delete(path)}
+                })
+                this.#metadataReads.set(path, reading)
+                return (await reading).slice()
+            }
+
+            async #read(path: string): Promise<Uint8Array> {
                 return await this.#acquireLock("read", path, async step => {
                     if (DEBUG) {console.debug(`read ${path}`)}
                     const handle = await this.#resolveFile(path, step)
@@ -145,6 +157,7 @@ export namespace OpfsWorker {
 
             async #acquireLock<T>(operation: string, path: string,
                                   task: (step: Procedure<string>) => Promise<T>): Promise<T> {
+                if (operation !== "read") {this.#metadataReads.delete(path)}
                 while (true) {
                     const existingLock = this.#locks.get(path)
                     if (isNotUndefined(existingLock)) {

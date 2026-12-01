@@ -535,6 +535,44 @@ describe("OpfsWorker", () => {
     })
 
     describe("locking", () => {
+        it("shares a slow metadata read and gives each caller its own transferable buffer", async () => {
+            vi.useFakeTimers()
+            const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+            const opening = Promise.withResolvers<Pick<FileSystemSyncAccessHandle, "getSize" | "read" | "close">>()
+            const createSyncAccessHandle = vi.fn(() => opening.promise)
+            const root = {getFileHandle: async () => ({createSyncAccessHandle})}
+            vi.stubGlobal("navigator", {storage: {getDirectory: async () => root}})
+            const first = protocol.read("meta.json")
+            const second = protocol.read("meta.json")
+            await vi.advanceTimersByTimeAsync(2600)
+            expect(createSyncAccessHandle).toHaveBeenCalledTimes(1)
+            expect(warn).not.toHaveBeenCalled()
+            opening.resolve({
+                getSize: () => 1,
+                read: buffer => {
+                    expect(buffer).toBeInstanceOf(Uint8Array)
+                    if (buffer instanceof Uint8Array) {buffer[0] = 7}
+                    return 1
+                },
+                close: vi.fn()
+            })
+            const [firstRead, secondRead] = await Promise.all([first, second])
+            expect(Array.from(structuredClone(firstRead, {transfer: [firstRead.buffer]}))).toEqual([7])
+            expect(firstRead.byteLength).toBe(0)
+            expect(secondRead).toEqual(Uint8Array.of(7))
+            warn.mockRestore()
+            vi.useRealTimers()
+        })
+        it("keeps metadata reads ordered across a queued write to the same path", async () => {
+            const path = "project/meta.json"
+            await protocol.write(path, Uint8Array.of(1))
+            const before = protocol.read(path)
+            const write = protocol.write(path, Uint8Array.of(2))
+            const after = protocol.read(path)
+            await expect(before).resolves.toEqual(Uint8Array.of(1))
+            await write
+            await expect(after).resolves.toEqual(Uint8Array.of(2))
+        })
         it("should serialize concurrent operations on the same path", async () => {
             const order: number[] = []
             const op1 = protocol.write("locked.bin", new Uint8Array([1])).then(() => order.push(1))
