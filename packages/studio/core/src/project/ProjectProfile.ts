@@ -11,6 +11,7 @@ import {
     tryCatch,
     UUID
 } from "@opendaw/lib-std"
+import type {OpfsProtocol} from "@opendaw/lib-fusion"
 import {Update} from "@opendaw/lib-box"
 import {ProjectMetaBox} from "@opendaw/studio-boxes"
 import {ProjectMeta} from "./ProjectMeta"
@@ -294,17 +295,17 @@ export class ProjectProfile {
     }
 
     static async #writeFiles({uuid, project, meta, cover}: ProjectProfile): Promise<void> {
+        const started = performance.now()
         const projectBytes = new Uint8Array(project.toArrayBuffer())
+        const encoded = performance.now()
         const metaBytes = new TextEncoder().encode(JSON.stringify(meta))
-        let began = false
-        return OpfsQuota.retry(ProjectPaths.projectFile(uuid), async () => {
-            began = !await Workers.Opfs.exists(ProjectPaths.projectFolder(uuid))
-            await Workers.Opfs.write(ProjectPaths.projectFile(uuid), projectBytes)
-            await cover.match({
-                none: () => Promise.resolve(),
-                some: bytes => Workers.Opfs.write(ProjectPaths.projectCover(uuid), new Uint8Array(bytes))
-            })
-            await Workers.Opfs.write(ProjectPaths.projectMeta(uuid), metaBytes)
-        }, async () => {if (began) {await Workers.Opfs.delete(ProjectPaths.projectFolder(uuid))}})
+        const entries: Array<OpfsProtocol.WriteEntry> = [{name: ProjectPaths.ProjectFile, bytes: projectBytes}]
+        cover.ifSome(bytes => entries.push({name: ProjectPaths.ProjectCoverFile, bytes: new Uint8Array(bytes)}))
+        entries.push({name: ProjectPaths.ProjectMetaFile, bytes: metaBytes})
+        return OpfsQuota.retry(ProjectPaths.projectFile(uuid),
+            () => Workers.Opfs.writeBatch(ProjectPaths.projectFolder(uuid), entries),
+            () => Promise.resolve()).then(() =>
+            console.debug(`[ProjectSave] encoded ${projectBytes.byteLength} bytes in ${(encoded - started).toFixed(1)}ms; ` +
+                `storage completed in ${(performance.now() - encoded).toFixed(1)}ms`))
     }
 }

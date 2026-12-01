@@ -13,14 +13,41 @@ export namespace OpfsWorker {
     type LockHolder = { readonly operation: string, readonly since: number, step: string }
 
     export const init = (messenger: Messenger) =>
-        Communicator.executor(messenger.channel("opfs"), new class implements OpfsProtocol {
+        Communicator.executor(messenger.channel("opfs"), new class implements OpfsProtocol.Batched {
             readonly #locks = new Map<string, Promise<void>>()
             readonly #holders = new Map<string, LockHolder>()
 
             async write(path: string, data: Uint8Array): Promise<void> {
+                await this.#write(path, data)
+            }
+
+            async writeBatch(path: string, entries: ReadonlyArray<OpfsProtocol.WriteEntry>): Promise<void> {
+                await this.#acquireLock("write batch", path, async step => {
+                    const segments = pathToSegments(path)
+                    const existing = await Promises.tryCatch(this.#resolveFolder(segments, step))
+                    if (existing.status === "rejected"
+                        && !(existing.error instanceof DOMException && existing.error.name === "NotFoundError")) {
+                        throw existing.error
+                    }
+                    const folder = existing.status === "resolved"
+                        ? existing.value : await this.#resolveFolder(segments, step, {create: true})
+                    const result = await Promises.tryCatch((async () => {
+                        for (const {name, bytes} of entries) {await this.#write(`${path}/${name}`, bytes, folder)}
+                    })())
+                    if (result.status === "resolved") {return}
+                    if (existing.status === "rejected") {
+                        const rollback = await Promises.tryCatch(this.#resolveFolder(segments.slice(0, -1), step)
+                            .then(parent => removeChild(parent, asDefined(segments.at(-1)))))
+                        if (rollback.status === "rejected") {console.warn(`Could not roll back '${path}'`, rollback.error)}
+                    }
+                    throw result.error
+                })
+            }
+
+            async #write(path: string, data: Uint8Array, folder?: FileSystemDirectoryHandle): Promise<void> {
                 await this.#acquireLock("write", path, async step => {
                     if (DEBUG) {console.debug(`write ${data.length}b to ${path}`)}
-                    const handle = await this.#resolveFile(path, step, {create: true})
+                    const handle = await this.#resolveFile(path, step, {create: true}, folder)
                     step("write")
                     const previous = tryCatch(() => {
                         const size = handle.getSize()
@@ -157,9 +184,10 @@ export namespace OpfsWorker {
             }
 
             async #resolveFile(path: string, step: Procedure<string>,
-                               options?: FileSystemGetDirectoryOptions): Promise<FileSystemSyncAccessHandle> {
+                               options?: FileSystemGetDirectoryOptions,
+                               parent?: FileSystemDirectoryHandle): Promise<FileSystemSyncAccessHandle> {
                 const segments = pathToSegments(path)
-                const folder = await this.#resolveFolder(segments.slice(0, -1), step, options)
+                const folder = parent ?? await this.#resolveFolder(segments.slice(0, -1), step, options)
                 step("get file handle")
                 const fileHandle = await folder.getFileHandle(asDefined(segments.at(-1)), options)
                 for (let attempt = 0; ; attempt++) {
@@ -181,7 +209,7 @@ export namespace OpfsWorker {
                 }
                 return folder
             }
-        })
+        }, value => value instanceof Uint8Array && value.buffer instanceof ArrayBuffer ? [value.buffer] : [])
 
     // Chrome sometimes never settles createSyncAccessHandle under heavy load, a new request succeeds
     const openSyncAccessHandle = async (fileHandle: FileSystemFileHandle,

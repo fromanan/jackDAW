@@ -85,6 +85,26 @@ describe("RemoteInterface Protocol", async () => {
         context.outputChannel.close()
     })
 
+    it("transfers a reply buffer when the executor declares ownership", async () => {
+        interface ReadProtocol {read(): Promise<Uint8Array>}
+        const {port1, port2} = new MessageChannel()
+        const bytes = Uint8Array.of(17, 29)
+        const caller = Communicator.sender<ReadProtocol>(Messenger.for(port1), router => ({
+            read() {return router.dispatchAndReturn(this.read)}
+        }))
+        const executor = Communicator.executor<ReadProtocol>(Messenger.for(port2), {
+            read: () => Promise.resolve(bytes)
+        }, value => value instanceof Uint8Array && value.buffer instanceof ArrayBuffer ? [value.buffer] : [])
+        try {
+            await expect(caller.read()).resolves.toEqual(Uint8Array.of(17, 29))
+            expect(bytes.byteLength).toBe(0)
+        } finally {
+            executor.terminate()
+            port1.close()
+            port2.close()
+        }
+    })
+
     it("should deliver notifications correctly", async (context: TestingContext) => {
         const testNum = 500
         context.remoteCaller.sendNotification(testNum)

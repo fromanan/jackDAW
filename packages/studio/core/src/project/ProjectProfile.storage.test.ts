@@ -14,34 +14,43 @@ const disk = vi.hoisted(() => ({
     beforeWrite: (_path: string) => Promise.resolve()
 }))
 
-vi.mock("../Workers", () => ({
-    Workers: {
-        Opfs: {
-            write: async (path: string, bytes: Uint8Array) => {
-                await disk.beforeWrite(path)
-                const previous = disk.files.get(path)?.length ?? 0
-                if (bytes.length - previous > disk.free) {
-                    if (previous === 0) {disk.files.set(path, new Uint8Array(0))}
-                    throw new DOMException("No space available for this operation", "QuotaExceededError")
-                }
-                disk.free -= bytes.length - previous
-                disk.files.set(path, bytes.slice())
-            },
-            read: async (path: string) => {
-                const bytes = disk.files.get(path)
-                if (!isDefined(bytes)) {throw new Error("Missing file")}
-                return bytes.slice()
-            },
-            exists: async (path: string) => Array.from(disk.files.keys()).some(key => key === path || key.startsWith(`${path}/`)),
-            delete: async (path: string) => Array.from(disk.files.keys())
-                .filter(key => key === path || key.startsWith(`${path}/`))
-                .forEach(key => {
-                    disk.free += disk.files.get(key)?.length ?? 0
-                    disk.files.delete(key)
-                })
-        }
+vi.mock("../Workers", () => {
+    const opfs = {
+        write: async (path: string, bytes: Uint8Array) => {
+            await disk.beforeWrite(path)
+            const previous = disk.files.get(path)?.length ?? 0
+            if (bytes.length - previous > disk.free) {
+                if (previous === 0) {disk.files.set(path, new Uint8Array(0))}
+                throw new DOMException("No space available for this operation", "QuotaExceededError")
+            }
+            disk.free -= bytes.length - previous
+            disk.files.set(path, bytes.slice())
+        },
+        read: async (path: string) => {
+            const bytes = disk.files.get(path)
+            if (!isDefined(bytes)) {throw new Error("Missing file")}
+            return bytes.slice()
+        },
+        exists: async (path: string) => Array.from(disk.files.keys()).some(key => key === path || key.startsWith(`${path}/`)),
+        delete: async (path: string) => Array.from(disk.files.keys())
+            .filter(key => key === path || key.startsWith(`${path}/`))
+            .forEach(key => {
+                disk.free += disk.files.get(key)?.length ?? 0
+                disk.files.delete(key)
+            })
     }
-}))
+    return {Workers: {Opfs: {...opfs, writeBatch: async (
+        path: string, entries: ReadonlyArray<{name: string, bytes: Uint8Array}>
+    ) => {
+        const existed = await opfs.exists(path)
+        try {
+            for (const {name, bytes} of entries) {await opfs.write(`${path}/${name}`, bytes)}
+        } catch (error) {
+            if (!existed) {await opfs.delete(path)}
+            throw error
+        }
+    }}}}
+})
 
 import {Project} from "./Project"
 import {ProjectProfile} from "./ProjectProfile"

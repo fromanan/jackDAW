@@ -1,6 +1,10 @@
 export namespace OpfsProtocol {
+    export type WriteEntry = { readonly name: string, readonly bytes: Uint8Array }
     export type Kind = "file" | "directory"
     export type Entry = { name: string, kind: Kind }
+    export interface Batched extends OpfsProtocol {
+        writeBatch(path: string, entries: ReadonlyArray<WriteEntry>): Promise<void>
+    }
 }
 
 export interface OpfsProtocol {

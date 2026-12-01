@@ -147,7 +147,7 @@ const createMockFileSystem = () => {
     return {root, log, locked, failTruncate, failWrite, shortRead, quota, createDirectoryHandle: () => createDirectoryHandle(root)}
 }
 
-let protocol: OpfsProtocol
+let protocol: OpfsProtocol.Batched
 let mockFs: ReturnType<typeof createMockFileSystem>
 
 vi.mock("@opendaw/lib-runtime", async () => {
@@ -174,6 +174,19 @@ beforeEach(async () => {
 })
 
 describe("OpfsWorker", () => {
+    it("writes a batch in order and removes a new directory if a later write fails", async () => {
+        const entries = [
+            {name: "project.od", bytes: Uint8Array.of(1)},
+            {name: "meta.json", bytes: Uint8Array.of(2)}
+        ]
+        await protocol.writeBatch("projects/first", entries)
+        expect((await protocol.list("projects/first")).map(entry => entry.name)).toEqual(["project.od", "meta.json"])
+        mockFs.failWrite.add("meta.json")
+        await expect(protocol.writeBatch("projects/second", entries)).rejects.toThrow()
+        expect(await protocol.exists("projects/second")).toBe(false)
+        expect(await protocol.read("projects/first/project.od")).toEqual(Uint8Array.of(1))
+    })
+
     describe("write", () => {
         it("should write data to a new file", async () => {
             const data = new Uint8Array([1, 2, 3, 4])

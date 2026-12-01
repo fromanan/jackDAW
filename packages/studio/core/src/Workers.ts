@@ -63,11 +63,14 @@ export class Workers {
     }
 
     @Lazy
-    static get Opfs(): OpfsProtocol {
+    static get Opfs(): OpfsProtocol.Batched {
         return Communicator
-            .sender<OpfsProtocol>(this.messenger.unwrap("Workers are not installed").channel("opfs"),
-                router => new class implements OpfsProtocol {
+            .sender<OpfsProtocol.Batched>(this.messenger.unwrap("Workers are not installed").channel("opfs"),
+                router => new class implements OpfsProtocol.Batched {
                     write(path: string, data: Uint8Array): Promise<void> {return watchOpfs("write", path, router.dispatchAndReturn(this.write, path, data))}
+                    writeBatch(path: string, entries: ReadonlyArray<OpfsProtocol.WriteEntry>): Promise<void> {
+                        return watchOpfs("write batch", path, router.dispatchAndReturn(this.writeBatch, path, entries))
+                    }
                     read(path: string): Promise<Uint8Array> {return watchOpfs("read", path, router.dispatchAndReturn(this.read, path))}
                     exists(path: string): Promise<boolean> {return watchOpfs("exists", path, router.dispatchAndReturn(this.exists, path))}
                     delete(path: string): Promise<void> {return watchOpfs("delete", path, router.dispatchAndReturn(this.delete, path))}

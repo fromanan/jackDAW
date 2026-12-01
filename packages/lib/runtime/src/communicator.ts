@@ -1,4 +1,4 @@
-import {asDefined, assert, int, isDefined, Iterables, Maybe, panic, Subscription, Terminable} from "@opendaw/lib-std"
+import {asDefined, assert, Func, int, isDefined, Iterables, Maybe, panic, Subscription, Terminable} from "@opendaw/lib-std"
 import {Messenger} from "./messenger"
 import {ExecutorTuple} from "./promises"
 
@@ -19,8 +19,9 @@ export namespace Communicator {
     export const sender = <PROTOCOL>(messenger: Messenger, bind: (dispatcher: Dispatcher) => PROTOCOL): PROTOCOL =>
         bind(new Sender(messenger))
 
-    export const executor = <PROTOCOL>(messenger: Messenger, protocol: PROTOCOL): Executor<PROTOCOL> =>
-        new Executor(messenger, protocol)
+    export const executor = <PROTOCOL>(
+        messenger: Messenger, protocol: PROTOCOL, transferResult?: Func<unknown, Array<Transferable>>
+    ): Executor<PROTOCOL> => new Executor(messenger, protocol, transferResult)
 
     export interface Dispatcher {
         dispatchAndForget: <F extends (..._: Parameters<F>) => void>(func: F, ...args: Parameters<F>) => void
@@ -114,7 +115,9 @@ export namespace Communicator {
         readonly #protocol: PROTOCOL
         readonly #subscription: Subscription
 
-        constructor(messenger: Messenger, protocol: PROTOCOL) {
+        constructor(messenger: Messenger,
+                    protocol: PROTOCOL,
+                    private readonly transferResult?: Func<unknown, Array<Transferable>>) {
             this.#messenger = messenger
             this.#protocol = protocol
             this.#subscription = messenger.subscribe(this.#messageHandler)
@@ -151,7 +154,7 @@ export namespace Communicator {
         }
 
         readonly #sendResolve = (returnId: number, value: any): void =>
-            this.#messenger.send({type: "resolve", returnId, resolve: value} satisfies Resolve)
+            this.#messenger.send({type: "resolve", returnId, resolve: value} satisfies Resolve, this.transferResult?.(value))
 
         readonly #sendReject = (returnId: number, reason: any): void =>
             this.#messenger.send({type: "reject", returnId, reject: reason} satisfies Reject)
