@@ -47,7 +47,7 @@ export const NotePadPanel = ({lifecycle, service}: Construct) => {
         markdownText.setValue(template)
     }
     update()
-    const element: Element = (
+    const element: HTMLElement = (
         <div className={className} onConnect={host => lifecycle.own(installScrollbars(host))}>
             {notepad}
             <Checkbox lifecycle={lifecycle}

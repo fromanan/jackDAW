@@ -1,11 +1,13 @@
-import {PanelContentFactory} from "@/ui/workspace/PanelContents.tsx"
-import {DomElement, JsxValue, replaceChildren} from "@opendaw/lib-jsx"
-import {assert, isDefined, Option, Terminable, Terminator, UUID} from "@opendaw/lib-std"
+import type {PanelContentFactory} from "@/ui/workspace/PanelContents.tsx"
+import {createElement, DomElement, JsxValue, replaceChildren} from "@opendaw/lib-jsx"
+import {assert, isDefined, Lifecycle, Option, Terminable, Terminator, UUID, VitalSigns} from "@opendaw/lib-std"
 import {PanelType} from "@/ui/workspace/PanelType.ts"
 import {PanelState} from "@/ui/workspace/PanelState.ts"
 import {Surface} from "../surface/Surface"
+import {Button} from "@/ui/components/Button"
 import {Dialogs} from "@/ui/components/dialogs.tsx"
 import {Html} from "@opendaw/lib-dom"
+import {Promises} from "@opendaw/lib-runtime"
 import {TourAnchor} from "@/ui/tour/TourAnchor"
 import {TourAnchors} from "@/ui/tour/TourAnchors"
 
@@ -62,7 +64,7 @@ export class PanelContent {
         } else if (panelState.isMinimized) {
             listener.onMinimized()
         } else {
-            replaceChildren(container, this.#createContent())
+            this.#mountContent(container)
             listener.onEmbed()
         }
         return {
@@ -117,7 +119,7 @@ export class PanelContent {
                         }
                         this.#terminator.terminate()
                         Html.empty(container)
-                        replaceChildren(surface.ground, this.#createContent())
+                        this.#mountContent(surface.ground)
                         this.#popoutBuilt = true
                         listener.onPopout()
                         surface.own({
@@ -145,7 +147,7 @@ export class PanelContent {
         if (this.isPopout) {
             this.#closePopout()
         } else if (panelState.isMinimized) {
-            replaceChildren(container, this.#createContent())
+            this.#mountContent(container)
             panelState.isMinimized = false
             listener.onEmbed()
         } else {
@@ -174,7 +176,7 @@ export class PanelContent {
         if (panelState.isMinimized) {
             listener.onMinimized()
         } else {
-            replaceChildren(container, this.#createContent())
+            this.#mountContent(container)
             panelState.isMinimized = false
             listener.onEmbed()
         }
@@ -183,17 +185,43 @@ export class PanelContent {
     #restorePopout(): void {
         if (this.#popoutBuilt) {return}
         Surface.getById(this.#id).ifSome(surface => {
-            replaceChildren(surface.ground, this.#createContent())
+            this.#mountContent(surface.ground)
             this.#popoutBuilt = true
         })
     }
 
     #closePopout(): void {Surface.getById(this.#id).ifSome(surface => surface.close())}
 
-    #createContent(): JsxValue {
+    #mountContent(container: DomElement): void {
+        const register = (lifecycle: Lifecycle, content: JsxValue): JsxValue => {
+            const anchors = PanelAnchors[this.#panelType]
+            if (isDefined(anchors) && content instanceof Element) {TourAnchors.register(lifecycle, content, ...anchors)}
+            return content
+        }
         const content = this.#factory.create(this.#terminator, this.#panelType)
-        const anchors = PanelAnchors[this.#panelType]
-        if (isDefined(anchors) && content instanceof Element) {TourAnchors.register(this.#terminator, content, ...anchors)}
-        return content
+        if (typeof content !== "function") {
+            replaceChildren(container, register(this.#terminator, content))
+            return
+        }
+        const lifetime = this.#terminator.own(new VitalSigns())
+        const scope = this.#terminator.own(new Terminator())
+        const load = async (): Promise<void> => {
+            scope.terminate()
+            replaceChildren(container, <div role="status">Loading panel…</div>)
+            const result = await Promises.tryCatch(content().then(render =>
+                lifetime.isTerminated ? undefined : register(scope, render(scope))))
+            if (lifetime.isTerminated) {return}
+            if (result.status === "resolved") {
+                replaceChildren(container, result.value)
+            } else {
+                scope.terminate()
+                console.warn("Could not load panel", PanelType[this.#panelType], result.error)
+                replaceChildren(container, <div>
+                    <span role="status">Could not load panel.</span>
+                    <Button lifecycle={scope} onClick={() => load().catch(console.error)}>Retry</Button>
+                </div>)
+            }
+        }
+        load().catch(console.error)
     }
 }

@@ -1,11 +1,13 @@
-import {Lifecycle, Maps} from "@opendaw/lib-std"
+import {Func, Lifecycle, Maps, Provider} from "@opendaw/lib-std"
 import {JsxValue} from "@opendaw/lib-jsx"
 import {PanelType} from "@/ui/workspace/PanelType.ts"
 import {PanelContent} from "@/ui/workspace/PanelContent.tsx"
 import {Workspace} from "./Workspace"
 
+export type LazyPanel = Provider<Promise<Func<Lifecycle, JsxValue>>>
+
 export interface PanelContentFactory {
-    create(lifecycle: Lifecycle, type: PanelType): JsxValue
+    create(lifecycle: Lifecycle, type: PanelType): JsxValue | LazyPanel
 }
 
 export class PanelContents {

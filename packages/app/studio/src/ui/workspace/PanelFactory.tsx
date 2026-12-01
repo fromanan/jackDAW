@@ -1,72 +1,67 @@
-import {Lifecycle, panic} from "@opendaw/lib-std"
-import {PanelContentFactory} from "@/ui/workspace/PanelContents.tsx"
+import {Lifecycle, panic, Provider} from "@opendaw/lib-std"
+import type {LazyPanel, PanelContentFactory} from "@/ui/workspace/PanelContents.tsx"
 import {createElement, JsxValue} from "@opendaw/lib-jsx"
-import {ContentEditor} from "@/ui/timeline/editors/ContentEditor.tsx"
-import {StudioService} from "@/service/StudioService.ts"
+import type {StudioService} from "@/service/StudioService.ts"
 import {Timeline} from "@/ui/timeline/Timeline.tsx"
-import {Mixer} from "@/ui/mixer/Mixer.tsx"
-import {ModulationPanel} from "@/ui/modulation/ModulationPanel.tsx"
-import {Modular} from "@/ui/modular/Modular.tsx"
 import {DevicePanel} from "@/ui/devices/panel/DevicePanel.tsx"
+import {dynamicImportWithRetry} from "@/ui/components/dynamicImportWithRetry"
 import {PanelType} from "@/ui/workspace/PanelType.ts"
-import {Dashboard} from "@/ui/dashboard/Dashboard.tsx"
-import {ProjectProfileInfo} from "@/ui/info-panel/ProjectProfileInfo.tsx"
-import {BrowserPanel} from "@/ui/browse/BrowserPanel.tsx"
-import {NotePadPanel} from "@/ui/NotePadPanel"
 import {FlexSpace} from "./FlexSpace"
-import {PianoModePanel} from "@/ui/piano-panel/PianoModePanel.tsx"
-import {ShadertoyPreview} from "@/ui/shadertoy/ShadertoyPreview"
-import {ShadertoyEditor} from "@/ui/shadertoy/ShadertoyEditor"
-import {CodeEditorPanel} from "@/ui/code-editor/CodeEditorPanel"
-import {CompositeOverviewPanel} from "@/ui/composite-overview/CompositeOverviewPanel"
-import {TapTempo} from "@/ui/pages/TapTempo"
-import {AnalysisPanel} from "@/ui/analysis/AnalysisPanel"
-import {MIDIMappingPanel} from "@/ui/midi-mapping/MIDIMappingPanel"
+
+type StudioPanel = (props: {lifecycle: Lifecycle, service: StudioService}) => JsxValue
+
+const lazyPanel = <NAME extends string>(
+    load: Provider<Promise<Record<NAME, StudioPanel>>>, name: NAME, service: StudioService
+): LazyPanel => {
+    const ready = dynamicImportWithRetry(load)
+    return () => ready().then(module => lifecycle => module[name]({lifecycle, service}))
+}
 
 export const createPanelFactory = (service: StudioService): PanelContentFactory => ({
-    create: (lifecycle: Lifecycle, type: PanelType): JsxValue => {
+    create: (lifecycle: Lifecycle, type: PanelType): JsxValue | LazyPanel => {
         switch (type) {
             case PanelType.Dashboard:
-                return (<Dashboard lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/dashboard/Dashboard.tsx"), "Dashboard", service)
             case PanelType.Timeline:
                 return (<Timeline lifecycle={lifecycle} service={service}/>)
             case PanelType.ContentEditor:
-                return (<ContentEditor lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/timeline/editors/ContentEditor.tsx"), "ContentEditor", service)
             case PanelType.BrowserPanel:
-                return (<BrowserPanel lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/browse/BrowserPanel.tsx"), "BrowserPanel", service)
             case PanelType.Notepad:
-                return (<NotePadPanel lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/NotePadPanel"), "NotePadPanel", service)
             case PanelType.DevicePanel:
                 return (<DevicePanel lifecycle={lifecycle} service={service}/>)
             case PanelType.Mixer:
-                return (<Mixer lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/mixer/Mixer.tsx"), "Mixer", service)
             case PanelType.Modulation:
-                return (<ModulationPanel lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/modulation/ModulationPanel.tsx"), "ModulationPanel", service)
             case PanelType.ModularSystem:
-                return (<Modular lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/modular/Modular.tsx"), "Modular", service)
             case PanelType.ProjectInfo:
-                return (<ProjectProfileInfo lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/info-panel/ProjectProfileInfo.tsx"), "ProjectProfileInfo", service)
             case PanelType.MidiFall:
-                return (<PianoModePanel lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/piano-panel/PianoModePanel.tsx"), "PianoModePanel", service)
             case PanelType.ShadertoyPreview:
-                return (<ShadertoyPreview lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/shadertoy/ShadertoyPreview"), "ShadertoyPreview", service)
             case PanelType.ShadertoyEditor:
-                return (<ShadertoyEditor lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/shadertoy/ShadertoyEditor"), "ShadertoyEditor", service)
             case PanelType.CodeEditor:
-                return (<CodeEditorPanel lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/code-editor/CodeEditorPanel"), "CodeEditorPanel", service)
             case PanelType.CompositeOverview:
-                return service.activeCodeEditor.match({
-                    none: () => (<FlexSpace/>),
-                    some: state => state.type === "composite"
-                        ? (<CompositeOverviewPanel lifecycle={lifecycle} service={service} state={state}/>)
-                        : (<FlexSpace/>)
-                })
+                return () => import("@/ui/composite-overview/CompositeOverviewPanel")
+                    .then(({CompositeOverviewPanel}) => panelLifecycle => service.activeCodeEditor.match({
+                        none: () => (<FlexSpace/>),
+                        some: state => state.type === "composite"
+                            ? (<CompositeOverviewPanel lifecycle={panelLifecycle} service={service} state={state}/>)
+                            : (<FlexSpace/>)
+                    }))
             case PanelType.TapTempo:
-                return (<TapTempo lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/pages/TapTempo"), "TapTempo", service)
             case PanelType.Analysis:
-                return (<AnalysisPanel lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/analysis/AnalysisPanel"), "AnalysisPanel", service)
             case PanelType.MIDIMapping:
-                return (<MIDIMappingPanel lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/midi-mapping/MIDIMappingPanel"), "MIDIMappingPanel", service)
             case PanelType.EmptyFlexSpace:
                 return (<FlexSpace/>)
             default:
