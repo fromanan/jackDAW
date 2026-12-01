@@ -4124,10 +4124,47 @@ pub extern "C" fn soundfont_set_ready(handle: u32) {
 #[cfg(target_family = "wasm")]
 mod heap {
     use core::alloc::{GlobalAlloc, Layout};
+    use core::arch::wasm32::memory_grow;
+    use core::ptr::NonNull;
+    use talc::base::Talc;
     use talc::cell::TalcCell;
-    use talc::wasm::{WasmBinning, WasmGrowAndClaim};
+    use talc::source::Source;
+    use talc::wasm::WasmBinning;
 
-    struct EngineAlloc(TalcCell<WasmGrowAndClaim, WasmBinning>);
+    const PAGE_BYTES: usize = 65_536;
+    const GROWTH_PAGES: usize = 128;
+
+    #[derive(Debug)]
+    struct EngineMemory { end: Option<NonNull<u8>> }
+
+    // SAFETY: memory.grow supplies unused pages and this source never allocates.
+    unsafe impl Source for EngineMemory {
+        fn acquire<B: talc::base::binning::Binning>(talc: &mut Talc<Self, B>, layout: Layout) -> Result<(), ()> {
+            let required = layout.size().checked_add(layout.align()).and_then(|size| size.checked_add(128)).ok_or(())?;
+            let minimum = required.div_ceil(PAGE_BYTES);
+            let mut pages = minimum.max(GROWTH_PAGES);
+            let mut previous = memory_grow::<0>(pages);
+            if previous == usize::MAX && pages != minimum {
+                pages = minimum;
+                previous = memory_grow::<0>(pages);
+            }
+            if previous == usize::MAX {return Err(());}
+            let base = (previous * PAGE_BYTES) as *mut u8;
+            let bytes = pages * PAGE_BYTES;
+            let end = base.wrapping_add(bytes);
+            // SAFETY: the new pages are unclaimed and a contiguous arena can grow up to their end.
+            talc.source.end = unsafe {
+                match talc.source.end {
+                    Some(old_end) if old_end.as_ptr() == base && !end.is_null() =>
+                        Some(talc.extend(old_end, end)),
+                    _ => talc.claim(base, bytes),
+                }
+            };
+            talc.source.end.map(|_| ()).ok_or(())
+        }
+    }
+
+    struct EngineAlloc(TalcCell<EngineMemory, WasmBinning>);
 
     // SAFETY: only the audio thread runs engine code, so there is never concurrent access (the shared
     // memory lets the main thread write sample data, but it never executes the engine).
@@ -4154,7 +4191,7 @@ mod heap {
     }
 
     #[global_allocator]
-    static TALC: EngineAlloc = EngineAlloc(TalcCell::new(WasmGrowAndClaim));
+    static TALC: EngineAlloc = EngineAlloc(TalcCell::new(EngineMemory {end: None}));
 
     /// Bytes currently allocated (live).
     #[no_mangle]
