@@ -6,6 +6,7 @@
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "dev": "vite --clearScreen false",
+    "dev:bundled": "node dev/BundledStudio.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview --host",
     "lint": "eslint \"src/**/*.ts\"",
