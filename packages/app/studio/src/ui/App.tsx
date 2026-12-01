@@ -1,42 +1,35 @@
-import {isDefined, Terminator} from "@opendaw/lib-std"
-import {createElement, Frag, RouteLocation, Router} from "@opendaw/lib-jsx"
+import {isDefined, Provider, Terminator, VitalSigns} from "@opendaw/lib-std"
+import {createElement, Frag, PageFactory, RouteLocation, Router} from "@opendaw/lib-jsx"
 import {WorkspacePage} from "@/ui/workspace/WorkspacePage.tsx"
-import {StudioService} from "@/service/StudioService.ts"
-import {ComponentsPage} from "@/ui/pages/ComponentsPage.tsx"
-import {IconsPage} from "@/ui/pages/IconsPage.tsx"
-import {AutomationPage} from "@/ui/pages/AutomationPage.tsx"
-import {SampleUploadPage} from "@/ui/pages/SampleUploadPage.tsx"
+import type {StudioService} from "@/service/StudioService.ts"
 import {Footer} from "@/ui/Footer"
 import {RoomStatus} from "@/ui/RoomStatus"
 import {ChatOverlay} from "@/ui/ChatOverlay"
-import {ColorsPage} from "@/ui/pages/ColorsPage"
 import {Header} from "@/ui/header/Header"
-import {ErrorsPage} from "@/ui/pages/ErrorsPage.tsx"
 import {ImprintPage} from "@/ui/pages/ImprintPage.tsx"
-import {GraphPage} from "@/ui/pages/GraphPage"
-import {SignalGraphPage} from "@/ui/pages/SignalGraphPage"
-import {CodeEditorPage} from "@/ui/pages/CodeEditorPage"
-import {OpenBundlePage} from "@/ui/pages/OpenBundlePage"
-import {OpenProjectPage} from "@/ui/pages/OpenProjectPage"
-import {DashboardPage} from "@/ui/pages/stats/DashboardPage"
 import {PrivacyPage} from "@/ui/pages/PrivacyPage"
 import {ManifestoPage} from "@/ui/pages/ManifestoPage"
-import {ChangelogPage} from "@/ui/pages/ChangelogPage"
-import {PreferencesPage} from "@/ui/pages/PreferencesPage"
-import {StoragePage} from "@/ui/pages/StoragePage"
-import {SampleFormatsPage} from "@/ui/pages/SampleFormatsPage"
-import {TestPage} from "@/ui/pages/TestPage"
-import {JoinRoomPage} from "@/ui/pages/JoinRoomPage"
-import {PerformancePage} from "@/ui/pages/PerformancePage"
-import {SampleReadPage} from "@/ui/pages/SampleReadPage"
-import {DevicePreviewPage} from "@/ui/pages/DevicePreviewPage"
-import {DemoModePage} from "@/ui/pages/DemoModePage"
-import {TestingPage} from "@/ui/pages/TestingPage"
 import {DemoModeRoute, DevicePreviewRoute} from "@/service/StudioNavigation"
-import {SampleEditorPage} from "@/ui/pages/SampleEditorPage"
 import {SampleEditorRoute} from "@/service/SampleEditorService"
-import {ContestPage} from "@/ui/pages/contest/ContestPage"
 import {DevScopedUpdates} from "@/service/DevScopedUpdates"
+import {dynamicImportWithRetry} from "@/ui/components/dynamicImportWithRetry"
+import {Promises} from "@opendaw/lib-runtime"
+
+const lazyPage = (load: Provider<Promise<PageFactory<StudioService>>>): PageFactory<StudioService> => {
+    const ready = dynamicImportWithRetry(load)
+    return async context => {
+        const lifetime = context.lifecycle.own(new VitalSigns())
+        const result = await Promises.tryCatch(ready())
+        if (lifetime.isTerminated) {return}
+        if (result.status === "rejected") {throw result.error}
+        return result.value(context)
+    }
+}
+
+const DashboardPage = lazyPage(() => import("@/ui/pages/stats/DashboardPage").then(module => module.DashboardPage))
+
+const OpenBundlePage = lazyPage(() => import("@/ui/pages/OpenBundlePage").then(module => module.OpenBundlePage))
+const CodeEditorPage = lazyPage(() => import("@/ui/pages/CodeEditorPage").then(module => module.CodeEditorPage))
 
 const StandaloneRoutes: ReadonlySet<string> = new Set([SampleEditorRoute])
 
@@ -69,24 +62,24 @@ export const App = (service: StudioService) => {
                 routes={[
                     {path: "/", factory: WorkspacePage, reuse: true},
                     {path: "/create", factory: WorkspacePage, reuse: true},
-                    {path: "/preferences", factory: PreferencesPage},
-                    {path: "/storage", factory: StoragePage},
-                    {path: "/storage/samples", factory: SampleFormatsPage},
+                    {path: "/preferences", factory: lazyPage(() => import("@/ui/pages/PreferencesPage").then(module => module.PreferencesPage))},
+                    {path: "/storage", factory: lazyPage(() => import("@/ui/pages/StoragePage").then(module => module.StoragePage))},
+                    {path: "/storage/samples", factory: lazyPage(() => import("@/ui/pages/SampleFormatsPage").then(module => module.SampleFormatsPage))},
                     {path: "/imprint", factory: DevScopedUpdates.page("ImprintPage", ImprintPage)},
                     {path: "/privacy", factory: DevScopedUpdates.page("PrivacyPage", PrivacyPage)},
                     {path: "/manifesto", factory: DevScopedUpdates.page("ManifestoPage", ManifestoPage)},
-                    {path: "/changelog", factory: ChangelogPage},
-                    {path: "/icons", factory: IconsPage},
+                    {path: "/changelog", factory: lazyPage(() => import("@/ui/pages/ChangelogPage").then(module => module.ChangelogPage))},
+                    {path: "/icons", factory: lazyPage(() => import("@/ui/pages/IconsPage.tsx").then(module => module.IconsPage))},
                     {path: "/code", factory: CodeEditorPage},
                     {path: "/scripting", factory: CodeEditorPage},
-                    {path: SampleEditorRoute, factory: SampleEditorPage},
-                    {path: "/components", factory: ComponentsPage},
-                    {path: "/automation", factory: AutomationPage},
-                    {path: "/errors", factory: ErrorsPage},
-                    {path: "/upload", factory: SampleUploadPage},
-                    {path: "/colors", factory: ColorsPage},
-                    {path: "/graph", factory: GraphPage},
-                    {path: "/signal-graph", factory: SignalGraphPage},
+                    {path: SampleEditorRoute, factory: lazyPage(() => import("@/ui/pages/SampleEditorPage").then(module => module.SampleEditorPage))},
+                    {path: "/components", factory: lazyPage(() => import("@/ui/pages/ComponentsPage.tsx").then(module => module.ComponentsPage))},
+                    {path: "/automation", factory: lazyPage(() => import("@/ui/pages/AutomationPage.tsx").then(module => module.AutomationPage))},
+                    {path: "/errors", factory: lazyPage(() => import("@/ui/pages/ErrorsPage.tsx").then(module => module.ErrorsPage))},
+                    {path: "/upload", factory: lazyPage(() => import("@/ui/pages/SampleUploadPage.tsx").then(module => module.SampleUploadPage))},
+                    {path: "/colors", factory: lazyPage(() => import("@/ui/pages/ColorsPage").then(module => module.ColorsPage))},
+                    {path: "/graph", factory: lazyPage(() => import("@/ui/pages/GraphPage").then(module => module.GraphPage))},
+                    {path: "/signal-graph", factory: lazyPage(() => import("@/ui/pages/SignalGraphPage").then(module => module.SignalGraphPage))},
                     {path: "/stats", factory: DashboardPage},
                     {
                         path: "/users", factory: (context) => {
@@ -96,15 +89,15 @@ export const App = (service: StudioService) => {
                     },
                     {path: "/open-bundle/*", factory: OpenBundlePage},
                     {path: "/open-stage", factory: OpenBundlePage},
-                    {path: "/open-project", factory: OpenProjectPage},
-                    {path: "/test", factory: TestPage},
-                    {path: "/testing", factory: TestingPage},
-                    {path: "/performance", factory: PerformancePage},
-                    {path: "/performance/sample-read", factory: SampleReadPage},
-                    {path: "/join/*", factory: JoinRoomPage},
-                    {path: "/contests/*", factory: ContestPage},
-                    {path: DevicePreviewRoute, factory: DevicePreviewPage},
-                    {path: DemoModeRoute, factory: DemoModePage}
+                    {path: "/open-project", factory: lazyPage(() => import("@/ui/pages/OpenProjectPage").then(module => module.OpenProjectPage))},
+                    {path: "/test", factory: lazyPage(() => import("@/ui/pages/TestPage").then(module => module.TestPage))},
+                    {path: "/testing", factory: lazyPage(() => import("@/ui/pages/TestingPage").then(module => module.TestingPage))},
+                    {path: "/performance", factory: lazyPage(() => import("@/ui/pages/PerformancePage").then(module => module.PerformancePage))},
+                    {path: "/performance/sample-read", factory: lazyPage(() => import("@/ui/pages/SampleReadPage").then(module => module.SampleReadPage))},
+                    {path: "/join/*", factory: lazyPage(() => import("@/ui/pages/JoinRoomPage").then(module => module.JoinRoomPage))},
+                    {path: "/contests/*", factory: lazyPage(() => import("@/ui/pages/contest/ContestPage").then(module => module.ContestPage))},
+                    {path: DevicePreviewRoute, factory: lazyPage(() => import("@/ui/pages/DevicePreviewPage").then(module => module.DevicePreviewPage))},
+                    {path: DemoModeRoute, factory: lazyPage(() => import("@/ui/pages/DemoModePage").then(module => module.DemoModePage))}
                 ]}
             />
             <ChatOverlay lifecycle={terminator} service={service}/>
