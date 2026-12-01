@@ -56,11 +56,17 @@ export namespace MenuCapture {
         } else if (isInstanceOf(capture, CaptureMidi)) {
             const currentDeviceId = capture.deviceId
             const channelField = capture.captureBox.channel
+            const microphoneId = Option.wrap(CaptureMidi.MicrophoneDeviceId)
             const createFilteredItem = (deviceId: Option<string>,
                                         channel: Option<int>,
                                         label: string,
                                         checked: boolean,
-                                        openSoftwareKeyboard: boolean = false) => MenuItem.default({label, checked})
+                                        openSoftwareKeyboard: boolean = false) => MenuItem.default({
+                label,
+                checked,
+                selectable: !Recording.isRecording
+                    || (!deviceId.equals(microphoneId) && !currentDeviceId.getValue().equals(microphoneId))
+            })
                 .setTriggerProcedure(() => {
                     editing.modify(() => {
                         currentDeviceId.setValue(deviceId)
@@ -89,6 +95,8 @@ export namespace MenuCapture {
                 })
             }
             parent.addMenuItem(MenuItem.header({label: "Devices", icon: IconSymbol.Midi}))
+            parent.addMenuItem(createFilteredItem(
+                microphoneId, Option.None, "Microphone", currentDeviceId.getValue().equals(microphoneId)))
             MidiDevices.externalInputDevices().match({
                 none: () => {
                     parent.addMenuItem(

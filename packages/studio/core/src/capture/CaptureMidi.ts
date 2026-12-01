@@ -1,6 +1,7 @@
 import {
     byte,
     DefaultObservableValue,
+    Errors,
     Func,
     int,
     isDefined,
@@ -12,7 +13,8 @@ import {
     Subscription,
     Terminable,
     Terminator,
-    unitValue
+    unitValue,
+    VitalSigns
 } from "@opendaw/lib-std"
 import {MidiData} from "@opendaw/lib-midi"
 import {Promises} from "@opendaw/lib-runtime"
@@ -25,6 +27,8 @@ import {Capture} from "./Capture"
 import {CaptureDevices} from "./CaptureDevices"
 import {RecordMidi} from "./RecordMidi"
 import {TransportLog} from "./TransportLog"
+import {MicrophoneMidiInput} from "./MicrophoneMidiInput"
+import {AudioDevices} from "../AudioDevices"
 
 // `time` is the audio context time the note was heard at
 type RawNoteOn = { type: "on", pitch: byte, velocity: unitValue, time: number }
@@ -37,10 +41,14 @@ export type CaptureResult = { mode: "stopped" | "playing", origin: number, notes
 const MIN_NOTE_DURATION: ppqn = PPQN.fromSignature(1, 128)
 
 export class CaptureMidi extends Capture<CaptureMidiBox> {
+    static readonly MicrophoneDeviceId = "opendaw:microphone"
+
     readonly #streamGenerator: Func<void, Promise<void>>
     readonly #notifier = new Notifier<NoteSignal>()
     readonly #captureNoteOnCount = new DefaultObservableValue<int>(0)
     readonly #captureSubscriptions = new Terminator()
+    readonly #microphone = new Terminator()
+    readonly #microphoneNotes = new Notifier<NoteSignal>()
     readonly #input: MidiInputPort
     readonly #clock: ContextClock
     readonly #captureLog: TransportLog
@@ -83,6 +91,7 @@ export class CaptureMidi extends Capture<CaptureMidiBox> {
                     this.#startCapture()
                     await this.#streamGenerator()
                 } else {
+                    this.#microphone.terminate()
                     this.#stopCapture()
                     this.#stopStream()
                 }
@@ -96,6 +105,7 @@ export class CaptureMidi extends Capture<CaptureMidiBox> {
                 }
             }),
             Terminable.create(() => {
+                this.#microphone.terminate()
                 this.#stopStream()
                 this.#stopCapture()
             })
@@ -120,6 +130,7 @@ export class CaptureMidi extends Capture<CaptureMidiBox> {
     subscribeNotes(observer: Observer<NoteSignal>): Subscription {return this.#notifier.subscribe(observer)}
 
     get label(): string {
+        if (this.#isMicrophone()) {return "Microphone"}
         return MidiDevices.get().mapOr(() => this.deviceId.getValue().match({
             none: () => this.armed.getValue() ? this.#filterChannel.match({
                 none: () => `Listening to all devices`,
@@ -138,16 +149,54 @@ export class CaptureMidi extends Capture<CaptureMidiBox> {
     }
 
     get deviceLabel(): Option<string> {
+        if (this.#isMicrophone()) {return Option.wrap("Microphone")}
         return this.deviceId.getValue()
             .flatMap(deviceId => MidiDevices.findInputDeviceById(deviceId)
                 .map(device => device.name))
     }
 
-    async prepareRecording(): Promise<void> {}
+    async prepareRecording(lifecycle: Terminator = this.#microphone): Promise<void> {
+        if (!this.#isMicrophone()) {return}
+        this.#microphone.terminate()
+        const microphone = this.#microphone.spawn()
+        if (lifecycle !== this.#microphone) {lifecycle.own(microphone)}
+        const vitalSigns = microphone.own(new VitalSigns())
+        if (!isDefined(navigator.mediaDevices)) {return Errors.warn("Microphone access is unavailable.")}
+        const stream = await navigator.mediaDevices.getUserMedia({
+            audio: {channelCount: 1, autoGainControl: false, echoCancellation: false, noiseSuppression: false}
+        })
+        const close = () => {
+            stream.getTracks().forEach(track => track.stop())
+            AudioDevices.notifyStreamsChanged()
+        }
+        if (vitalSigns.isTerminated || !this.armed.getValue() || !this.#isMicrophone()) {
+            close()
+            throw Errors.AbortError
+        }
+        microphone.own(Terminable.create(close))
+        AudioDevices.notifyStreamsChanged()
+        const {engine, env: {audioContext}} = this.manager.project
+        microphone.own(MicrophoneMidiInput.start(audioContext, stream, this.uuid,
+            () => engine.isRecording.getValue() && engine.recordingStart.mapOr(({contextTime}) =>
+                this.#clock.audibleTimeAt(performance.now()) - engine.compensationLatency.getValue() >= contextTime, false),
+            signal => {
+                engine.noteSignal(signal)
+                this.#microphoneNotes.notify(signal)
+            },
+            signal => engine.noteSignal(signal)))
+    }
 
     startRecording(): Terminable {
-        return RecordMidi.start({notifier: this.#notifier, project: this.manager.project, capture: this, clock: this.#clock})
+        const microphone = this.#isMicrophone()
+        if (microphone && this.#microphone.isEmpty()) {return Terminable.Empty}
+        const recorder = RecordMidi.start({
+            notifier: microphone ? this.#microphoneNotes : this.#notifier,
+            project: this.manager.project, capture: this, clock: this.#clock
+        })
+        return microphone ? this.#microphone.own(recorder) : recorder
     }
+
+    #isMicrophone(): boolean {return this.deviceId.getValue().contains(CaptureMidi.MicrophoneDeviceId)}
 
     #startCapture(): void {
         this.#captureReset()
@@ -263,8 +312,10 @@ export class CaptureMidi extends Capture<CaptureMidiBox> {
     }
 
     async #updateStream() {
+        this.#stopStream()
+        if (this.#isMicrophone()) {return}
+        this.#microphone.terminate()
         const activeNotes = new Int8Array(128)
-        this.#stream.ifSome(terminable => terminable.terminate())
         this.#stream = Option.wrap(Terminable.many(
             this.#input.subscribe(this.deviceId.getValue(), ({data, timeStamp}) => {
                 if (!this.#filterChannel.mapOr(channel => MidiData.readChannel(data) === channel, true)) {return}

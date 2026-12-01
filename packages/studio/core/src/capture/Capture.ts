@@ -44,7 +44,7 @@ export abstract class Capture<BOX extends CaptureBox = CaptureBox> implements Te
 
     abstract get label(): string
     abstract get deviceLabel(): Option<string>
-    abstract prepareRecording(): Promise<void>
+    abstract prepareRecording(lifecycle?: Terminator): Promise<void>
     abstract startRecording(): Terminable
 
     get uuid(): UUID.Bytes {return this.#audioUnitBox.address.uuid}

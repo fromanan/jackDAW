@@ -106,9 +106,10 @@ export class RecordingSession {
         const take = new TakeScope(project.editing, layer, () => layer.ifSome(layer => RoomTake.settle(project, layer)))
         this.#take = Option.wrap(take)
         if (captures.length > 0) {
-            const settled = await Promise.allSettled(captures.map(capture => capture.prepareRecording()))
+            const settled = await Promise.allSettled(captures.map(capture => capture.prepareRecording(terminator)))
             const failures = settled.flatMap(result => result.status === "rejected" ? [result.reason] : [])
             if (failures.length > 0) {
+                terminator.terminate()
                 layer.ifSome(layer => layer.terminate())
                 this.#take = Option.None
                 this.#setRecording(false)
