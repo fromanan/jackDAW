@@ -23,7 +23,7 @@ import {
     WclapInstrumentBox,
     ZeitgeistDeviceBox
 } from "@opendaw/studio-boxes"
-import {panic, tryCatch, UUID} from "@opendaw/lib-std"
+import {isDefined, panic, tryCatch, UUID} from "@opendaw/lib-std"
 import {Box} from "@opendaw/lib-box"
 import {DeviceMigration, isGrooveBox, ProjectSkeleton, SampleLoader} from "@opendaw/studio-adapters"
 import {AudioInfo} from "@opendaw/lib-dsp"
@@ -110,14 +110,16 @@ export class ProjectMigration {
             }
         }
         // 1st pass (2nd pass might rely on those changes)
+        const assetMigration: BoxVisitor<Promise<unknown>> = {
+            visitAudioFileBox: (box: AudioFileBox) => migrateAudioFileBox(boxGraph, box, loadAudioData),
+            visitNeuralAmpDeviceBox: (box: NeuralAmpDeviceBox) => migrateNeuralAmpDeviceBox(boxGraph, box)
+        }
         for (const box of boxGraph.boxes()) {
-            await box.accept<BoxVisitor<Promise<unknown>>>({
-                visitAudioFileBox: (box: AudioFileBox) => migrateAudioFileBox(boxGraph, box, loadAudioData),
-                visitNeuralAmpDeviceBox: (box: NeuralAmpDeviceBox) => migrateNeuralAmpDeviceBox(boxGraph, box)
-            })
+            const pending = box.accept(assetMigration)
+            if (isDefined(pending)) {await pending}
         }
         // 2nd pass. We need to run on a copy, because we might add more boxes during the migration
-        boxGraph.boxes().slice().forEach(box => perBox(box, {
+        const boxMigration: BoxVisitor = {
             visitAudioRegionBox: (box: AudioRegionBox) => migrateAudioRegionBox(boxGraph, box, bpmValue),
             visitAudioClipBox: (box: AudioClipBox) => migrateAudioClipBox(boxGraph, box),
             visitAudioPitchStretchBox: (box: AudioPitchStretchBox) => migrateWarpMarkers(boxGraph, box),
@@ -137,7 +139,8 @@ export class ProjectMigration {
             visitValueEventCollectionBox: (box: ValueEventCollectionBox) => migrateValueEventCollection(boxGraph, box),
             visitWclapDeviceBox: (box: WclapDeviceBox) => migrateWclapState(boxGraph, box),
             visitWclapInstrumentBox: (box: WclapInstrumentBox) => migrateWclapState(boxGraph, box)
-        }))
+        }
+        boxGraph.boxes().slice().forEach(box => perBox(box, boxMigration))
         // Must run after migrateValueEventBox.
         const deviceMigration = DeviceMigration.visitor(boxGraph)
         boxGraph.boxes().slice().forEach(box => perBox(box, deviceMigration))

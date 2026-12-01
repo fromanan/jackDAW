@@ -1,4 +1,4 @@
-import {Errors, RuntimeNotifier} from "@opendaw/lib-std"
+import {Errors, isDefined, RuntimeNotifier} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {Files} from "@opendaw/lib-dom"
 import {BoxGraph} from "@opendaw/lib-box"
@@ -9,11 +9,21 @@ import {WclapCatalog} from "@/opendaw-api"
 export namespace WclapMissing {
     export const resolve = async (boxGraph: BoxGraph): Promise<void> => {
         const boxes = boxGraph.boxes().filter(WclapBoxes.is)
-        const urls = Array.from(new Set(boxes.map(box => box.url.getValue()).filter(WclapStorage.isLocal)))
-        for (const url of urls) {
-            const id = WclapStorage.idOf(url)
-            if (await WclapStorage.exists(id)) {continue}
-            const users = boxes.filter(box => box.url.getValue() === url)
+        const byUrl = new Map<string, typeof boxes>()
+        for (const box of boxes) {
+            const url = box.url.getValue()
+            if (!WclapStorage.isLocal(url)) {continue}
+            const users = byUrl.get(url)
+            if (isDefined(users)) {users.push(box)} else {byUrl.set(url, [box])}
+        }
+        const checks = Array.from(byUrl, ([url, users]) =>
+            ({url, users, exists: Promises.tryCatch(WclapStorage.exists(WclapStorage.idOf(url)))}))
+        const installed = new Set<string>()
+        for (const {url, users, exists} of checks) {
+            const check = await exists
+            if (installed.has(url)) {continue}
+            if (check.status === "rejected") {throw check.error}
+            if (check.value) {continue}
             const name = `'${users[0].label.getValue()}' (${users[0].clapId.getValue()})`
             if (await restoreFromCloud(url)) {
                 RuntimeNotifier.notify({message: `WebCLAP plugin ${name} has been restored from the cloud`, icon: "Checkbox"})
@@ -43,6 +53,7 @@ export namespace WclapMissing {
                 })
                 continue
             }
+            installed.add(stored.value)
             if (stored.value !== url) {
                 boxGraph.beginTransaction()
                 users.forEach(box => box.url.setValue(stored.value))

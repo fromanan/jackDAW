@@ -138,10 +138,11 @@ export class ProjectProfileService {
             RuntimeNotifier.notify({message: "Could not open template.", icon: "Warning"})
             return
         }
+        const pendingCover = TemplateStorage.loadCover(uuid)
         await this.#sampleService.replaceMissingFiles(project.boxGraph, this.#sampleManager)
         await this.#soundfontService.replaceMissingFiles(project.boxGraph, this.#soundfontManager)
         await WclapMissing.resolve(project.boxGraph)
-        const cover = await TemplateStorage.loadCover(uuid)
+        const cover = await pendingCover
         this.#setProfile(UUID.generate(), project, ProjectMeta.copy(meta), cover)
     }
 
@@ -163,13 +164,14 @@ export class ProjectProfileService {
             return
         }
         trace("decoded and migrated")
+        const pendingCover = ProjectStorage.loadCover(uuid)
         await this.#sampleService.replaceMissingFiles(project.boxGraph, this.#sampleManager)
         trace("samples checked")
         await this.#soundfontService.replaceMissingFiles(project.boxGraph, this.#soundfontManager)
         trace("soundfonts checked")
         await WclapMissing.resolve(project.boxGraph)
         trace("plugins checked")
-        const cover = await ProjectStorage.loadCover(uuid)
+        const cover = await pendingCover
         trace("cover loaded")
         this.#setProfile(uuid, project, meta, cover, true)
         trace("profile installed")
