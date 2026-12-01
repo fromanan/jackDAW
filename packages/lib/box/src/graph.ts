@@ -656,7 +656,7 @@ export class BoxGraph<BoxMap = any> {
         return result
     }
 
-    fromJSON(value: JSONValue, validate: boolean = true): void {
+    fromJSON(value: JSONValue, validate: boolean = true, strict: boolean = false): void {
         if (typeof value !== "object" || value === null || Array.isArray(value)) {
             return panic("Expected object")
         }
@@ -664,6 +664,7 @@ export class BoxGraph<BoxMap = any> {
         const entries = Object.entries(value as Record<string, { name: string, fields: JSONValue }>)
         for (const [uuid, {name, fields}] of entries) {
             this.createBox(name as keyof BoxMap, UUID.parse(uuid), box => {
+                if (strict) {box.fromJSON(fields); return}
                 const result = tryCatch(() => box.fromJSON(fields))
                 if (result.status === "failure") {console.warn(result.error)}
             })

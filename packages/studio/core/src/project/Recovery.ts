@@ -1,5 +1,6 @@
 import {Option, Provider, UUID} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
+import {ProjectSkeleton} from "@opendaw/studio-adapters"
 import {Project, ProjectEnv, ProjectMeta, ProjectProfile, Workers} from "../"
 
 export class Recovery {
@@ -43,7 +44,7 @@ export class Recovery {
                 Workers.Opfs.write(`${Recovery.#RESTORE_FILE_PATH}/uuid`,
                     uuid),
                 Workers.Opfs.write(`${Recovery.#RESTORE_FILE_PATH}/project.od`,
-                    new Uint8Array(project.toArrayBuffer())),
+                    new Uint8Array(ProjectSkeleton.encodeStorage(project.boxGraph))),
                 Workers.Opfs.write(`${Recovery.#RESTORE_FILE_PATH}/meta.json`,
                     new TextEncoder().encode(JSON.stringify(meta))),
                 Workers.Opfs.write(`${Recovery.#RESTORE_FILE_PATH}/saved`,

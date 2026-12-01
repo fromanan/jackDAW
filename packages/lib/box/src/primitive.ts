@@ -202,7 +202,7 @@ export class Float32Field<E extends PointerTypes = UnreferenceableType> extends 
         this.#unit = unit
     }
     serialization(): ValueSerialization<float> {return ValueSerialization[PrimitiveType.Float32]}
-    equals(value: float): boolean {return this.getValue() === value}
+    equals(value: float): boolean {return value === 0 ? Object.is(this.getValue(), value) : this.getValue() === value}
     clamp(value: float): float {return Constraints.clampFloat32(this.#constraints, Float.toFloat32(value))}
     read(input: DataInput): void {this.restoreValue(input.readFloat())}
     write(output: DataOutput): void {

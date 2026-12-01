@@ -25,6 +25,7 @@ import {
 } from "@opendaw/lib-std"
 import {AudioUnitType, Colors, IconSymbol} from "@opendaw/studio-enums"
 import {ProjectMandatoryBoxes} from "./ProjectMandatoryBoxes"
+import {ProjectMessagePack} from "./ProjectMessagePack"
 
 export type ProjectSkeleton = {
     boxGraph: BoxGraph<BoxIO.TypeMap>,
@@ -113,7 +114,12 @@ export namespace ProjectSkeleton {
 
     export const decode = (arrayBuffer: ArrayBufferLike): ProjectSkeleton => {
         const input = new ByteArrayInput(arrayBuffer)
-        assert(input.readInt() === MAGIC_HEADER_OPEN,
+        const magic = input.readInt()
+        if (magic === ProjectMessagePack.Magic) {
+            const boxGraph = ProjectMessagePack.read(arrayBuffer)
+            return {boxGraph, mandatoryBoxes: findMandatoryBoxes(boxGraph)}
+        }
+        assert(magic === MAGIC_HEADER_OPEN,
             "Corrupt header. Probably not an openDAW project file.")
         assert(input.readInt() === FORMAT_VERSION,
             "Deprecated Format")
@@ -123,6 +129,8 @@ export namespace ProjectSkeleton {
         boxGraph.readFrom(boxGraphChunk, false)
         return {boxGraph, mandatoryBoxes: findMandatoryBoxes(boxGraph)}
     }
+
+    export const encodeStorage = ProjectMessagePack.write
 
     export const findMandatoryBoxes = (boxGraph: BoxGraph): ProjectMandatoryBoxes => {
         const rootBox: Maybe<RootBox> = boxGraph.boxes().find(box =>

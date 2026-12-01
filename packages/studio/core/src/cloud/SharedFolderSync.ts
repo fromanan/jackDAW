@@ -1,7 +1,7 @@
 import {Errors, isDefined, Option, panic, Procedure, Progress, TimeSpan, tryCatch, unitValue, UUID} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {AudioFileBox, SoundfontFileBox} from "@opendaw/studio-boxes"
-import {SampleLoader, SoundfontLoader} from "@opendaw/studio-adapters"
+import {ProjectSkeleton, SampleLoader, SoundfontLoader} from "@opendaw/studio-adapters"
 import {CloudHandler} from "./CloudHandler"
 import {Project, ProjectEnv, ProjectMeta, ProjectPaths, ProjectProfile} from "../project"
 import {Workers} from "../Workers"
@@ -126,7 +126,7 @@ export namespace SharedFolderSync {
             onProgress({value: (unit + value) / totalUnits, label})
         onProgress({value: 0, label: "Preparing project"})
         await ensureReadme(cloudHandler)
-        await cloudHandler.upload(`${base}/${ProjectPaths.ProjectFile}`, project.toArrayBuffer() as ArrayBuffer,
+        await cloudHandler.upload(`${base}/${ProjectPaths.ProjectFile}`, ProjectSkeleton.encodeStorage(project.boxGraph),
             value => report(value, "Uploading project"))
         await cloudHandler.upload(`${base}/${ProjectPaths.ProjectMetaFile}`, encodeJSON(meta))
         await cover.match({

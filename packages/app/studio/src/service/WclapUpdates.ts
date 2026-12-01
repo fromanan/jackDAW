@@ -127,7 +127,7 @@ export namespace WclapUpdates {
         graph.beginTransaction()
         boxes.forEach(box => WclapStates.select(box, next(urls, box)!, box.clapId.getValue()))
         graph.endTransaction()
-        await Workers.Opfs.write(file(uuid), new Uint8Array(ProjectSkeleton.encode(graph)))
+        await Workers.Opfs.write(file(uuid), new Uint8Array(ProjectSkeleton.encodeStorage(graph)))
         const metaBytes = await Promises.tryCatch(Workers.Opfs.read(meta(uuid)))
         if (metaBytes.status === "resolved") {
             const parsed = tryCatch(() => ProjectMeta.fromJSON(JSON.parse(new TextDecoder().decode(metaBytes.value))))

@@ -64,7 +64,7 @@ export namespace TemplateStorage {
         template.updateMetaData("name", name)
         template.updateMetaData("created", new Date().toISOString())
         template.updateModifyDate()
-        const projectBytes = new Uint8Array(project.toArrayBuffer())
+        const projectBytes = new Uint8Array(ProjectSkeleton.encodeStorage(project.boxGraph))
         const metaBytes = new TextEncoder().encode(JSON.stringify(template.meta))
         await OpfsQuota.retry(TemplatePaths.projectFile(uuid), async () => {
             await Workers.Opfs.write(TemplatePaths.projectFile(uuid), projectBytes)

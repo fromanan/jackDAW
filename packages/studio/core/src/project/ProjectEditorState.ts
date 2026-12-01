@@ -22,7 +22,7 @@ export namespace ProjectEditorState {
     }
 
     export const encodeProject = (graph: BoxGraph): Uint8Array =>
-        new Uint8Array(ProjectSkeleton.encode(graph, box => !isEditorBox(box), field => !isEditorField(field)))
+        new Uint8Array(ProjectSkeleton.encodeStorage(graph, box => !isEditorBox(box), field => !isEditorField(field)))
 
     export const encode = (graph: BoxGraph, modified: string,
                            savedTarget: Predicate<UUID.Bytes> = Predicates.alwaysTrue): Uint8Array => {

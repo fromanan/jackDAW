@@ -1,6 +1,6 @@
 import {asDefined, Exec, isDefined, Option, panic, Progress, RuntimeNotifier, UUID} from "@opendaw/lib-std"
 import {AudioFileBox, SoundfontFileBox} from "@opendaw/studio-boxes"
-import {SampleLoader, SoundfontLoader} from "@opendaw/studio-adapters"
+import {ProjectSkeleton, SampleLoader, SoundfontLoader} from "@opendaw/studio-adapters"
 import {Promises} from "@opendaw/lib-runtime"
 import {Project} from "./Project"
 import {ProjectEnv} from "./ProjectEnv"
@@ -28,7 +28,7 @@ export namespace ProjectBundle {
         const zip = new JSZip()
         zip.file("version", "1")
         zip.file("uuid", uuid, {binary: true})
-        zip.file(ProjectPaths.ProjectFile, project.toArrayBuffer() as ArrayBuffer, {binary: true})
+        zip.file(ProjectPaths.ProjectFile, ProjectSkeleton.encodeStorage(project.boxGraph), {binary: true})
         zip.file(ProjectPaths.ProjectMetaFile, JSON.stringify(meta, null, 2))
         cover.ifSome(buffer => zip.file(ProjectPaths.ProjectCoverFile, buffer, {binary: true}))
         const samples = asDefined(zip.folder("samples"), "Could not create folder samples")

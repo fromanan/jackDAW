@@ -152,7 +152,7 @@ export abstract class Box<P extends PointerTypes = PointerTypes, F extends Field
         if (isRecord(record)) {
             Object.entries(record).forEach(([key, value]) => {
                 const field: Field = this.#fields[parseInt(key) as FieldKey]
-                if (isDefined(value)) {
+                if (isDefined(field) && isDefined(value)) {
                     field.fromJSON(value)
                 }
             })

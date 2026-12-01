@@ -61,7 +61,7 @@ export abstract class ObjectField<FIELDS extends Fields> extends Field<Unreferen
         if (isRecord(record)) {
             Object.entries(record).forEach(([key, value]) => {
                 const field: Field = this.#fields[parseInt(key) as FieldKey]
-                if (isDefined(value)) {
+                if (isDefined(field) && isDefined(value)) {
                     field.fromJSON(value)
                 }
             })
