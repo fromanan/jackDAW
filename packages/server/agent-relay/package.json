@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "test": "node --test test/*.test.js",
-    "dev": "node --watch --env-file=development.env server.js",
+    "dev": "NODE_ENV=development PORT=8791 node server.js",
     "start": "NODE_ENV=production node server.js"
   },
   "dependencies": {
