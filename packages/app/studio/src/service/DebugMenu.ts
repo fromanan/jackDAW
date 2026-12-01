@@ -11,6 +11,7 @@ import {SyncLogService} from "@/service/SyncLogService"
 import {Dialogs} from "@/ui/components/dialogs"
 import {NextcloudDebug} from "@/service/NextcloudDebug"
 import {DemoModeRoute} from "@/service/StudioNavigation"
+import {AudioOutputDiagnostics} from "@/audio/AudioOutputDiagnostics"
 
 export const createDebugMenu = (service: StudioService) => MenuItem.default({
     label: "Debug",
@@ -73,26 +74,23 @@ export const createDebugMenu = (service: StudioService) => MenuItem.default({
         .setTriggerProcedure(() => service.restartEngine()),
     MenuItem.default({label: "List Supported Codecs...", separatorBefore: true})
         .setTriggerProcedure(() => CodecsUtils.listSupportedCodecs()),
-    MenuItem.default({label: "Show Playbackstats..."})
+    MenuItem.default({label: "Show Audio Diagnostics..."})
         .setTriggerProcedure(() => {
-            const context = service.audioContext
-            const stats = context.playbackStats
-            if (!isDefined(stats)) {
-                RuntimeNotifier.info({
-                    headline: "Playback Stats",
-                    message: "AudioContext.playbackStats is not available in this browser."
-                }).finally()
-                return
+            const {audioContext, engine} = service
+            const dspLoadMeasurement = engine.preferences.settings.debug.dspLoadMeasurement
+            const snapshot = {
+                ...AudioOutputDiagnostics.output(audioContext),
+                visibility: document.visibilityState,
+                playing: engine.isPlaying.getValue(),
+                playheadPulses: engine.position.getValue(),
+                dspLoadMeasurement,
+                enginePeakLoadPercent: dspLoadMeasurement ? engine.cpuLoad.getValue() : null,
+                pluginDelayCompensationMs: AudioOutputDiagnostics.milliseconds(engine.compensationLatency.getValue()),
+                pluginDelayCompensationCapped: engine.compensationExceeded.getValue(),
+                playback: AudioOutputDiagnostics.playback(audioContext)
             }
-            const message = [
-                `context.state: ${context.state}`,
-                `sampleRate: ${context.sampleRate}`,
-                `baseLatency: ${context.baseLatency}`,
-                `outputLatency: ${context.outputLatency}`,
-                "",
-                JSON.stringify(stats.toJSON(), null, 2)
-            ].join("\n")
-            RuntimeNotifier.info({headline: "Playback Stats", message}).finally()
+            console.info("[openDAW audio] Diagnostics", snapshot)
+            RuntimeNotifier.info({headline: "Audio Diagnostics", message: JSON.stringify(snapshot, null, 2)}).finally()
         }),
     MenuItem.default({label: "Validate Nextcloud Access...", separatorBefore: true})
         .setTriggerProcedure(() => NextcloudDebug.validateAccess()),
