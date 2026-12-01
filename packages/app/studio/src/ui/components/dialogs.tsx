@@ -7,6 +7,8 @@ import {
     Errors,
     Exec,
     isDefined,
+    isNotNull,
+    Nullable,
     Option,
     Provider,
     RuntimeNotification,
@@ -357,15 +359,18 @@ export namespace Dialogs {
         name: string,
         message: string,
         probablyHasExtension: boolean,
-        foreignOrigin: string | null,
+        foreignOrigin: Nullable<string>,
         backupCommand: Option<Provider<Promise<void>>>
     }): void => {
         console.debug(`Recovery enabled: ${backupCommand}`)
-        const foreignHostname = foreignOrigin !== null ? new URL(foreignOrigin).hostname : null
+        const foreignHostname = isNotNull(foreignOrigin) ? new URL(foreignOrigin).hostname : null
         const dialog: HTMLDialogElement = (
             <Dialog headline="You Found A Bug ❤️"
                     icon={IconSymbol.Bug}
-                    buttons={backupCommand.nonEmpty() ? [{
+                    buttons={[{
+                        text: "Copy error",
+                        onClick: () => Clipboard.writeText(message).catch(console.warn)
+                    }, ...(backupCommand.nonEmpty() ? [{
                         text: "Recover",
                         onClick: () => {
                             const command = backupCommand.unwrap()
@@ -384,27 +389,24 @@ export namespace Dialogs {
                         text: "Report",
                         primary: true,
                         onClick: () => window.open("https://github.com/andremichelle/openDAW/issues/new", "github")
-                    }] : Arrays.empty()}
+                    } satisfies Button] : Arrays.empty<Button>())]}
                     cancelable={false}
                     error>
-                <div style={{padding: "1em 0", maxWidth: "50vw"}}>
+                <div className="error-details">
                     <h3>{name}</h3>
-                    <p>{message}</p>
-                    {foreignHostname !== null ? (
-                        <p style={{color: Colors.red.toString()}}>
+                    <pre aria-label="Error message" tabIndex={0}><code>{message}</code></pre>
+                    {isNotNull(foreignHostname) ? (
+                        <p className="error-origin">
                             This error originated from external code ({foreignHostname}), not openDAW.
                             If you are using a proxy or have browser extensions installed, please disable them.
                         </p>
                     ) : probablyHasExtension && (
-                        <p style={{color: Colors.red.toString()}}>
+                        <p className="error-origin">
                             Something extra is running! A browser extension might be causing issues. Disable
                             extensions for this site.
                         </p>
                     )}
-                    <p style={{
-                        color: Colors.shadow.toString(),
-                        fontWeight: "bolder"
-                    }}>Please report (opens in new tab) and then recover. Thanks!</p>
+                    <p className="error-recovery">Please report (opens in new tab) and then recover. Thanks!</p>
                 </div>
             </Dialog>
         )

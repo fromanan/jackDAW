@@ -68,6 +68,12 @@ export const Dialog = (
         }
     }
     dialog.onkeydown = (event) => {
+        const target = event.target
+        if (error === true && (event.key === "Tab" || target instanceof HTMLPreElement
+            || (target instanceof HTMLInputElement && target.type === "button"))) {
+            event.stopPropagation()
+            return
+        }
         if (!(cancelable !== false && event.key === "Escape") && !Events.isTextInput(event.target)) {
             if (event.code !== "F12") {
                 event.preventDefault()

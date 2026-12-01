@@ -17,6 +17,45 @@ component
   &.error::backdrop
     background: rgba(255, 0, 0, 0.04)
 
+  > .error-details
+    min-height: 0
+    overflow: auto
+    padding: 1em 0
+
+    > pre
+      max-height: min(40vh, 24em)
+      overflow: auto
+      margin: 0.5em 0
+      padding: 0.75em
+      border: 1px solid var(--color-shadow)
+      border-radius: 0.25em
+      white-space: pre-wrap
+      overflow-wrap: anywhere
+      user-select: text
+
+    > .error-origin
+      color: var(--color-red)
+
+    > .error-recovery
+      color: var(--color-shadow)
+      font-weight: bolder
+
+  &.error > footer
+    flex-shrink: 0
+    flex-wrap: wrap
+    row-gap: 0.5em
+
+    > [data-class='button'] > input
+      display: block
+      position: absolute
+      width: 1px
+      height: 1px
+      opacity: 0
+      pointer-events: none
+
+      &:focus-visible + label
+        outline: 1px solid var(--color-blue)
+
   &.delayed, &.delayed::backdrop
     visibility: hidden
     animation: dialog-reveal 0s 500ms forwards
