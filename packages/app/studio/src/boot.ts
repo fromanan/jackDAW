@@ -96,12 +96,14 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
         extraDevices: [{url: MasteringDeviceUrl, boxType: MasteringDeviceBoxType}]
     })
     const app = Promises.tryCatch(import("@/ui/App.tsx"))
+    const {promise: firstWorkspacePaint, resolve: workspacePainted} = Promise.withResolvers<void>()
+    await Workers.install(workersUrl)
     const audioModulesReady = Promises.tryCatch(Promise.all([
-        AudioWorklets.createFor(context), WasmEngine.ensureReady(context)
+        AudioWorklets.createFor(context),
+        firstWorkspacePaint.then(() => WasmEngine.ensureReady(context))
     ]).then(([, wasmReady]) => {
         if (!wasmReady) {throw new Error("Could not load the audio engine modules")}
     }))
-    await Workers.install(workersUrl)
     const buildInfo: BuildInfo = {
         uuid: import.meta.env.BUILD_UUID,
         date: import.meta.env.BUILD_DATE,
@@ -139,7 +141,8 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
         GoogleDrive: "628747153367-gt1oqcn3trr9l9a7jhigja6l1t3f1oik.apps.googleusercontent.com",
         SoundCloud: "t2NZPSxHxTi38C9g6gCMfMr7V1zjdEPa"
     }, () => CustomServerDialogs.connect())
-    const service: StudioService = new StudioService(context, new AudioWorklets(context), audioModulesReady, audioDevices,
+    const service: StudioService = new StudioService(context, new AudioWorklets(context), audioModulesReady,
+        firstWorkspacePaint, audioDevices,
         sampleManager, soundfontManager, chainedSampleProvider, chainedSoundfontProvider, chainedWclapProvider,
         cloudAuthManager, buildInfo)
     if (isDefined(context.playbackStats)) {
@@ -187,6 +190,11 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     StudioShortcutManager.install(service)
     replaceChildren(surface.ground, App(service))
     document.querySelector("#preloader")?.remove()
+    const paintTimeout = window.setTimeout(workspacePainted, 250)
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+        clearTimeout(paintTimeout)
+        workspacePainted()
+    }))
     installCursors()
     import("@/BackgroundStartup").then(({BackgroundStartup}) => BackgroundStartup.start(service))
         .catch(error => console.warn("Background startup failed", error))

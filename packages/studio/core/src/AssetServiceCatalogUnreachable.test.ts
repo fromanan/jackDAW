@@ -117,6 +117,16 @@ describe("replaceMissingFiles with an unreachable catalog (live error 1096)", ()
         expect(approvals[0]).toContain("missing.wav")
     })
 
+    it("drops deferred replacement prompts after the active project changes", async () => {
+        approvals.length = 0
+        const state = {active: true}
+        const service = new TestSampleService(() => Promise.resolve([]))
+        const resolve = await service.prepareMissingFiles(createGraphWithMissingFile(), manager, () => state.active)
+        state.active = false
+        await resolve()
+        expect(approvals).toEqual([])
+    })
+
     // offline the catalogue may never arrive: a project without such files must not wait for it
     it("does not ask for the catalog when the project has no such files", async () => {
         let asked = false

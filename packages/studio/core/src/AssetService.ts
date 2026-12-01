@@ -8,6 +8,7 @@ import {
     isInstanceOf,
     Notifier,
     Observer,
+    Predicate,
     Progress,
     Provider,
     RuntimeNotifier,
@@ -69,12 +70,14 @@ export abstract class AssetService<T extends Sample | Soundfont, RAW = void> {
     }
 
     async prepareMissingFiles(
-        boxGraph: BoxGraph, manager: { invalidate: (uuid: UUID.Bytes) => void }
+        boxGraph: BoxGraph, manager: { invalidate: (uuid: UUID.Bytes) => void },
+        isCurrent: Provider<boolean> = () => true
     ): Promise<Provider<Promise<void>>> {
         // a project without such files needs no catalogue (offline it may never arrive)
         const boxes = boxGraph.boxes().filter(box => isInstanceOf(box, this.boxType))
-        if (boxes.length === 0) {return noMissingFiles}
+        if (boxes.length === 0 || !isCurrent()) {return noMissingFiles}
         const local = await Promises.tryCatch(Promise.all(boxes.map(box => this.hasLocalFile(box.address.uuid))))
+        if (!isCurrent()) {return noMissingFiles}
         if (local.status === "rejected") {
             console.warn(`Could not check local ${this.namePlural}:`, local.error)
             RuntimeNotifier.notify({
@@ -86,6 +89,7 @@ export abstract class AssetService<T extends Sample | Soundfont, RAW = void> {
         const unresolved = boxes.filter((_box, index) => !local.value[index])
         if (unresolved.length === 0) {return noMissingFiles}
         const {status, error, value: available} = await Promises.tryCatch(this.collectFactoryFiles())
+        if (!isCurrent()) {return noMissingFiles}
         if (status === "rejected") {
             console.warn(`Could not collect ${this.namePlural}:`, error)
             RuntimeNotifier.notify({
@@ -96,12 +100,15 @@ export abstract class AssetService<T extends Sample | Soundfont, RAW = void> {
         }
         const availableIds = new Set(available.map(({uuid}) => uuid))
         const missing = unresolved.filter(box => !availableIds.has(UUID.toString(box.address.uuid)))
-        return () => this.#replaceMissingFiles(missing, manager)
+        return () => this.#replaceMissingFiles(missing, manager,
+            box => isCurrent() && boxGraph.findBox(box.address.uuid).contains(box))
     }
 
     async #replaceMissingFiles(boxes: ReadonlyArray<AudioFileBox | SoundfontFileBox>,
-                               manager: { invalidate: (uuid: UUID.Bytes) => void }): Promise<void> {
+                               manager: { invalidate: (uuid: UUID.Bytes) => void },
+                               isCurrent: Predicate<AudioFileBox | SoundfontFileBox>): Promise<void> {
         for (const box of boxes) {
+            if (!isCurrent(box)) {continue}
             const uuid = box.address.uuid
             const approved = await RuntimeNotifier.approve({
                 headline: "Missing Asset",
@@ -109,9 +116,10 @@ export abstract class AssetService<T extends Sample | Soundfont, RAW = void> {
                 cancelText: "Ignore",
                 approveText: "Browse"
             })
-            if (!approved) {continue}
+            if (!approved || !isCurrent(box)) {continue}
             const {error, status, value: files} =
                 await Promises.tryCatch(Files.open({...this.filePickerOptions, multiple: false}))
+            if (!isCurrent(box)) {continue}
             if (status === "rejected") {
                 if (Errors.isAbort(error) || Errors.isNotAllowed(error)) {return}
                 console.warn(`File browse failed: ${error}`)
@@ -120,6 +128,7 @@ export abstract class AssetService<T extends Sample | Soundfont, RAW = void> {
             }
             if (files.length === 0) {return}
             const readResult = await Promises.tryCatch(files[0].arrayBuffer())
+            if (!isCurrent(box)) {continue}
             if (readResult.status === "rejected") {
                 await RuntimeNotifier.info({
                     headline: "File Read Error",
@@ -132,14 +141,20 @@ export abstract class AssetService<T extends Sample | Soundfont, RAW = void> {
             }))
             if (importResult.status === "rejected") {
                 if (Errors.isAbort(importResult.error)) {continue}
+                if (!isCurrent(box)) {
+                    console.warn("Asset import failed after the project changed", importResult.error)
+                    continue
+                }
                 await RuntimeNotifier.info({
                     headline: `${this.nameSingular} Import Failed`,
                     message: `'${files[0].name}' could not be imported: ${String(importResult.error)}`
                 })
                 continue
             }
-            RuntimeNotifier.notify({message: `${importResult.value.name} has been replaced`, icon: "Checkbox"})
             manager.invalidate(uuid)
+            if (isCurrent(box)) {
+                RuntimeNotifier.notify({message: `${importResult.value.name} has been replaced`, icon: "Checkbox"})
+            }
         }
     }
 

@@ -2,6 +2,7 @@ import {
     DefaultObservableValue,
     EmptyProcedure,
     Errors,
+    isDefined,
     MutableObservableOption,
     ObservableValue,
     Observer,
@@ -42,6 +43,7 @@ import {DevReload} from "@/service/DevReload"
 export class ProjectProfileService {
     readonly #profile: MutableObservableOption<ProjectProfile>
     readonly #pendingSaves = new DefaultObservableValue(0)
+    readonly #assetPreparation = new WeakMap<ProjectProfile, Promise<void>>()
 
     readonly #env: ProjectEnv
     readonly #sampleService: SampleService
@@ -181,7 +183,7 @@ export class ProjectProfileService {
         this.#setProfile(UUID.generate(), project, ProjectMeta.copy(meta), cover)
     }
 
-    async load(uuid: UUID.Bytes, meta: ProjectMeta) {
+    async load(uuid: UUID.Bytes, meta: ProjectMeta, afterWorkspacePaint?: Promise<void>) {
         if (!await this.approveLosingChanges()) {return}
         const start = performance.now()
         const trace = (stage: string) =>
@@ -202,7 +204,12 @@ export class ProjectProfileService {
             RuntimeNotifier.notify({message: "Could not load project.", icon: "Warning"})
             return
         }
-        await this.#prepareAssets(skeleton.boxGraph, trace)
+        if (isDefined(afterWorkspacePaint)) {
+            await WclapMissing.prepare(skeleton.boxGraph)()
+            trace("plugins checked")
+        } else {
+            await this.#prepareAssets(skeleton.boxGraph, trace)
+        }
         const cover = await pendingCover
         trace("cover loaded")
         const constructed = tryCatch(() => Project.fromSkeleton(this.#env, skeleton))
@@ -212,23 +219,45 @@ export class ProjectProfileService {
             return
         }
         trace("project constructed")
-        this.#setProfile(uuid, constructed.value, meta, cover, true)
+        const profile = this.#createProfile(uuid, constructed.value, meta, cover, true)
+        if (isDefined(afterWorkspacePaint)) {
+            const isCurrent = () => this.#profile.contains(profile)
+            const preparation = afterWorkspacePaint.then(async () => {
+                if (isCurrent()) {await this.#prepareMedia(skeleton.boxGraph, trace, isCurrent)}
+            }).catch(error => {
+                console.warn("Could not check restored project media", error)
+                if (isCurrent()) {
+                    RuntimeNotifier.notify({message: "Could not check restored project media.", icon: "Warning"})
+                }
+            })
+            this.#assetPreparation.set(profile, preparation)
+        }
+        this.#profile.wrap(profile)
         trace("profile installed")
     }
 
+    whenAssetsPrepared(profile: ProjectProfile): Promise<void> {
+        return this.#assetPreparation.get(profile) ?? Promise.resolve()
+    }
+
     async #prepareAssets(boxGraph: BoxGraph, trace: Procedure<string> = EmptyProcedure): Promise<void> {
-        const samples = this.#sampleService.prepareMissingFiles(boxGraph, this.#sampleManager)
-            .then(resolve => {trace("sample scan complete"); return resolve})
-        const soundfonts = this.#soundfontService.prepareMissingFiles(boxGraph, this.#soundfontManager)
-            .then(resolve => {trace("soundfont scan complete"); return resolve})
         const resolvePlugins = WclapMissing.prepare(boxGraph)
+        await this.#prepareMedia(boxGraph, trace)
+        await resolvePlugins()
+        trace("plugins checked")
+    }
+
+    async #prepareMedia(boxGraph: BoxGraph, trace: Procedure<string>,
+                        isCurrent: Provider<boolean> = () => true): Promise<void> {
+        const samples = this.#sampleService.prepareMissingFiles(boxGraph, this.#sampleManager, isCurrent)
+            .then(resolve => {trace("sample scan complete"); return resolve})
+        const soundfonts = this.#soundfontService.prepareMissingFiles(boxGraph, this.#soundfontManager, isCurrent)
+            .then(resolve => {trace("soundfont scan complete"); return resolve})
         const [resolveSamples, resolveSoundfonts] = await Promise.all([samples, soundfonts])
         await resolveSamples()
         trace("samples checked")
         await resolveSoundfonts()
         trace("soundfonts checked")
-        await resolvePlugins()
-        trace("plugins checked")
     }
 
     async exportBundle() {

@@ -188,6 +188,7 @@ export class StudioService implements ProjectEnv {
     constructor(readonly audioContext: AudioContext,
                 readonly audioWorklets: AudioWorklets,
                 private readonly audioModulesReady: ReturnType<typeof Promises.tryCatch<void>>,
+                readonly firstWorkspacePaint: Promise<void>,
                 readonly audioDevices: AudioOutputDevice,
                 readonly sampleManager: GlobalSampleLoaderManager,
                 readonly soundfontManager: GlobalSoundfontLoaderManager,
@@ -707,7 +708,7 @@ ${String(detail)}`,
                     timelineBox.durationInPulses.catchupAndSubscribe(owner => range.maxUnits = owner.getValue() + PPQN.Bar)
                 )
                 this.#navigation.onProjectOpened()
-                this.audioModulesReady.then(result => {
+                Promise.all([this.audioModulesReady, this.#projectProfileService.whenAssetsPrepared(profile)]).then(([result]) => {
                     if (!this.#projectProfileService.getValue().contains(profile)) {return}
                     if (result.status === "rejected") {return this.#showAudioEngineFailure("startup", result.error)}
                     const started = tryCatch(() => project.startAudioWorklet(restart, {}))
@@ -780,7 +781,7 @@ ${String(detail)}`,
             console.warn("Could not reopen the last project", result.error)
             ProjectReload.remember(null)
         } else if (!this.hasProfile) {
-            await this.#projectProfileService.load(uuid, result.value).catch(console.warn)
+            await this.#projectProfileService.load(uuid, result.value, this.firstWorkspacePaint).catch(console.warn)
         }
     }
 
