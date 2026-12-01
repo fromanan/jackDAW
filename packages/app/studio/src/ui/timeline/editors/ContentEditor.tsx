@@ -2,24 +2,8 @@ import css from "./ContentEditor.sass?inline"
 import {Lifecycle, Option, Terminator, ValueMapping} from "@opendaw/lib-std"
 import {createElement, Frag, replaceChildren} from "@opendaw/lib-jsx"
 import {StudioService} from "@/service/StudioService.ts"
-import {
-    AudioClipBox,
-    AudioRegionBox,
-    BoxVisitor,
-    NoteClipBox,
-    NoteRegionBox,
-    ValueClipBox,
-    ValueRegionBox
-} from "@opendaw/studio-boxes"
 import {NoteEditor} from "@/ui/timeline/editors/notes/NoteEditor.tsx"
-import {
-    AudioClipBoxAdapter,
-    AudioRegionBoxAdapter,
-    NoteClipBoxAdapter,
-    NoteRegionBoxAdapter,
-    ValueClipBoxAdapter,
-    ValueRegionBoxAdapter
-} from "@opendaw/studio-adapters"
+import {ClipAdapters, RegionAdapters, UnionBoxTypes} from "@opendaw/studio-adapters"
 import {Box, PointerField, Vertex} from "@opendaw/lib-box"
 import {SnapSelector} from "@/ui/timeline/SnapSelector.tsx"
 import {Snapping} from "@/ui/timeline/Snapping.ts"
@@ -178,44 +162,45 @@ export const ContentEditor = ({lifecycle, service}: Construct) => {
     const updateEditor = deferNextFrame(() => editingSubject.get().match({
         some: (vertex: Vertex) => {
             const {project: {boxAdapters, timelineBoxAdapter}} = service
-            replaceChildren(contentEditor, vertex.box.accept<BoxVisitor<Element>>({
-                visitNoteClipBox: (box: NoteClipBox): Element => {
-                    const reader = ClipReader
-                        .forNoteClipBoxAdapter(boxAdapters.adapterFor(box, NoteClipBoxAdapter), timelineBoxAdapter)
-                    owner = Option.wrap(reader)
-                    return createNoteEditor(reader)
-                },
-                visitNoteRegionBox: (box: NoteRegionBox): Element => {
-                    const adapter = boxAdapters.adapterFor(box, NoteRegionBoxAdapter)
-                    const reader = RegionReader.forNoteRegionBoxAdapter(adapter, timelineBoxAdapter, modifyContext)
-                    owner = Option.wrap(reader)
-                    return createNoteEditor(reader)
-                },
-                visitValueClipBox: (box: ValueClipBox): Element => {
-                    const adapter = boxAdapters.adapterFor(box, ValueClipBoxAdapter)
-                    const reader = ClipReader.forValueClipBoxAdapter(adapter, timelineBoxAdapter)
-                    owner = Option.wrap(reader)
-                    return createValueEditor(reader, box.clips)
-                },
-                visitValueRegionBox: (box: ValueRegionBox): Element => {
-                    const adapter = boxAdapters.adapterFor(box, ValueRegionBoxAdapter)
-                    const reader = RegionReader.forValueRegionBoxAdapter(adapter, timelineBoxAdapter, modifyContext)
-                    owner = Option.wrap(reader)
-                    return createValueEditor(reader, box.regions)
-                },
-                visitAudioClipBox: (box: AudioClipBox): Element => {
-                    const adapter = boxAdapters.adapterFor(box, AudioClipBoxAdapter)
-                    const reader = ClipReader.forAudioClipBoxAdapter(adapter, timelineBoxAdapter)
-                    owner = Option.wrap(reader)
-                    return createAudioEditor(reader)
-                },
-                visitAudioRegionBox: (box: AudioRegionBox): Element => {
-                    const adapter = boxAdapters.adapterFor(box, AudioRegionBoxAdapter)
-                    const reader = RegionReader.forAudioRegionBoxAdapter(adapter, timelineBoxAdapter, modifyContext)
-                    owner = Option.wrap(reader)
-                    return createAudioEditor(reader)
+            const {box} = vertex
+            const adapter = UnionBoxTypes.isRegionBox(box) ? RegionAdapters.for(boxAdapters, box)
+                : UnionBoxTypes.isClipBox(box) ? ClipAdapters.for(boxAdapters, box) : null
+            const createEditor = () => {
+                switch (adapter?.type) {
+                    case "note-clip": {
+                        const reader = ClipReader.forNoteClipBoxAdapter(adapter, timelineBoxAdapter)
+                        owner = Option.wrap(reader)
+                        return createNoteEditor(reader)
+                    }
+                    case "note-region": {
+                        const reader = RegionReader.forNoteRegionBoxAdapter(adapter, timelineBoxAdapter, modifyContext)
+                        owner = Option.wrap(reader)
+                        return createNoteEditor(reader)
+                    }
+                    case "value-clip": {
+                        const reader = ClipReader.forValueClipBoxAdapter(adapter, timelineBoxAdapter)
+                        owner = Option.wrap(reader)
+                        return createValueEditor(reader, adapter.box.clips)
+                    }
+                    case "value-region": {
+                        const reader = RegionReader.forValueRegionBoxAdapter(adapter, timelineBoxAdapter, modifyContext)
+                        owner = Option.wrap(reader)
+                        return createValueEditor(reader, adapter.box.regions)
+                    }
+                    case "audio-clip": {
+                        const reader = ClipReader.forAudioClipBoxAdapter(adapter, timelineBoxAdapter)
+                        owner = Option.wrap(reader)
+                        return createAudioEditor(reader)
+                    }
+                    case "audio-region": {
+                        const reader = RegionReader.forAudioRegionBoxAdapter(adapter, timelineBoxAdapter, modifyContext)
+                        owner = Option.wrap(reader)
+                        return createAudioEditor(reader)
+                    }
+                    default: return fallback(box)
                 }
-            }) ?? (() => fallback(vertex.box))())
+            }
+            replaceChildren(contentEditor, createEditor())
             attachGenericViewMenu()
             owner.ifSome(reader => runtime.own(reader.subscribeContentChange(() => {
                 if (!reader.hasContent) {return}

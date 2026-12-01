@@ -1,5 +1,4 @@
-import {asDefined, int, Maybe, ObservableValue, Observer, Option, Selectable, Subscription} from "@opendaw/lib-std"
-import {AudioClipBox, BoxVisitor, NoteClipBox, ValueClipBox} from "@opendaw/studio-boxes"
+import {int, Maybe, ObservableValue, Observer, Option, Selectable, Subscription} from "@opendaw/lib-std"
 import {Box} from "@opendaw/lib-box"
 import {ValueClipBoxAdapter} from "./clip/ValueClipBoxAdapter"
 import {ppqn} from "@opendaw/lib-dsp"
@@ -8,7 +7,7 @@ import {AnyClipBox} from "../unions"
 import {NoteClipBoxAdapter} from "./clip/NoteClipBoxAdapter"
 import {BoxAdapter} from "../BoxAdapter"
 import {TrackBoxAdapter} from "./TrackBoxAdapter"
-import {AnyClipBoxAdapter} from "../UnionAdapterTypes"
+import {AnyClipBoxAdapter, UnionAdapterTypes} from "../UnionAdapterTypes"
 import {BoxAdapters} from "../BoxAdapters"
 
 export interface ClipBoxAdapterVisitor<R> {
@@ -39,9 +38,5 @@ export interface ClipBoxAdapter<CONTENT> extends BoxAdapter, Selectable {
 }
 
 export const ClipAdapters = {
-    for: (boxAdapters: BoxAdapters, box: Box): AnyClipBoxAdapter => asDefined(box.accept<BoxVisitor<AnyClipBoxAdapter>>({
-        visitNoteClipBox: (box: NoteClipBox) => boxAdapters.adapterFor(box, NoteClipBoxAdapter),
-        visitValueClipBox: (box: ValueClipBox) => boxAdapters.adapterFor(box, ValueClipBoxAdapter),
-        visitAudioClipBox: (box: AudioClipBox) => boxAdapters.adapterFor(box, AudioClipBoxAdapter)
-    }), "")
+    for: (boxAdapters: BoxAdapters, box: Box): AnyClipBoxAdapter => boxAdapters.adapterFor(box, UnionAdapterTypes.isClip)
 }

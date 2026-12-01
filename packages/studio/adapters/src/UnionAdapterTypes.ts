@@ -13,6 +13,8 @@ export type AnyRegionBoxAdapter = NoteRegionBoxAdapter | ValueRegionBoxAdapter |
 export type AnyLoopableRegionBoxAdapter = AnyRegionBoxAdapter // TODO Clarify
 
 export const UnionAdapterTypes = {
+    isClip: (adapter: BoxAdapter): adapter is AnyClipBoxAdapter =>
+        UnionBoxTypes.isClipBox(adapter.box),
     isRegion: (adapter: BoxAdapter): adapter is AnyRegionBoxAdapter =>
         UnionBoxTypes.isRegionBox(adapter.box),
     isLoopableRegion: (adapter: BoxAdapter): adapter is AnyLoopableRegionBoxAdapter =>

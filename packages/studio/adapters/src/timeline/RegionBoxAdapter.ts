@@ -1,6 +1,5 @@
 import {LoopableRegion, ppqn, Region} from "@opendaw/lib-dsp"
-import {asDefined, Comparator, int, Maybe, Observer, Option, Selectable, Subscription} from "@opendaw/lib-std"
-import {AudioRegionBox, BoxVisitor, NoteRegionBox, ValueRegionBox} from "@opendaw/studio-boxes"
+import {Comparator, int, Maybe, Observer, Option, Selectable, Subscription} from "@opendaw/lib-std"
 import {AudioRegionBoxAdapter} from "./region/AudioRegionBoxAdapter"
 import {Box, Field} from "@opendaw/lib-box"
 import {NoteRegionBoxAdapter} from "./region/NoteRegionBoxAdapter"
@@ -9,7 +8,7 @@ import {ValueRegionBoxAdapter} from "./region/ValueRegionBoxAdapter"
 import {AnyRegionBox} from "../unions"
 import {BoxAdapter} from "../BoxAdapter"
 import {TrackBoxAdapter} from "./TrackBoxAdapter"
-import {AnyRegionBoxAdapter} from "../UnionAdapterTypes"
+import {AnyRegionBoxAdapter, UnionAdapterTypes} from "../UnionAdapterTypes"
 import {BoxAdapters} from "../BoxAdapters"
 
 export interface RegionBoxAdapterVisitor<R> {
@@ -62,9 +61,5 @@ export interface LoopableRegionBoxAdapter<CONTENT> extends RegionBoxAdapter<CONT
 export const RegionComparator: Comparator<AnyRegionBoxAdapter> = (a, b) => a.position - b.position
 
 export const RegionAdapters = {
-    for: (boxAdapters: BoxAdapters, box: Box): AnyRegionBoxAdapter => asDefined(box.accept<BoxVisitor<AnyRegionBoxAdapter>>({
-        visitNoteRegionBox: (box: NoteRegionBox) => boxAdapters.adapterFor(box, NoteRegionBoxAdapter),
-        visitAudioRegionBox: (box: AudioRegionBox) => boxAdapters.adapterFor(box, AudioRegionBoxAdapter),
-        visitValueRegionBox: (box: ValueRegionBox) => boxAdapters.adapterFor(box, ValueRegionBoxAdapter)
-    }), "")
+    for: (boxAdapters: BoxAdapters, box: Box): AnyRegionBoxAdapter => boxAdapters.adapterFor(box, UnionAdapterTypes.isRegion)
 }
