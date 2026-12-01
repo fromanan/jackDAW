@@ -27,6 +27,7 @@ import {
     ProjectStorage
 } from "@opendaw/studio-core"
 import {SearchInput} from "@/ui/components/SearchInput"
+import {Button} from "@/ui/components/Button"
 import {ThreeDots} from "@/ui/spinner/ThreeDots"
 import {installScrollbars} from "@/ui/components/Scrollbars"
 
@@ -42,6 +43,15 @@ type Construct = {
 export const ProjectBrowser = ({service, lifecycle, select, empty}: Construct) => {
     const now = new Date().getTime()
     const filter = new DefaultObservableValue("")
+    const updateProjects = async (operation: Promise<void>, message: string): Promise<void> => {
+        const result = await Promises.tryCatch(operation)
+        if (result.status === "rejected") {
+            console.warn(result.error)
+            RuntimeNotifier.notify({message, icon: "Warning"})
+            return
+        }
+        RuntimeSignal.dispatch(ProjectSignals.StorageUpdated)
+    }
     return (
         <div className={className}>
             <div className="filter">
@@ -52,7 +62,7 @@ export const ProjectBrowser = ({service, lifecycle, select, empty}: Construct) =
                 <div className="time">Modified</div>
                 <div/>
             </header>
-            <Await factory={() => ProjectStorage.listProjects()}
+            <Await factory={() => Promise.all([ProjectStorage.listProjects(), ProjectStorage.listDeletedProjects()])}
                    loading={() => (<div className="loader"><ThreeDots/></div>)}
                    failure={({reason, retry}) => (
                        <div className="error" onclick={retry}>
@@ -61,15 +71,15 @@ export const ProjectBrowser = ({service, lifecycle, select, empty}: Construct) =
                    )}
                    repeat={exec => lifecycle.own(RuntimeSignal
                        .subscribe(signal => signal === ProjectSignals.StorageUpdated && exec()))}
-                   success={projects => (
+                   success={([projects, deleted]) => (
                        <Frag>
                            <div className="content">
                                <div className="list"
                                     onConnect={list => lifecycle.own(installScrollbars(list))}>
-                                   {projects.length === 0 && isDefined(empty)
+                                   {projects.length === 0 && deleted.length === 0 && isDefined(empty)
                                        ? empty
                                        : projects
-                                       .toSorted((a, b) => -StringComparator(a.meta.modified, b.meta.modified))
+                                       .toSorted((left, right) => -StringComparator(left.meta.modified, right.meta.modified))
                                        .map(({uuid, meta}) => {
                                            const icon: DomElement = <Icon symbol={IconSymbol.Delete}
                                                                           className="delete-icon"/>
@@ -112,15 +122,29 @@ export const ProjectBrowser = ({service, lifecycle, select, empty}: Construct) =
                                                event.stopPropagation()
                                                Dialogs.approve({
                                                    headline: "Delete Project?",
-                                                   message: `Delete "${meta.name}"? This cannot be undone.`
+                                                   message: `Delete "${meta.name}"? You can restore it on this device for 7 days.`
                                                }).then(approved => {
                                                    if (approved) {
-                                                       service.deleteProject(uuid, meta).then(() => row.remove())
+                                                       void updateProjects(service.deleteProject(uuid, meta), "Could not delete the project.")
                                                    }
                                                })
                                            }
                                            return row
                                        })}
+                                   {deleted.length > 0 && <div className="deleted-heading">Recently deleted</div>}
+                                   {deleted.map(({uuid, meta, expiresAt}) => (
+                                       <Group onInit={element => lifecycle.own(filter.catchupAndSubscribe(owner => {
+                                           element.classList.toggle("hidden", !meta.name.toLowerCase()
+                                               .includes(owner.getValue().toLowerCase()))
+                                       }))}>
+                                           <div className="labels">
+                                               <div className="name">{meta.name}</div>
+                                               <div className="time">Expires {new Date(expiresAt).toLocaleDateString()}</div>
+                                           </div>
+                                           <Button lifecycle={lifecycle} onClick={() => updateProjects(
+                                               ProjectStorage.restoreProject(uuid), "Could not restore the project.")}>Restore</Button>
+                                       </Group>
+                                   ))}
                                </div>
                            </div>
                        </Frag>
