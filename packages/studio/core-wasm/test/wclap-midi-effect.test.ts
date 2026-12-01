@@ -22,7 +22,7 @@ import {
     WclapMidiEffectBox
 } from "@opendaw/studio-boxes"
 import {InstrumentFactories, ProjectSkeleton, TrackType, WclapStatus} from "@opendaw/studio-adapters"
-import type {WclapBundle} from "../src/wclap/wclap-bridge"
+import type {WclapBundle} from "@opendaw/studio-adapters"
 import {loadFullEngine} from "./helpers/load-full-engine"
 import {connectSyncToEngine} from "./helpers/connect-sync"
 

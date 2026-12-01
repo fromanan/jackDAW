@@ -212,6 +212,7 @@ class RecordingParameterFieldAdapters extends ParameterFieldAdapters {
 const stubSampleLoader = (uuid: UUID.Bytes): SampleLoader => ({
     get data() {return Option.None},
     get peaks() {return Option.None},
+    get meta() {return Option.None},
     get uuid() {return uuid},
     get state() {return {type: "idle"} as const},
     invalidate: () => {},

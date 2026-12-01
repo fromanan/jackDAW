@@ -5,7 +5,7 @@ import {describe, expect, it} from "vitest"
 import * as path from "node:path"
 import {readFileSync} from "node:fs"
 import {UUID} from "@opendaw/lib-std"
-import {WavFile} from "@opendaw/lib-dsp"
+import {AudioData, WavFile} from "@opendaw/lib-dsp"
 import {ProjectSkeleton} from "@opendaw/studio-adapters"
 import {AudioFileBox, RevampDeviceBox} from "@opendaw/studio-boxes"
 import JSZip from "jszip"
@@ -21,8 +21,9 @@ describe("bundle decode", () => {
         const sampleUuid = audioFile.address.uuid
 
         // A 0.1 s mono 48k ramp as the sample.
-        const frames = [Float32Array.from({length: 4800}, (_v, i) => (i % 100) / 100 - 0.5)]
-        const wav = WavFile.encodeFloats({frames, numberOfFrames: 4800, numberOfChannels: 1, sampleRate: 48000})
+        const sample = AudioData.create(48000, 4800, 1)
+        sample.frames[0].set(Float32Array.from({length: sample.numberOfFrames}, (_, index) => (index % 100) / 100 - 0.5))
+        const wav = WavFile.encodeFloats(sample)
 
         const zip = new JSZip()
         zip.file("version", "1")
@@ -42,7 +43,7 @@ describe("bundle decode", () => {
         expect(UUID.toString(bundle.samples[0].uuid)).toBe(UUID.toString(sampleUuid))
         const decoded = WavFile.decodeFloats(bundle.samples[0].wav)
         expect(decoded.numberOfFrames).toBe(4800)
-        expect(decoded.frames[0][10]).toBeCloseTo(frames[0][10], 3)
+        expect(decoded.frames[0][10]).toBeCloseTo(sample.frames[0][10], 3)
     }, 30000)
 
     it("rejects an unknown bundle version", async () => {
