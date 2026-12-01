@@ -1,0 +1,1 @@
+npm.cmd run dev --workspace @opendaw/app-studio -- --host localhost --port 8082 --strictPort
