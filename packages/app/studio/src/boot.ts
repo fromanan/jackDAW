@@ -25,6 +25,7 @@ import {
     FactoryCatalog,
     GlobalSampleLoaderManager,
     GlobalSoundfontLoaderManager,
+    ProjectStorage,
     Workers
 } from "@opendaw/studio-core"
 import {OpenPresetAPI, OpenSampleAPI, OpenSoundfontAPI, WclapCatalog} from "@/opendaw-api"
@@ -212,6 +213,9 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
         return
     }
     SampleGarbage.purge().catch(console.warn)
+    const purgeExpiredProjects = () => ProjectStorage.purgeExpiredProjects().catch(console.warn)
+    void purgeExpiredProjects()
+    setInterval(purgeExpiredProjects, 60 * 60 * 1000)
     if (buildInfo.env === "production" && !Browser.isLocalHost()) {
         if (import.meta.env.BUILD_UUID !== buildInfo.uuid) {
             console.warn("Cache issue:")

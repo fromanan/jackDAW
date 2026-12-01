@@ -32,8 +32,8 @@ export namespace StorageDeletion {
                 const uuid = UUID.parse(id)
                 const meta = await Promises.tryCatch(ProjectStorage.loadMeta(uuid))
                 return meta.status === "resolved"
-                    ? service.deleteProject(uuid, ProjectMeta.fromJSON(JSON.parse(new TextDecoder().decode(meta.value))))
-                    : ProjectStorage.deleteProject(uuid)
+                    ? service.deleteProject(uuid, ProjectMeta.fromJSON(JSON.parse(new TextDecoder().decode(meta.value))), "permanent")
+                    : ProjectStorage.deleteProject(uuid, "permanent")
             }
             case "template":
                 return service.deleteTemplate(UUID.parse(id))

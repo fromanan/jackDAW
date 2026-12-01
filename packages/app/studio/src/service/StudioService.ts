@@ -252,14 +252,12 @@ export class StudioService implements ProjectEnv {
 
     async exportBundle() {return this.#projectProfileService.exportBundle()}
     async importBundle() {return this.#projectProfileService.importBundle()}
-    async deleteProject(uuid: UUID.Bytes, meta: ProjectMeta): Promise<void> {
+    async deleteProject(uuid: UUID.Bytes, meta: ProjectMeta, mode?: "recoverable" | "permanent"): Promise<void> {
         if (this.#projectProfileService.getValue().ifSome(profile => UUID.equals(profile.uuid, uuid)) === true) {
             await this.closeProject()
         }
-        const {status} = await Promises.tryCatch(ProjectStorage.deleteProject(uuid))
-        if (status === "resolved") {
-            this.#signals.notify({type: "delete-project", meta})
-        }
+        await ProjectStorage.deleteProject(uuid, mode)
+        this.#signals.notify({type: "delete-project", meta})
     }
 
     async deleteTemplate(uuid: UUID.Bytes): Promise<void> {
