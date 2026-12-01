@@ -82,6 +82,12 @@ export class SoundfontService extends AssetService<Soundfont, void> {
         }
     }
 
+    protected hasLocalFile(uuid: UUID.Bytes): Promise<boolean> {
+        return SoundfontStorage.get().findMeta(uuid).then(meta => meta.nonEmpty())
+    }
+
+    protected collectFactoryFiles(): Promise<ReadonlyArray<Soundfont>> {return FactoryCatalog.get().soundfonts()}
+
     protected async collectAllFiles(): Promise<ReadonlyArray<Soundfont>> {
         console.debug("[ProjectLoad] soundfont catalogue requested")
         const stock = await FactoryCatalog.get().soundfonts()

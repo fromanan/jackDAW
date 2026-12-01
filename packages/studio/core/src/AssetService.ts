@@ -5,7 +5,6 @@ import {
     Errors,
     int,
     isInstanceOf,
-    isNotUndefined,
     Notifier,
     Observer,
     Progress,
@@ -56,11 +55,26 @@ export abstract class AssetService<T extends Sample | Soundfont, RAW = void> {
 
     async list(): Promise<ReadonlyArray<T>> {return this.collectAllFiles()}
 
+    protected hasLocalFile(_uuid: UUID.Bytes): Promise<boolean> {return Promise.resolve(false)}
+
+    protected collectFactoryFiles(): Promise<ReadonlyArray<T>> {return this.collectAllFiles()}
+
     async replaceMissingFiles(boxGraph: BoxGraph, manager: { invalidate: (uuid: UUID.Bytes) => void }): Promise<void> {
         // a project without such files needs no catalogue (offline it may never arrive)
         const boxes = boxGraph.boxes().filter(box => isInstanceOf(box, this.boxType))
         if (boxes.length === 0) {return}
-        const {status, error, value: available} = await Promises.tryCatch(this.collectAllFiles())
+        const local = await Promises.tryCatch(Promise.all(boxes.map(box => this.hasLocalFile(box.address.uuid))))
+        if (local.status === "rejected") {
+            console.warn(`Could not check local ${this.namePlural}:`, local.error)
+            RuntimeNotifier.notify({
+                message: `Could not check local ${this.namePlural}. Missing files were not checked.`,
+                icon: "Warning"
+            })
+            return
+        }
+        const unresolved = boxes.filter((_box, index) => !local.value[index])
+        if (unresolved.length === 0) {return}
+        const {status, error, value: available} = await Promises.tryCatch(this.collectFactoryFiles())
         if (status === "rejected") {
             console.warn(`Could not collect ${this.namePlural}:`, error)
             RuntimeNotifier.notify({
@@ -69,10 +83,10 @@ export abstract class AssetService<T extends Sample | Soundfont, RAW = void> {
             })
             return
         }
-        for (const box of boxes) {
+        const availableIds = new Set(available.map(({uuid}) => uuid))
+        for (const box of unresolved) {
             const uuid = box.address.uuid
-            const uuidAsString = UUID.toString(uuid)
-            if (isNotUndefined(available.find(({uuid}) => uuid === uuidAsString))) {continue}
+            if (availableIds.has(UUID.toString(uuid))) {continue}
             const approved = await RuntimeNotifier.approve({
                 headline: "Missing Asset",
                 message: `Could not find ${this.nameSingular} '${box.fileName.getValue()}'`,

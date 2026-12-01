@@ -94,6 +94,12 @@ export class SampleService extends AssetService<Sample, AudioData> {
         return sample
     }
 
+    protected hasLocalFile(uuid: UUID.Bytes): Promise<boolean> {
+        return SampleStorage.get().findMeta(uuid).then(meta => meta.mapOr(value => value.duration > 0, false))
+    }
+
+    protected collectFactoryFiles(): Promise<ReadonlyArray<Sample>> {return FactoryCatalog.get().samples()}
+
     protected async collectAllFiles(): Promise<ReadonlyArray<Sample>> {
         console.debug("[ProjectLoad] sample catalogue requested")
         const stock = await FactoryCatalog.get().samples()

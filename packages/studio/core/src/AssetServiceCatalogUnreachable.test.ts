@@ -71,6 +71,21 @@ const createGraphWithMissingFile = () => {
 const manager = {invalidate: () => {}}
 
 describe("replaceMissingFiles with an unreachable catalog (live error 1096)", () => {
+    it("opens a project with locally available assets without requesting the catalog", async () => {
+        approvals.length = 0
+        const calls: Array<UUID.Bytes> = []
+        class LocalSampleService extends TestSampleService {
+            protected override hasLocalFile(uuid: UUID.Bytes): Promise<boolean> {
+                calls.push(uuid)
+                return Promise.resolve(true)
+            }
+        }
+        const service = new LocalSampleService(() => {throw new Error("Unexpected catalog request")})
+        await service.replaceMissingFiles(createGraphWithMissingFile(), manager)
+        expect(calls).toHaveLength(1)
+        expect(approvals).toEqual([])
+    })
+
     it("resolves instead of rejecting when the catalog fetch fails", async () => {
         approvals.length = 0
         const service = new TestSampleService(() => Promise.reject(new TypeError("Failed to fetch")))

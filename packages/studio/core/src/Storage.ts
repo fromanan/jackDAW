@@ -1,8 +1,9 @@
-import {Errors, UUID} from "@opendaw/lib-std"
+import {Errors, isDefined, Option, tryCatch, UUID} from "@opendaw/lib-std"
 import {Workers} from "./Workers"
 import {StructureFile} from "./StructureFile"
 import {OpfsQuota} from "./OpfsQuota"
 import {TrashList} from "./TrashList"
+import {Promises} from "@opendaw/lib-runtime"
 
 export abstract class Storage<ITEM extends { uuid: UUID.String } & META, META, NEW, PARTS> {
     readonly structure: StructureFile
@@ -40,6 +41,23 @@ export abstract class Storage<ITEM extends { uuid: UUID.String } & META, META, N
 
     async saveTrashedIds(ids: ReadonlyArray<UUID.String>): Promise<void> {
         return TrashList.write(Workers.Opfs, `${this.folder}/trash.json`, ids)
+    }
+
+    async findMeta(uuid: UUID.Bytes): Promise<Option<META>> {
+        const path = `${this.folder}/${UUID.toString(uuid)}/meta.json`
+        const read = await Promises.tryCatch(Workers.Opfs.read(path))
+        if (read.status === "rejected") {
+            if (read.error instanceof DOMException && read.error.name === "NotFoundError") {return Option.None}
+            throw read.error
+        }
+        const parsed = tryCatch((): META => JSON.parse(new TextDecoder().decode(read.value)))
+        if (parsed.status === "success") {
+            if (isDefined(parsed.value) && typeof parsed.value === "object") {return Option.wrap(parsed.value)}
+            console.warn(`Invalid asset metadata: ${path}`)
+        } else {
+            console.warn(`Skipping corrupted entry: ${path}`, parsed.error)
+        }
+        return Option.None
     }
 
     async list(): Promise<ReadonlyArray<ITEM>> {
