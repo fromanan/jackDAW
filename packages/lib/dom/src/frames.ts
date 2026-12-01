@@ -49,8 +49,11 @@ export namespace AnimationFrame {
             recurring.forEach((exec: Exec) => queue.push(exec))
             nonrecurring.forEach((exec: Exec) => queue.push(exec))
             nonrecurring.clear()
-            queue.forEach((exec: Exec) => exec())
-            queue.length = 0
+            try {
+                queue.forEach((exec: Exec) => exec())
+            } finally {
+                queue.length = 0
+            }
         }
     }
 }
