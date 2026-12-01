@@ -76,10 +76,17 @@ export namespace StudioShortcutManager {
                 clips: {visible: clipsVisibility},
                 followCursor, tool,
                 primaryVisibility: {markers, tempo, signature, key: keyTrack, chords: chordTrack},
-                snapping
+                snapping, range
             }
         } = service
         const gs = GlobalShortcuts
+        const jumpToTimelinePosition = (destination: number): void => {
+            if (engine.transportLocked.getValue()) {return}
+            engine.setPosition(destination)
+            if (destination < range.unitMin || destination >= range.unitMax) {
+                range.unitCenter = destination
+            }
+        }
         if (ShortcutStorage.load(Contexts, localStorage)) {console.debug("Custom shortcuts loaded.")}
         return Terminable.many(
             gc.register(gs["group-tracks"].shortcut, () => service.runIfProject(TrackGrouping.groupSelectedTracks)),
@@ -101,6 +108,9 @@ export namespace StudioShortcutManager {
                     engine.setPosition(Math.max(0, snapping.ceil(pos) - snapping.value(pos)))
                 }
             }, {allowRepeat: true}),
+            gc.register(gs["position-start"].shortcut, () => service.runIfProject(() => jumpToTimelinePosition(0))),
+            gc.register(gs["position-end"].shortcut, () => service.runIfProject(({timelineBox: {durationInPulses}}) =>
+                jumpToTimelinePosition(durationInPulses.getValue()))),
             gc.register(gs["toggle-playback"].shortcut, () => {
                 const {engine} = service
                 const isPlaying = engine.isPlaying.getValue()

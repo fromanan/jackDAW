@@ -35,6 +35,14 @@ export const GlobalShortcutsFactory = ShortcutValidator.validate({
         description: "Save project as new file"
     },
     ...CommonShortcuts.Position,
+    "position-start": {
+        shortcut: Shortcut.of(Key.Home),
+        description: "Go to the start of the timeline"
+    },
+    "position-end": {
+        shortcut: Shortcut.of(Key.End),
+        description: "Go to the end of the timeline"
+    },
     "toggle-playback": {
         shortcut: Shortcut.of(Key.Space),
         description: "Start or pause playback"
