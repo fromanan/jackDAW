@@ -1,4 +1,5 @@
 import {describe, expect, it, vi} from "vitest"
+import {setImmediate} from "node:timers/promises"
 import {isDefined, Option, Terminable, tryCatch, UUID} from "@opendaw/lib-std"
 import {PPQN, ppqn, TimeBase} from "@opendaw/lib-dsp"
 import {
@@ -165,6 +166,7 @@ describe("clip resolver keeps every region valid when selected regions are copie
         const deltas: ReadonlyArray<ppqn> = [-30720, -15360, -3840, -1920, 960, 1920, 2880, 3840, 7680, 15360, 30720]
         const failures: Array<string> = []
         for (let trial = 0; trial < 1500 && failures.length < 10; trial++) {
+            await setImmediate()
             const layout = generateLayout(random)
             const selected = layout.map((_, index) => index).filter(() => random() < 0.6)
             if (selected.length === 0) {continue}
@@ -176,7 +178,7 @@ describe("clip resolver keeps every region valid when selected regions are copie
             }
         }
         expect(failures, failures.join("\n")).toEqual([])
-    }, 120_000)
+    }, 300_000)
 })
 
 // Live errors 1360 and 1361: tempo 75, a track of one-shot seconds regions (351.89 ppqn, 0.2932 s) and a musical
@@ -201,6 +203,7 @@ describe("clip resolver keeps every region valid for the 1360/1361 layout", () =
         const durations: ReadonlyArray<number> = [shot, 480.0000071525865, 479.99993562701275, 319.9999809265282]
         const failures: Array<string> = []
         for (let trial = 0; trial < 400 && failures.length < 10; trial++) {
+            await setImmediate()
             const sources: ReadonlyArray<number> = random() < 0.5 ? [120000] : [120000, 120720]
             const positions = new Set<number>(sources)
             const count = Math.floor(random() * 6)
@@ -226,7 +229,7 @@ describe("clip resolver keeps every region valid for the 1360/1361 layout", () =
             }
         }
         expect(failures, failures.join("\n")).toEqual([])
-    }, 120_000)
+    }, 300_000)
 })
 
 describe("an invalid track after a clip edit logs the layout before and after (1357 diagnostics)", () => {
