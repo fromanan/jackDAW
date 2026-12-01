@@ -36,25 +36,29 @@ component
     > .error-origin
       color: var(--color-red)
 
-    > .error-recovery
-      color: var(--color-shadow)
-      font-weight: bolder
+    > .error-copy
+      display: flex
+      justify-content: end
+      margin-top: 0.5em
+
+    + footer
+      border-top: 1px solid var(--color-shadow)
 
   &.error > footer
     flex-shrink: 0
     flex-wrap: wrap
     row-gap: 0.5em
 
-    > [data-class='button'] > input
-      display: block
-      position: absolute
-      width: 1px
-      height: 1px
-      opacity: 0
-      pointer-events: none
+  &.error [data-class='button'] > input
+    display: block
+    position: absolute
+    width: 1px
+    height: 1px
+    opacity: 0
+    pointer-events: none
 
-      &:focus-visible + label
-        outline: 1px solid var(--color-blue)
+    &:focus-visible + label
+      outline: 1px solid var(--color-blue)
 
   &.delayed, &.delayed::backdrop
     visibility: hidden

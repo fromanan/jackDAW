@@ -1,5 +1,6 @@
 import {createElement, JsxValue} from "@opendaw/lib-jsx"
 import {Button, Dialog, DialogHandler} from "@/ui/components/Dialog.tsx"
+import {Button as ActionButton} from "@/ui/components/Button.tsx"
 import {
     Arrays,
     DefaultObservableValue,
@@ -22,7 +23,7 @@ import {Box, BoxGraph} from "@opendaw/lib-box"
 import {BoxDebugView} from "./BoxDebugView"
 import {BoxesDebugView} from "@/ui/components/BoxesDebugView.tsx"
 import {ProgressBar} from "@/ui/components/ProgressBar.tsx"
-import {Browser, Clipboard} from "@opendaw/lib-dom"
+import {Clipboard} from "@opendaw/lib-dom"
 import {installScrollbars} from "@/ui/components/Scrollbars"
 import {DropDown} from "@/ui/composite/DropDown"
 
@@ -362,34 +363,36 @@ export namespace Dialogs {
         foreignOrigin: Nullable<string>,
         backupCommand: Option<Provider<Promise<void>>>
     }): void => {
-        console.debug(`Recovery enabled: ${backupCommand}`)
         const foreignHostname = isNotNull(foreignOrigin) ? new URL(foreignOrigin).hostname : null
+        const lifecycle = new Terminator()
+        const refreshing = new DefaultObservableValue(false)
+        const refresh = () => {
+            refreshing.setValue(true)
+            const reload = () => location.reload()
+            Promise.resolve().then(() => backupCommand.match({
+                some: command => command(),
+                none: () => Promise.resolve()
+            })).then(reload).catch(error => {
+                refreshing.setValue(false)
+                console.error("Could not back up the project before refreshing", error)
+            })
+        }
         const dialog: HTMLDialogElement = (
             <Dialog headline="You Found A Bug ❤️"
                     icon={IconSymbol.Bug}
+                    onCancel={() => lifecycle.terminate()}
                     buttons={[{
-                        text: "Copy error",
-                        onClick: () => Clipboard.writeText(message).catch(console.warn)
-                    }, ...(backupCommand.nonEmpty() ? [{
-                        text: "Recover",
-                        onClick: () => {
-                            const command = backupCommand.unwrap()
-                            command().then(() => location.reload())
-                        }
+                        text: "Close",
+                        onClick: handler => handler.close()
                     }, {
-                        text: "Dismiss",
-                        onClick: () => {
-                            if (Browser.isLocalHost()) {
-                                dialog.close()
-                            } else {
-                                location.reload()
-                            }
-                        }
+                        text: "Refresh",
+                        onClick: refresh,
+                        disabled: refreshing
                     }, {
-                        text: "Report",
+                        text: "Send Report",
                         primary: true,
                         onClick: () => window.open("https://github.com/andremichelle/openDAW/issues/new", "github")
-                    } satisfies Button] : Arrays.empty<Button>())]}
+                    }]}
                     cancelable={false}
                     error>
                 <div className="error-details">
@@ -406,7 +409,12 @@ export namespace Dialogs {
                             extensions for this site.
                         </p>
                     )}
-                    <p className="error-recovery">Please report (opens in new tab) and then recover. Thanks!</p>
+                    <div className="error-copy">
+                        <ActionButton lifecycle={lifecycle}
+                                      onClick={() => Clipboard.writeText(message).catch(console.warn)}>
+                            <span>Copy error</span>
+                        </ActionButton>
+                    </div>
                 </div>
             </Dialog>
         )
