@@ -33,6 +33,16 @@ export namespace DevServerDiagnostics {
             plugin: {
                 name: "opendaw-dev-diagnostics",
                 configureServer(server) {
+                    if (server.config.server.ws === false) {
+                        server.httpServer?.on("upgrade", (_request, socket) => {
+                            socket.on("error", (error: NodeJS.ErrnoException) => {
+                                if (error.code !== "ECONNRESET") {
+                                    logger.error(`Dev server upgrade socket error: ${error.message}`, {error})
+                                }
+                            })
+                            socket.destroy()
+                        })
+                    }
                     server.middlewares.use((request, response, next) => {
                         const context = {
                             id: ++state.nextId, method: request.method ?? "UNKNOWN",
