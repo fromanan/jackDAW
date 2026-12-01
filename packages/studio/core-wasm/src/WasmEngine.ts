@@ -48,15 +48,16 @@ export namespace WasmEngine {
     export const ensureReady = async (context: BaseAudioContext): Promise<boolean> => {
         if (modules.nonEmpty()) {return true}
         const {processorUrl, wasmUrl, extraDevices} = config.unwrap("WasmEngine.install must run before ensureReady")
-        const {status, value, error} = await Promises.tryCatch((async () => {
-            await context.audioWorklet.addModule(processorUrl)
-            return loadEngineModules(wasmUrl, extraDevices)
-        })())
-        if (status === "rejected") {
-            console.warn("WASM engine unavailable:", error)
+        const result = await Promises.tryCatch(Promise.all([
+            loadEngineModules(wasmUrl, extraDevices),
+            context.audioWorklet.addModule(processorUrl)
+        ]))
+        if (result.status === "rejected") {
+            console.warn("WASM engine unavailable:", result.error)
             return false
         }
-        modules.wrap(value)
+        const [engineModules] = result.value
+        modules.wrap(engineModules)
         return true
     }
 

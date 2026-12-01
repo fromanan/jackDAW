@@ -123,6 +123,8 @@ RewriteRule ^(.*)$ ${mainReleaseDir}/$1 [L]
   Header set Cross-Origin-Embedder-Policy "require-corp"
   Header set Cross-Origin-Resource-Policy "cross-origin"
   Header always set Vary "Origin"
+  Header set Cache-Control "public, max-age=31536000, immutable" "expr=%{THE_REQUEST} =~ m#^(GET|HEAD) /(main|dev)/releases/[0-9a-f-]+/[^? ]+\\.(js|mjs|css|wasm|woff2|ttf)([? ]|$)#"
+  Header always set Cache-Control "no-store" "expr=%{THE_REQUEST} =~ m#^(GET|HEAD) /build-info\\.json([? ]|$)#"
 </IfModule>
 `
 

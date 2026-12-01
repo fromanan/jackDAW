@@ -1,12 +1,16 @@
 import {Fonts} from "@/ui/Fonts"
-import {loadFont} from "@opendaw/lib-dom"
 import {Lazy} from "@opendaw/lib-std"
 
 export class FontLoader {
     @Lazy
     static async load() {
-        return Promise.allSettled([
-            loadFont(Fonts.Rubik), loadFont(Fonts.RubikBold), loadFont(Fonts.OpenSans)
-        ])
+        return Promise.all(Object.values(Fonts).map(async properties => {
+            const font = new FontFace(properties["font-family"], `url("${properties.src}")`, {
+                display: "block",
+                weight: String(properties["font-weight"]),
+                style: properties["font-style"]
+            })
+            await font.load().then(loaded => document.fonts.add(loaded)).catch(console.error)
+        }))
     }
 }

@@ -55,9 +55,9 @@ import {StorageUsage} from "@/storage/StorageUsage"
 
 if ("stackTraceLimit" in Error) {Error.stackTraceLimit = 50}
 
-const loadBuildInfo = async () => fetch(`/build-info.json?v=${Date.now()}`)
-    .then(x => x.json())
-    .then(x => BuildInfo.parse(x))
+const loadBuildInfo = async () => fetch("/build-info.json", {cache: "no-store"})
+    .then(response => response.json())
+    .then(json => BuildInfo.parse(json))
 
 export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOfflineWorkerUrl}: {
     workersUrl: string, workletsUrl: string
@@ -65,15 +65,13 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
 }) => {
     console.debug("booting...")
     console.debug(location.origin)
+    const fonts = FontLoader.load()
     const {status, value: buildInfo} = await Promises.tryCatch(loadBuildInfo())
     if (status === "rejected") {
         alert("Error loading build info. Please reload the page.")
         return
     }
     console.debug("buildInfo", JSON.stringify(buildInfo, null, 2))
-    await FontLoader.load()
-    await Workers.install(workersUrl)
-    AudioWorklets.install(workletsUrl)
     const testFeaturesResult = await Promises.tryCatch(testFeatures())
     if (testFeaturesResult.status === "rejected") {
         document.querySelector("#preloader")?.remove()
@@ -102,17 +100,23 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     localStorage.removeItem("__id__")
     localStorage.removeItem("reported-latencies")
     reportVisitor()
-    const audioWorklets = await Promises.tryCatch(AudioWorklets.createFor(context))
-    if (audioWorklets.status === "rejected") {
-        return panic(audioWorklets.error)
-    }
+    AudioWorklets.install(workletsUrl)
     WasmEngine.install({
         processorUrl: wasmProcessorUrl,
         offlineWorkerUrl: wasmOfflineWorkerUrl,
         wasmUrl: `${import.meta.env.BASE_URL}wasm-engine`,
         extraDevices: [{url: MasteringDeviceUrl, boxType: MasteringDeviceBoxType}]
     })
-    if (!await WasmEngine.ensureReady(context)) {
+    const [audioWorklets, wasmReady] = await Promise.all([
+        Promises.tryCatch(AudioWorklets.createFor(context)),
+        WasmEngine.ensureReady(context),
+        Workers.install(workersUrl),
+        fonts
+    ])
+    if (audioWorklets.status === "rejected") {
+        return panic(audioWorklets.error)
+    }
+    if (!wasmReady) {
         document.querySelector("#preloader")?.remove()
         Dialogs.info({
             headline: "Engine Unavailable",

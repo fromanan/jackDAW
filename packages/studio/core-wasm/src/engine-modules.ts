@@ -192,10 +192,15 @@ export const loadEngineModules = async (base: string = "",
                                         extraDevices: ReadonlyArray<ExtraDevice> = []): Promise<EngineModules> => {
     const devices = [...DEVICES.map(device => ({url: `${base}${device.url}`, boxType: device.boxType})), ...extraDevices]
     const urls = [`${base}/wasm/engine.wasm`, ...devices.map(device => device.url)]
-    const buffers = await Promise.all(urls.map(url => fetch(url).then(response => response.ok
-        ? response.arrayBuffer()
-        : Promise.reject(new Error(`Could not load wasm module '${url}' (${response.status} ${response.statusText})`)))))
-    const [engineModule, ...deviceModules] = await Promise.all(buffers.map(bytes => WebAssembly.compile(bytes)))
+    const [engineModule, ...deviceModules] = await Promise.all(urls.map(async url => {
+        const response = await fetch(url)
+        if (!response.ok) {
+            throw new Error(`Could not load wasm module '${url}' (${response.status} ${response.statusText})`)
+        }
+        return response.headers.get("Content-Type") === "application/wasm"
+            ? WebAssembly.compileStreaming(response)
+            : WebAssembly.compile(await response.arrayBuffer())
+    }))
     return {
         engineModule, deviceModules, deviceBoxTypes: devices.map(device => device.boxType),
         composites: COMPOSITES, effectComposites: EFFECT_COMPOSITES

@@ -48,7 +48,7 @@ export default defineConfig(({command}) => {
             target: "esnext",
             minify: true,
             sourcemap: true,
-            modulePreload: false, // Disable modulepreload polyfill injection
+            modulePreload: {polyfill: false},
             rollupOptions: {
                 input: {
                     main: resolve(__dirname, "index.html"),
@@ -69,6 +69,7 @@ export default defineConfig(({command}) => {
         customLogger: command === "serve" ? diagnostics.logger : undefined,
         server: {
             port: 8080,
+            warmup: {clientFiles: ["./src/main.ts", "./src/boot.ts"]},
             host: certsExist ? true : "localhost", // network-reachable only over HTTPS
             https: command === "serve" && certsExist ? {
                 key: readFileSync(resolve(__dirname, "../../../certs/localhost-key.pem")),
