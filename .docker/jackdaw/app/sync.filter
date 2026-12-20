@@ -1,0 +1,21 @@
+# rsync filter: checkout -> /work/src. Build outputs stay in the volume.
+- node_modules/
+- dist/
+- .turbo/
+- *.tsbuildinfo
+- /crates/target/
+- /packages/lib/box-forge/test/gen/
+- /packages/studio/boxes/src/
+- /packages/studio/adapters/src/index.ts
+- /packages/studio/scripting/src/api.declaration.d.ts
+- /packages/studio/docs/scripting/
+- /packages/app/studio/public/build-info.json
++ /packages/
++ /crates/
++ /scripts/
++ /package.json
++ /package-lock.json
++ /turbo.json
++ /lerna.json
++ /.eslintrc.js
+- /*
