@@ -1,3 +1,4 @@
+import {PreviewEnvelope} from "@/audio/PreviewEnvelope"
 import css from "./ChopDialog.sass?inline"
 import {createElement} from "@opendaw/lib-jsx"
 import {Dragging, Events, Html} from "@opendaw/lib-dom"
@@ -171,18 +172,20 @@ const openChopDialog = (
     for (let channel = 0; channel < audioData.numberOfChannels; channel++) {
         audioBuffer.getChannelData(channel).set(audioData.frames[channel])
     }
-    const activeSource = new MutableObservableOption<AudioBufferSourceNode>()
+    const activeSource = new MutableObservableOption<ReturnType<typeof PreviewEnvelope.connect>>()
     const playSlice = (slice: PlayfieldChopSlice) => {
-        activeSource.clear(source => source.stop())
+        activeSource.clear(stop => stop())
         if (audioContext.state === "suspended") {AudioContexts.resume(audioContext).then()}
         const source = audioContext.createBufferSource()
         source.buffer = audioBuffer
-        source.connect(audioContext.destination)
-        source.onended = () => {if (activeSource.unwrapOrNull() === source) {activeSource.clear()}}
         const startSeconds = slice.start * durationInSeconds
         const lengthSeconds = Math.max(0.0, (slice.end - slice.start) * durationInSeconds)
-        source.start(0, startSeconds, lengthSeconds)
-        activeSource.wrap(source)
+        if (lengthSeconds === 0) {return}
+        const now = audioContext.currentTime
+        const stop = PreviewEnvelope.connect(source, now, lengthSeconds)
+        source.onended = () => {if (activeSource.unwrapOrNull() === stop) {activeSource.clear()}}
+        source.start(now, startSeconds, lengthSeconds)
+        activeSource.wrap(stop)
     }
 
     const effectiveMaxSlices = (): int => {
@@ -258,7 +261,7 @@ const openChopDialog = (
                 .find(({start, end}) => position >= start && position < end)
             if (isDefined(slice)) {playSlice(slice)}
         }),
-        {terminate: () => activeSource.clear(source => source.stop())}
+        {terminate: () => activeSource.clear(stop => stop())}
     )
 
     Workers.Transients.detect(audioData).then(seconds => {

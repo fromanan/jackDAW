@@ -1,8 +1,9 @@
-import {DefaultObservableValue, int, isDefined, Nullable, Option, Terminable} from "@opendaw/lib-std"
+import {PreviewEnvelope} from "@/audio/PreviewEnvelope"
+import {DefaultObservableValue, Exec, int, isDefined, Nullable, Option, Terminable} from "@opendaw/lib-std"
 import {AudioData} from "@opendaw/lib-dsp"
 import {SampleRange} from "./SampleDocument"
 
-type Playing = Readonly<{ node: AudioBufferSourceNode, startTime: number, range: SampleRange, loop: boolean, sampleRate: number }>
+type Playing = Readonly<{ stop: Exec, node: AudioBufferSourceNode, startTime: number, range: SampleRange, loop: boolean, sampleRate: number }>
 
 export class SamplePlayer implements Terminable {
     readonly isPlaying: DefaultObservableValue<boolean>
@@ -27,8 +28,8 @@ export class SamplePlayer implements Terminable {
         node.loop = loop
         node.loopStart = range.from / sampleRate
         node.loopEnd = range.to / sampleRate
-        node.connect(this.#context.destination)
         const startTime = this.#context.currentTime
+        const stop = PreviewEnvelope.connect(node, startTime, loop ? Infinity : (range.to - range.from) / sampleRate)
         if (loop) {
             node.start(startTime, range.from / sampleRate)
         } else {
@@ -39,15 +40,14 @@ export class SamplePlayer implements Terminable {
             this.#playing = Option.None
             this.isPlaying.setValue(false)
         }
-        this.#playing = Option.wrap({node, startTime, range, loop, sampleRate})
+        this.#playing = Option.wrap({stop, node, startTime, range, loop, sampleRate})
         this.isPlaying.setValue(true)
     }
 
     stop(): void {
-        this.#playing.ifSome(({node}) => {
+        this.#playing.ifSome(({node, stop}) => {
             node.onended = null
-            node.stop()
-            node.disconnect()
+            stop()
         })
         this.#playing = Option.None
         this.isPlaying.setValue(false)
