@@ -24,6 +24,7 @@ import {DragSample} from "@/ui/AnyDragData"
 import {SamplerModulationList} from "./SamplerModulationList"
 import {SamplerSamples} from "./SamplerSamples"
 import {SamplerText} from "./SamplerText"
+import {Symphony} from "./Symphony"
 import {SamplerValueLabel} from "./SamplerValueLabel"
 import {SamplerVoiceStacks} from "./SamplerVoiceStacks"
 import {SamplerZoneMap} from "./SamplerZoneMap"
@@ -414,12 +415,40 @@ export const SamplerZoneEditor = ({lifecycle, service, adapter, deviceHost}: Con
         isDefined(focused) && (field === focused.box.loopStart || field === focused.box.loopEnd)
     let markerDrag: Optional<Int32Field> = undefined
     let markerMoved = false
+    const articulations = (): Map<string, boolean> => {
+        const choices = new Map<string, boolean>()
+        for (const group of adapter.groups.adapters()) {
+            const name = group.box.label.getValue()
+            if (!name.startsWith(Symphony.Prefix)) {continue}
+            const label = name.slice(Symphony.Prefix.length)
+            const active = group.zones.adapters().some(zone => zone.box.enabled.getValue())
+            choices.set(label, active || choices.get(label) === true)
+        }
+        return choices
+    }
+    const articulationLabel: HTMLElement = <span/>
+    const articulationMenu = MenuItem.root().setRuntimeChildrenProcedure(parent => parent.addMenuItem(
+        ...Array.from(articulations(), ([label, checked]) => MenuItem.default({label, checked}).setTriggerProcedure(() => {
+            editing.modify(() => Symphony.select(adapter.box, label))
+            refresh.notify()
+            takeFocus()
+        }))))
+    const articulationButton: HTMLElement = (
+        <MenuButton root={articulationMenu} appearance={{color: Colors.shadow, activeColor: Colors.gray}}>
+            <label>Articulation · {articulationLabel}<Icon symbol={IconSymbol.Dropdown}/></label>
+        </MenuButton>
+    )
     const updateLabels = (): void => {
         const zones = adapter.zones.adapters()
         const files = new Set(zones.map(zone => zone.file().unwrapOrUndefined()).filter(isDefined))
         const used = new Set(zones.filter(zone => zone.box.enabled.getValue()).map(zone => zone.file().unwrapOrUndefined()).filter(isDefined))
         presetName.textContent = adapter.labelField.getValue()
-        sampleCount.textContent = `${SamplerText.count(files.size, "sample", "samples")}, ${files.size - used.size} unused`
+        const choices = articulations()
+        const active = Array.from(choices).filter(([, enabled]) => enabled)
+        articulationButton.classList.toggle("hidden", choices.size < 2)
+        articulationLabel.textContent = active.length === 1 ? active[0][0] : active.length === 0 ? "None" : "Mixed"
+        const count = SamplerText.count(files.size, "sample", "samples")
+        sampleCount.textContent = choices.size > 1 ? `${count}, ${used.size} active` : `${count}, ${files.size - used.size} unused`
         selectionLabel.textContent = `${selection.length} of ${SamplerText.count(zones.length, "sample zone", "sample zones")} selected`
         const zone = focused
         const robins = isDefined(zone) ? turnOrder(zone) : []
@@ -714,6 +743,11 @@ export const SamplerZoneEditor = ({lifecycle, service, adapter, deviceHost}: Con
             takeFocus()
         })
     const menu = MenuItem.root().setRuntimeChildrenProcedure(parent => parent.addMenuItem(
+        MenuItem.default({label: "Symphony · VSCO 2 CE"}).setRuntimeChildrenProcedure(collection => collection.addMenuItem(
+            ...Object.entries(Symphony.Families).map(([label, entries]) => MenuItem.default({label})
+                .setRuntimeChildrenProcedure(family => family.addMenuItem(...entries.map(entry =>
+                    MenuItem.default({label: entry.name + "…"}).setTriggerProcedure(async () =>
+                        (await import("./SamplerImporter")).SamplerImporter.download(service, adapter, entry)))))))),
         MenuItem.default({label: "Add Samples..."}).setTriggerProcedure(browse),
         MenuItem.default({label: "Import SFZ / SF2..."})
             .setTriggerProcedure(async () => (await import("./SamplerImporter")).SamplerImporter.browse(service, adapter)),
@@ -735,7 +769,7 @@ export const SamplerZoneEditor = ({lifecycle, service, adapter, deviceHost}: Con
             ...adapter.groups.adapters().map(group => act(group.box.label.getValue(), () => SamplerZones.moveToGroup(boxes(), group.box))))),
         act("Delete", () => SamplerZones.disable(boxes())),
         act("Restore", () => boxes().forEach(box => box.enabled.setValue(true))),
-        act("Delete Unused Samples", () => {SamplerZones.cleanUp(adapter.box)}, true)
+        act("Delete Unused Samples", () => {SamplerZones.cleanUp(adapter.box)}, true).isHidden(articulations().size > 1)
     ))
     const element: HTMLElement = (
         <div className={className}>
@@ -744,6 +778,7 @@ export const SamplerZoneEditor = ({lifecycle, service, adapter, deviceHost}: Con
                     <label><span>Sample Zones</span><Icon symbol={IconSymbol.Dropdown}/></label>
                 </MenuButton>
                 {presetName}
+                {articulationButton}
                 {sampleCount}
                 {selectionLabel}
             </header>

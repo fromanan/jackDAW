@@ -9,6 +9,7 @@ import {ExternalLib, Project, ResourceStructures, SampleStorage, StructureFile} 
 import {StudioService} from "@/service/StudioService"
 import {Dialogs} from "@/ui/components/dialogs"
 import {SamplerText} from "./SamplerText"
+import {Symphony} from "./Symphony"
 
 // Imports a soundfont preset or an SFZ file into a Sampler. Loaded on demand, the studio does not carry it at boot.
 export namespace SamplerImporter {
@@ -153,6 +154,53 @@ export namespace SamplerImporter {
         return prepareBank(service, project, bank.value, soundfont.name, false)
     }
 
+    const downloading = new WeakSet<SamplerDeviceBox>()
+
+    export const download = async (service: StudioService, adapter: SamplerDeviceBoxAdapter,
+                                   entry: Symphony.Instrument): Promise<void> => {
+        const {project} = service
+        const {box} = adapter
+        if (downloading.has(box)) {return}
+        downloading.add(box)
+        const result = await Promises.tryCatch(downloadInstrument(service, project, adapter, entry))
+        downloading.delete(box)
+        if (result.status === "rejected") {
+            await RuntimeNotifier.info({headline: "Symphony Download Failed", message: String(result.error)})
+        }
+    }
+
+    const downloadInstrument = async (service: StudioService, project: Project, adapter: SamplerDeviceBoxAdapter,
+                                      entry: Symphony.Instrument): Promise<void> => {
+        const {box} = adapter
+        if (!await RuntimeNotifier.approve({
+            headline: "Symphony · " + entry.name,
+            message: "Download " + entry.patches.map(([label]) => label).join(", ")
+                + " from VSCO 2 CE (GitHub) and replace this Sampler’s zones and groups?",
+            approveText: "Download"
+        })) {return}
+        const {instrument, samplePaths} = await Symphony.load(entry)
+        const batch: Array<ArrayBuffer> = []
+        const sources = samplePaths.map((path, index) => ({
+            name: path.slice(path.lastIndexOf("/") + 1),
+            read: async () => {
+                if (!box.isAttached() || !service.hasProfile || service.project !== project) {
+                    throw new Error("Sampler closed during download")
+                }
+                if (batch.length === 0) {
+                    const paths = samplePaths.slice(index, index + 4)
+                    batch.push(...await Promise.all(paths.map(async file => (await Symphony.request(file)).arrayBuffer())))
+                }
+                return Option.wrap(batch.shift()).unwrap("Symphony sample")
+            }
+        }))
+        const prepared = await storeSamples(service, project, instrument, "Symphony - " + entry.name, sources, true)
+        if (!box.isAttached() || !service.hasProfile || service.project !== project) {return}
+        project.editing.modify(() => {
+            applyPrepared(project, box, prepared)
+            Symphony.select(box, entry.patches[0][0])
+        })
+    }
+
     const importSfz = async (service: StudioService, project: Project, adapter: SamplerDeviceBoxAdapter, file: File,
                              files: ReadonlyArray<File>): Promise<void> => {
         const {instrument, samplePaths} = SamplerSfz.parse(await file.text(), stem(file.name))
@@ -194,10 +242,11 @@ export namespace SamplerImporter {
     }
 
     const storeSamples = async (service: StudioService, project: Project, instrument: SamplerImport.Instrument,
-                                folder: string, sources: ReadonlyArray<Optional<Source>>): Promise<Prepared> => {
+                                folder: string, sources: ReadonlyArray<Optional<Source>>, download = false): Promise<Prepared> => {
         let failed = 0
         const progress = new DefaultObservableValue(0.0)
-        const dialog = Dialogs.progress({headline: "Importing Samples", message: "", progress})
+        const headline = download ? "Downloading " + instrument.name : "Importing Samples"
+        const dialog = Dialogs.progress({headline, message: "", progress})
         const stored: Array<Optional<Sample>> = []
         for (const [index, source] of sources.entries()) {
             progress.setValue(index / sources.length)
@@ -209,7 +258,13 @@ export namespace SamplerImporter {
             const imported = await Promises.tryCatch(source.read()
                 // a tempo of 0 is "none": no detection, these are notes and hits, not loops
                 .then(arrayBuffer => service.sampleService.importFile({name: source.name, arrayBuffer, bpm: 0})))
-            if (imported.status === "rejected") {failed++}
+            if (imported.status === "rejected") {
+                if (download) {
+                    dialog.terminate()
+                    throw new Error(source.name + ": " + String(imported.error))
+                }
+                failed++
+            }
             stored.push(imported.status === "resolved" ? imported.value : undefined)
         }
         dialog.terminate()
