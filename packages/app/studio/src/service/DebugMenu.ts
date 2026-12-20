@@ -11,7 +11,29 @@ import {SyncLogService} from "@/service/SyncLogService"
 import {Dialogs} from "@/ui/components/dialogs"
 import {NextcloudDebug} from "@/service/NextcloudDebug"
 import {DemoModeRoute} from "@/service/StudioNavigation"
+import {AudioHealth} from "@/audio/AudioHealth"
 import {AudioOutputDiagnostics} from "@/audio/AudioOutputDiagnostics"
+
+export const audioDiagnosticsItem = (service: StudioService) => MenuItem.default({label: "Show Audio Diagnostics..."})
+        .setTriggerProcedure(() => {
+            const {audioContext, engine} = service
+            const dspLoadMeasurement = engine.preferences.settings.debug.dspLoadMeasurement
+            const snapshot = {
+                ...AudioOutputDiagnostics.output(audioContext),
+                bufferProfile: AudioHealth.active(),
+                visibility: document.visibilityState,
+                renderTiming: engine.worklet.map(worklet => worklet.renderTiming).unwrapOrNull(),
+                playing: engine.isPlaying.getValue(),
+                playheadPulses: engine.position.getValue(),
+                dspLoadMeasurement,
+                enginePeakLoadPercent: dspLoadMeasurement ? engine.cpuLoad.getValue() : null,
+                pluginDelayCompensationMs: AudioOutputDiagnostics.milliseconds(engine.compensationLatency.getValue()),
+                pluginDelayCompensationCapped: engine.compensationExceeded.getValue(),
+                playback: AudioOutputDiagnostics.playback(audioContext)
+            }
+            console.info("[openDAW audio] Diagnostics", snapshot)
+            RuntimeNotifier.info({headline: "Audio Diagnostics", message: JSON.stringify(snapshot, null, 2)}).finally()
+        })
 
 export const createDebugMenu = (service: StudioService) => MenuItem.default({
     label: "Debug",
@@ -74,24 +96,7 @@ export const createDebugMenu = (service: StudioService) => MenuItem.default({
         .setTriggerProcedure(() => service.restartEngine()),
     MenuItem.default({label: "List Supported Codecs...", separatorBefore: true})
         .setTriggerProcedure(() => CodecsUtils.listSupportedCodecs()),
-    MenuItem.default({label: "Show Audio Diagnostics..."})
-        .setTriggerProcedure(() => {
-            const {audioContext, engine} = service
-            const dspLoadMeasurement = engine.preferences.settings.debug.dspLoadMeasurement
-            const snapshot = {
-                ...AudioOutputDiagnostics.output(audioContext),
-                visibility: document.visibilityState,
-                playing: engine.isPlaying.getValue(),
-                playheadPulses: engine.position.getValue(),
-                dspLoadMeasurement,
-                enginePeakLoadPercent: dspLoadMeasurement ? engine.cpuLoad.getValue() : null,
-                pluginDelayCompensationMs: AudioOutputDiagnostics.milliseconds(engine.compensationLatency.getValue()),
-                pluginDelayCompensationCapped: engine.compensationExceeded.getValue(),
-                playback: AudioOutputDiagnostics.playback(audioContext)
-            }
-            console.info("[openDAW audio] Diagnostics", snapshot)
-            RuntimeNotifier.info({headline: "Audio Diagnostics", message: JSON.stringify(snapshot, null, 2)}).finally()
-        }),
+    audioDiagnosticsItem(service),
     MenuItem.default({label: "Validate Nextcloud Access...", separatorBefore: true})
         .setTriggerProcedure(() => NextcloudDebug.validateAccess()),
     MenuItem.default({label: "Delete Garbage Samples", separatorBefore: true})

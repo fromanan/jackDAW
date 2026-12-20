@@ -31,6 +31,7 @@ import {MissingFeature} from "@/ui/MissingFeature.tsx"
 import {Promises} from "@opendaw/lib-runtime"
 import {AnimationFrame, Browser, Html, ShortcutManager} from "@opendaw/lib-dom"
 import {AudioOutputDevice} from "@/audio/AudioOutputDevice"
+import {AudioResume} from "@/audio/AudioResume"
 import {AudioHealth} from "@/audio/AudioHealth"
 import {AudioOutputDiagnostics} from "@/audio/AudioOutputDiagnostics"
 import {FontLoader} from "@/ui/FontLoader"
@@ -147,6 +148,7 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
         firstWorkspacePaint, audioDevices,
         sampleManager, soundfontManager, chainedSampleProvider, chainedSoundfontProvider, chainedWclapProvider,
         cloudAuthManager, buildInfo)
+    if (import.meta.env.DEV) {AudioResume.install(service)}
     if (isDefined(context.playbackStats)) {
         new BufferUnderrunDetector(context.playbackStats, service.engine)
     }
