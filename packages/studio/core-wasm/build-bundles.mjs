@@ -1,11 +1,7 @@
 import {readFile} from "node:fs/promises"
 import {build} from "esbuild"
 
-await build({
-    entryPoints: {
-        "wasm-processor": "src/processor.ts",
-        "wasm-offline-worker": "src/offline-worker.ts"
-    },
+const options = {
     bundle: true,
     format: "esm",
     platform: "browser",
@@ -22,4 +18,11 @@ await build({
             })
         }
     }]
+}
+
+await build({
+    ...options,
+    entryPoints: {"wasm-processor": "src/processor.ts"},
+    alias: {"@msgpack/msgpack": "../core-processors/worklet-msgpack.mjs"}
 })
+await build({...options, entryPoints: {"wasm-offline-worker": "src/offline-worker.ts"}})

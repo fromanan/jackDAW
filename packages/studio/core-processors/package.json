@@ -9,7 +9,7 @@
   "scripts": {
     "lint": "eslint \"**/*.ts\"",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && esbuild src/register.ts --bundle --format=esm --platform=browser --minify --sourcemap --outfile=../core/dist/processors.js",
+    "build": "tsc --noEmit && esbuild src/register.ts --bundle --format=esm --platform=browser --alias:@msgpack/msgpack=./worklet-msgpack.mjs --minify --sourcemap --outfile=../core/dist/processors.js",
     "test": "echo \"No tests to run\""
   },
   "dependencies": {

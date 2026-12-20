@@ -4,6 +4,7 @@
 import {describe, expect, it, vi} from "vitest"
 import * as path from "node:path"
 import {existsSync, readFileSync} from "node:fs"
+import {runInNewContext} from "node:vm"
 
 const dist = path.resolve(__dirname, "../dist")
 // dist/index.js reaches @opendaw/studio-core, which touches DOM globals at module scope; node has none.
@@ -32,9 +33,18 @@ describe("dist smoke", () => {
         expect(source).toContain("engine-wasm-processor")
         expect(source.indexOf("self??=globalThis")).toBeGreaterThanOrEqual(0)
         expect(source.indexOf("self??=globalThis")).toBeLessThan(source.indexOf("registerProcessor"))
-        // Unguarded module-scope TextDecoder construction kills the worklet before registerProcessor
-        // (AudioWorkletGlobalScope has none). Guarded `typeof TextDecoder` usage (Emscripten glue) is fine.
-        expect(source).not.toMatch(/(?<!typeof TextDecoder<"u"\?)new TextDecoder/)
+        const registered = new Set<string>()
+        const scope = {
+            AudioWorkletProcessor: class {},
+            sampleRate: 48000,
+            currentTime: 0,
+            registerProcessor: (name: string) => registered.add(name)
+        }
+        const processors = readFileSync(path.resolve(dist, "../../core/dist/processors.js"), "utf8")
+        for (const bundle of [processors, source]) {
+            runInNewContext(bundle.replaceAll("import.meta.url", JSON.stringify("file:///processor.js")), {...scope})
+        }
+        expect(registered).toEqual(new Set(["meter-processor", "recording-processor", "engine-wasm-processor"]))
     })
     it("the engine binary compiles", async () => {
         const bytes = readFileSync(path.join(dist, "wasm/engine.wasm"))
