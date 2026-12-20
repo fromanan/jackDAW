@@ -20,3 +20,9 @@ The agent starts this relay. The studio connects to it on `ws://127.0.0.1:8790` 
 Set `OPENDAW_MCP_PORT` to use another port.
 
 Without installing anything there is also the openDAW server mode, see Connect Agent in the studio.
+
+## Codex local setup
+
+Register once with `codex mcp add opendaw-local -- node <absolute-path-to-relay.mjs>` after installing the relay and its ws dependency. Keep the installed path stable. After upgrading from a single-client relay, reconnect the owning MCP server once and refresh clients that cached a failed handshake.
+
+In Studio choose Connect Agent, Local Relay, Connect. Keep that tab open in the background. Socket interruptions retry automatically. A page reload requires Connect again. Disconnect ends access. All local clients under your account share the connected project. Check get_context before editing and use one editor at a time. If a reply is lost, inspect the project before retrying.
