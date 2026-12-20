@@ -35,6 +35,7 @@ test("cold discovery, competing clients and Studio reconnect", {timeout: 15000},
     const status = async () => JSON.parse((await secondary("tools/call", {name: "agent_status"})).content[0].text)
     const refresh = () => secondary("tools/call", {name: "refresh_studio"})
     assert.equal((await status()).connected, false)
+    assert.match((await refresh()).content[0].text, /agent_status/)
     const connect = async (automation = false) => {
         const socket = new WebSocket(`ws://127.0.0.1:${port}`)
         context.after(() => socket.terminate())

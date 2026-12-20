@@ -171,7 +171,7 @@ const listen = () => {
 listen()
 const callTool = ({name, arguments: args}) => name === "agent_status" ? status() : new Promise(resolve => {
     if (name === "refresh_studio" && (!agent?.automation || !agent?.refresh || pending.size > 0)) {
-        resolve(unavailable("Refresh needs an idle Studio with local automation enabled. Check agent_status."))
+        resolve({text: "Refresh needs an idle Studio with local automation enabled. Check agent_status.", isError: true})
         return
     }
     if (agent === null || studio?.readyState !== WebSocket.OPEN) {
