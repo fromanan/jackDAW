@@ -81,6 +81,8 @@ export namespace SamplerImporter {
 
     const loadFromLibrary = (project: Project, soundfont: Soundfont) => Promises.tryCatch(new Promise<SoundfontBank.Bank>((resolve, reject) => {
         const loader = project.soundfontManager.getOrCreate(UUID.parse(soundfont.uuid))
+        if (loader.state.type === "loaded") {return resolve(loader.soundfont.unwrap("soundfont"))}
+        if (loader.state.type === "error") {return reject(new Error(loader.state.reason))}
         const progress = new DefaultObservableValue(0.0)
         const dialog = Dialogs.progress({headline: "Loading Soundfont", message: soundfont.name, progress})
         const subscription = loader.subscribe(state => {
@@ -97,10 +99,6 @@ export namespace SamplerImporter {
         const done = () => {
             subscription.terminate()
             dialog.terminate()
-        }
-        if (loader.state.type === "loaded") {
-            done()
-            resolve(loader.soundfont.unwrap("soundfont"))
         }
     }))
 
@@ -179,18 +177,13 @@ export namespace SamplerImporter {
             approveText: "Download"
         })) {return}
         const {instrument, samplePaths} = await Symphony.load(entry)
-        const batch: Array<ArrayBuffer> = []
-        const sources = samplePaths.map((path, index) => ({
+        const sources = samplePaths.map(path => ({
             name: path.slice(path.lastIndexOf("/") + 1),
             read: async () => {
                 if (!box.isAttached() || !service.hasProfile || service.project !== project) {
                     throw new Error("Sampler closed during download")
                 }
-                if (batch.length === 0) {
-                    const paths = samplePaths.slice(index, index + 4)
-                    batch.push(...await Promise.all(paths.map(async file => (await Symphony.request(file)).arrayBuffer())))
-                }
-                return Option.wrap(batch.shift()).unwrap("Symphony sample")
+                return (await Symphony.request(path)).arrayBuffer()
             }
         }))
         const prepared = await storeSamples(service, project, instrument, "Symphony - " + entry.name, sources, true)
@@ -247,27 +240,31 @@ export namespace SamplerImporter {
         const progress = new DefaultObservableValue(0.0)
         const headline = download ? "Downloading " + instrument.name : "Importing Samples"
         const dialog = Dialogs.progress({headline, message: "", progress})
-        const stored: Array<Optional<Sample>> = []
-        for (const [index, source] of sources.entries()) {
-            progress.setValue(index / sources.length)
-            if (!isDefined(source)) {
-                stored.push(undefined)
-                continue
-            }
-            dialog.message = source.name
-            const imported = await Promises.tryCatch(source.read()
-                // a tempo of 0 is "none": no detection, these are notes and hits, not loops
-                .then(arrayBuffer => service.sampleService.importFile({name: source.name, arrayBuffer, bpm: 0})))
-            if (imported.status === "rejected") {
-                if (download) {
-                    dialog.terminate()
-                    throw new Error(source.name + ": " + String(imported.error))
+        const stored = new Array<Optional<Sample>>(sources.length).fill(undefined)
+        const pending = sources.entries()
+        const status: {completed: number, error: Option<Error>} = {completed: 0, error: Option.None}
+        const worker = async (): Promise<void> => {
+            while (status.error.isEmpty()) {
+                const next = pending.next()
+                if (next.done) {return}
+                const [index, source] = next.value
+                if (isDefined(source)) {
+                    dialog.message = source.name
+                    const imported = await Promises.tryCatch(source.read()
+                        .then(arrayBuffer => service.sampleService.importFile({name: source.name, arrayBuffer, bpm: 0})))
+                    if (imported.status === "resolved") {
+                        stored[index] = imported.value
+                    } else if (download) {
+                        status.error = Option.wrap(new Error(source.name + ": " + String(imported.error)))
+                    } else {
+                        failed++
+                    }
                 }
-                failed++
+                progress.setValue(++status.completed / sources.length)
             }
-            stored.push(imported.status === "resolved" ? imported.value : undefined)
         }
-        dialog.terminate()
+        await Promise.all(Array.from({length: Math.min(4, sources.length)}, worker)).finally(() => dialog.terminate())
+        if (status.error.nonEmpty()) {throw status.error.unwrap()}
         const uuids = stored.filter(isDefined).map(sample => sample.uuid)
         uuids.forEach(uuid => project.trackUserCreatedSample(UUID.parse(uuid)))
         const structureFile = SampleStorage.get().structure

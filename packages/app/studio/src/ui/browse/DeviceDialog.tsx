@@ -17,7 +17,9 @@ import {createElement} from "@opendaw/lib-jsx"
 import {Events, Html} from "@opendaw/lib-dom"
 import {Colors, IconSymbol} from "@opendaw/studio-enums"
 import {ContextMenu, MenuItem, PresetEntry, StudioPreferences} from "@opendaw/studio-core"
-import {Devices, NoteStreamReceiver} from "@opendaw/studio-adapters"
+import {PreviewKeys} from "./PreviewKeys"
+import {PreviewAssets} from "./PreviewAssets"
+import {Devices, NanoDeviceBoxAdapter, NoteStreamReceiver, PlayfieldDeviceBoxAdapter, SampleLoader, SamplerDeviceBoxAdapter} from "@opendaw/studio-adapters"
 import type {StudioService} from "@/service/StudioService"
 import {CommunityAPI} from "@/opendaw-api/CommunityAPI"
 import {Dialog} from "@/ui/components/Dialog"
@@ -243,13 +245,42 @@ export namespace DeviceDialog {
                 <Icon symbol={symbol}/>
             </Checkbox>
         )
+        const preview = {generation: 0, loading: false}
+        const caching = new Set<string>()
+        const cache = async (entry: DeviceEntry): Promise<void> => {
+            if (caching.has(entry.key)) {return}
+            caching.add(entry.key)
+            renderCard()
+            await PreviewAssets.load(service, entry)
+            if (!await PreviewAssets.stored(entry)) {throw new Error("Storage unavailable or full")}
+            storedKeys.add(entry.key)
+        }
+        const cacheAction = (entry: DeviceEntry): Nullable<HTMLElement> => {
+            if (PreviewAssets.files(entry).isEmpty()) {return null}
+            if (storedKeys.has(entry.key) || entry.download.isEmpty()) {return <span>Samples cached locally</span>}
+            if (caching.has(entry.key)) {return <span>Caching samples…</span>}
+            return <div className="actions">
+                <Button lifecycle={cardLifecycle} appearance={{color: Colors.shadow, framed: true}}
+                        onClick={() => cache(entry).catch(reason => {
+                            console.warn(reason)
+                            RuntimeNotifier.notify({message: "Could not cache all samples.", icon: "Warning"})
+                        }).finally(() => {
+                            caching.delete(entry.key)
+                            if (dialog.open) {
+                                renderCard()
+                                renderBrief(entry)
+                            }
+                        })}>Cache samples locally</Button>
+            </div>
+        }
         const renderCard = (): void => {
+            cardLifecycle.terminate()
             const entry = selected.unwrapOrNull()
             if (!isDefined(entry)) {
                 card.replaceChildren(<p className="placeholder">{hintOf(slot)}</p>)
                 return
             }
-            const loading = audition.loading.getValue() && selected.contains(entry)
+            const loading = audition.loading.getValue() || preview.loading
             const parts: ReadonlyArray<Nullable<Node>> = [
                 <h2>{entry.name}</h2>,
                 <span className="caption">{loading ? "Loading..." : entry.caption}</span>,
@@ -264,6 +295,7 @@ export namespace DeviceDialog {
                         {entry.tags.map(tag => <button className="tag" onclick={() => searchText.setValue(tag)}>{tag}</button>)}
                     </div>
                 ) : null,
+                cacheAction(entry),
                 entry.preset.mapOr(preset => preset.source === "user" ? presetActions(preset) : null, null)
             ]
             card.replaceChildren(...parts.filter(isDefined))
@@ -280,7 +312,6 @@ export namespace DeviceDialog {
             ]
         }
         const presetActions = (preset: PresetEntry): HTMLElement => {
-            cardLifecycle.terminate()
             return (
                 <div className="actions">
                     {presetCommands(preset).map(({label, run}) => (
@@ -425,9 +456,81 @@ export namespace DeviceDialog {
         const armedBefore = new Set(captureDevices.allCaptures().filter(capture => capture.armed.getValue()))
         const notes = lifecycle.own(new NoteStreamReceiver(liveStreamReceiver))
         const noteBinding = lifecycle.own(new Terminator())
-        const armEditing = (): void => (slot.type === "new-instrument"
+        const available = new DefaultObservableValue<ReadonlySet<number>>(new Set())
+        const targetHost = () => (slot.type === "new-instrument"
             ? userEditingManager.audioUnit.get().map(vertex => boxAdapters.adapterFor(vertex.box, Devices.isHost))
-            : Option.wrap(slot.host)).ifSome(host => {
+            : Option.wrap(slot.host))
+        const refreshKeys = (): void => {
+            const generation = ++preview.generation
+            preview.loading = false
+            available.setValue(new Set())
+            if (audition.loading.getValue() || !DeviceSlot.takesNotes(slot)) {return}
+            const entry = selected.unwrapOrNull()
+            if (isDefined(entry) && !audition.applied.mapOr(applied => applied.key === entry.key,
+                entry.kind === "device" && currentKey.contains(entry.deviceKey))) {return}
+            const input = targetHost().flatMap(host => host.inputAdapter).unwrapOrNull()
+            if (!isDefined(input)) {return}
+            const keys = new Set<number>()
+            const loads = new Set<SampleLoader>()
+            const pad = DeviceSlot.padKey(slot)
+            if (input instanceof PlayfieldDeviceBoxAdapter) {
+                for (const cell of input.cells.adapters()) {
+                    cell.inputAdapter.ifSome(device => {
+                        const pitch = cell.indexField.getValue()
+                        if (pad.nonEmpty() && !pad.contains(pitch)) {return}
+                        if (device instanceof NanoDeviceBoxAdapter) {
+                            device.file().ifSome(file => {
+                                loads.add(file.getOrCreateLoader())
+                                keys.add(pitch)
+                            })
+                        } else {
+                            keys.add(pitch)
+                            if (device instanceof SamplerDeviceBoxAdapter) {
+                                device.zones.adapters().forEach(zone => zone.file().ifSome(file => loads.add(file.getOrCreateLoader())))
+                            }
+                        }
+                    })
+                }
+            } else if (input instanceof SamplerDeviceBoxAdapter) {
+                for (const zone of input.zones.adapters()) {
+                    zone.file().ifSome(file => {
+                        loads.add(file.getOrCreateLoader())
+                        const {keyLow, keyHigh} = zone.box
+                        if (pad.nonEmpty()) {keys.add(pad.unwrap())}
+                        else {PreviewKeys.addRange(keys, keyLow.getValue(), keyHigh.getValue())}
+                    })
+                }
+            } else {
+                if (input instanceof NanoDeviceBoxAdapter) {
+                    input.file().ifSome(file => loads.add(file.getOrCreateLoader()))
+                }
+                if (pad.nonEmpty()) {keys.add(pad.unwrap())}
+                else {PreviewKeys.addRange(keys, 0, 127)}
+            }
+            preview.loading = loads.size > 0 || (isDefined(entry) && PreviewAssets.files(entry).nonEmpty())
+            const assets = isDefined(entry) ? PreviewAssets.load(service, entry) : Promise.resolve()
+            const pending = [assets, ...Array.from(loads, loader => SampleLoader.loaded(loader))]
+            PreviewKeys.publish(available, keys, pending).then(published => {
+                if (!published || generation !== preview.generation) {return}
+                preview.loading = false
+                renderCard()
+                if (isDefined(entry) && PreviewAssets.files(entry).nonEmpty()) {
+                    PreviewAssets.stored(entry).then(stored => {
+                        if (!stored || generation !== preview.generation) {return}
+                        storedKeys.add(entry.key)
+                        renderCard()
+                        renderBrief(entry)
+                    }).catch(console.warn)
+                }
+            }, reason => {
+                if (generation !== preview.generation) {return}
+                preview.loading = false
+                renderCard()
+                console.warn(reason)
+                RuntimeNotifier.notify({message: "Preview unavailable. Some samples failed to load.", icon: "Warning"})
+            })
+        }
+        const armEditing = (): void => targetHost().ifSome(host => {
             const audioUnit = host.audioUnitBoxAdapter()
             noteBinding.terminate()
             noteBinding.own(notes.bind(liveStreamReceiver, audioUnit.address))
@@ -435,7 +538,7 @@ export namespace DeviceDialog {
                 .ifSome(target => captureDevices.allCaptures().forEach(capture => capture.armed.setValue(capture === target)))
         })
         const piano: Nullable<SVGElement> = DeviceSlot.takesNotes(slot)
-            ? <DevicePiano lifecycle={lifecycle} notes={notes} playedKey={DeviceSlot.padKey(slot)}/> : null
+            ? <DevicePiano available={available} lifecycle={lifecycle} notes={notes} playedKey={DeviceSlot.padKey(slot)}/> : null
         const onKeyDown = (event: KeyboardEvent): void => {
             const typing = Events.isTextInput(event.target) && searchText.getValue().length > 0
             if (event.code === "ArrowDown" || event.code === "ArrowUp") {
@@ -522,10 +625,15 @@ export namespace DeviceDialog {
             service.presets.cloudIndex.subscribe(() => sources.setValue({...sources.getValue(), presets: service.presets.presets()})),
             selected.subscribe(() => {
                 markSelection()
+                refreshKeys()
                 renderCard()
             }),
             audition.applied.subscribe(() => {if (isDefined(piano)) {armEditing()}}),
-            audition.loading.subscribe(renderCard),
+            audition.loading.subscribe(() => {
+                refreshKeys()
+                renderCard()
+            }),
+            Terminable.create(() => {preview.generation++; available.setValue(new Set())}),
             autoLoadLimit.subscribe(() => {
                 selected.ifSome(entry => {
                     if (DeviceCatalog.isLarge(entry) && !needsLoad(entry) && !storedKeys.has(entry.key)
@@ -558,11 +666,12 @@ export namespace DeviceDialog {
                 .filter(DeviceCatalog.isLarge)
                 .map(entry => entry.download.unwrap().stored()
                     .then(stored => {if (stored) {storedKeys.add(entry.key)}}, (reason: unknown) => console.warn(reason))))
-                .then(() => {if (dialog.open) {visible.forEach(renderBrief)}})
+                .then(() => {if (dialog.open) {visible.forEach(renderBrief); renderCard()}})
             currentKey.ifSome(key => Option.wrap(visible.find(entry => entry.kind === "device" && entry.deviceKey === key))
                 .ifSome(select))
         })
         if (isDefined(piano)) {armEditing()}
+        refreshKeys()
         dialog.addEventListener("close", () => {
             if (!approved.value) {audition.cancel()}
             if (isDefined(piano)) {captureDevices.allCaptures().forEach(capture => capture.armed.setValue(armedBefore.has(capture)))}
