@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import css from "./DeleteUnusedDialog.sass?inline"
 import {Bytes, DefaultObservableValue, Errors, Lifecycle, MutableObservableValue, Terminator} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
@@ -45,7 +46,7 @@ export namespace DeleteUnusedDialog {
                         <span className="name" title={asset.id} onclick={() => model.setValue(!model.getValue())}>
                             {asset.name}
                         </span>
-                        <span className="library" title="Can be downloaded again from the JackDAW library">
+                        <span className="library" title={`Can be downloaded again from the ${Branding.ProjectName} library`}>
                             {asset.origin === "openDAW" ? "library" : ""}
                         </span>
                         <span className="size">{Bytes.toString(asset.size)}</span>

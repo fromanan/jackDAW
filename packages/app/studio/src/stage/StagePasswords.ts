@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import {isDefined, Option} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {StageClient} from "@/stage/StageClient"
@@ -31,7 +32,7 @@ export namespace StagePasswords {
     export const remember = async ({url, token}: StageClient.Credentials): Promise<void> => {
         const PasswordCredential = passwordCredentialClass()
         if (PasswordCredential.isEmpty()) {return}
-        const credential = new (PasswordCredential.unwrap())({id: url, password: token, name: "JackDAW Stage"})
+        const credential = new (PasswordCredential.unwrap())({id: url, password: token, name: `${Branding.ProjectName} Stage`})
         await Promises.tryCatch(navigator.credentials.store(credential))
     }
 }

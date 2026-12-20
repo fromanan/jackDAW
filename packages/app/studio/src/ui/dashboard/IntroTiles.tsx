@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import css from "./IntroTiles.sass?inline"
 import {Html} from "@opendaw/lib-dom"
 import {createElement, RouteLocation} from "@opendaw/lib-jsx"
@@ -20,20 +21,20 @@ const communityTiles: ReadonlyArray<Tile> = [
     {
         icon: IconSymbol.Code,
         title: "Open Source",
-        text: "JackDAW is open source. Inspect it, fork it, self-host it, or build your own devices and "
+        text: `${Branding.ProjectName} is open source. Inspect it, fork it, self-host it, or build your own devices and `
             + "extensions on top.",
         target: {type: "route", path: "/manuals/open-source"}
     },
     {
         icon: IconSymbol.Broadcast,
-        title: "JackDAW Stage",
+        title: `${Branding.ProjectName} Stage`,
         text: "Your own music website. Publish tracks straight from the studio, visitors listen, like, comment "
             + "and follow.",
         target: {type: "external", href: "https://github.com/andremichelle/opendaw-stage"}
     },
     {
         icon: IconSymbol.Share,
-        title: "JackDAW Commons",
+        title: `${Branding.ProjectName} Commons`,
         text: "Scripts, plugins and presets shared by the community. Add your own with a pull request, everyone "
             + "gets it in the studio.",
         target: {type: "external", href: "https://github.com/andremichelle/opendaw-commons"}
@@ -42,13 +43,13 @@ const communityTiles: ReadonlyArray<Tile> = [
         icon: IconSymbol.WebClap,
         title: "WebCLAP",
         text: "Build your own instruments and effects as WebCLAP plugins. They run in the browser and load into "
-            + "JackDAW like any other device.",
+            + `${Branding.ProjectName} like any other device.`,
         target: {type: "external", href: "https://github.com/andremichelle/open-webclap"}
     },
     {
         icon: IconSymbol.Robot,
         title: "Create Plugins with AI",
-        text: "Describe an effect or instrument to an AI coding agent and play it in JackDAW. No coding "
+        text: `Describe an effect or instrument to an AI coding agent and play it in ${Branding.ProjectName}. No coding `
             + "skills needed.",
         target: {type: "route", path: "/manuals/create-webclap-with-ai"}
     }

@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import {createElement} from "@opendaw/lib-jsx"
 import {DefaultObservableValue, Errors, Lifecycle, MutableObservableValue, RuntimeNotifier, Terminator} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
@@ -22,7 +23,7 @@ export namespace WclapUpdateDialog {
             headline: "Update WebCLAP Plugins",
             content: (
                 <div style={{display: "flex", flexDirection: "column", rowGap: "0.75em", maxWidth: "24em"}}>
-                    <p>Newer builds are in the JackDAW cloud:<br/>
+                    <p>Newer builds are in the {Branding.ProjectName} cloud:<br/>
                         <span style={{color: Colors.orange.toString()}}>{names.join(", ")}</span>
                     </p>
                     <Toggle lifecycle={lifecycle} model={update}

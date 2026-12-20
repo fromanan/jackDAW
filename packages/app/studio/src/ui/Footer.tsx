@@ -1,6 +1,7 @@
+import {Branding} from "@/Branding"
 import css from "./Footer.sass?inline"
 import {createElement, Frag, LocalLink, replaceChildren, RouteLocation} from "@opendaw/lib-jsx"
-import {isAbsent, isDefined, isNotNull, Lifecycle, Nullable, Terminator, TimeSpan} from "@opendaw/lib-std"
+import {isAbsent, isDefined, isNotNull, Lifecycle, Nullable, RuntimeNotifier, Terminator, TimeSpan} from "@opendaw/lib-std"
 import {StudioService} from "@/service/StudioService"
 import {Surface} from "@/ui/surface/Surface"
 import {AnimationFrame, Events, Html} from "@opendaw/lib-dom"
@@ -13,6 +14,7 @@ import {FooterItem} from "@/ui/FooterItem"
 import {EngineAddresses} from "@opendaw/studio-adapters"
 import {LatencyWarning} from "@/ui/LatencyWarning"
 import {StorageUsage} from "@/storage/StorageUsage"
+import {AudioHealth} from "@/audio/AudioHealth"
 import {AudioOutputDiagnostics} from "@/audio/AudioOutputDiagnostics"
 
 const className = Html.adoptStyleSheet(css, "footer")
@@ -128,6 +130,27 @@ export const Footer = ({lifecycle, service}: Construct) => {
                                 {terminate: hide}
                             )
                         }}>N/A</FooterItem>
+            <FooterItem title="Dropouts" minWidth="4ch"
+                        onInit={({component, value}) => {
+                            const monitor = AudioHealth.monitor()
+                            const profile = AudioHealth.active()
+                            const update = () => {
+                                const stats = AudioOutputDiagnostics.playback(audioContext)
+                                const timing = engine.worklet.map(worklet => worklet.renderTiming.measurements).unwrapOrNull()
+                                value.textContent = isNotNull(stats) ? String(stats.underrunEvents) : "N/A"
+                                const lost = isNotNull(stats) ? stats.underrunDurationMs + " ms lost" : "Counters unavailable"
+                                const load = isNotNull(timing)
+                                    ? engine.cpuLoad.getValue().toFixed(1) + "% DSP, " + timing.overBudgetBlocks +
+                                        "/" + timing.measuredBlocks + " recent blocks over budget"
+                                    : "DSP timing off or unavailable"
+                                component.title = profile.name + " (" + profile.ms + " ms target) · " + lost + " · " + load
+                                if (isNotNull(stats) && monitor(stats.underrunEvents, performance.now(), engine.isPlaying.getValue())) {
+                                    RuntimeNotifier.notify({message: "Recurring audio dropouts. " + AudioHealth.recommendation(), icon: "Warning"})
+                                }
+                            }
+                            update()
+                            lifecycle.own(Runtime.scheduleInterval(update, 1000))
+                        }}>N/A</FooterItem>
             <FooterItem title="PDC" minWidth="6ch"
                         onInit={({component, value}) => {
                             const {show, hide} = dismissibleWarning(component,
@@ -202,7 +225,7 @@ export const Footer = ({lifecycle, service}: Construct) => {
                                     if (document.visibilityState === "visible") {StorageUsage.refresh().finally()}
                                 }, 60_000),
                                 Events.subscribe(component, "click", () => RouteLocation.get().navigateTo("/storage")))
-                            component.title = "Browser storage used by JackDAW, click to clean up"
+                            component.title = `Browser storage used by ${Branding.ProjectName}, click to clean up`
                             service.firstWorkspacePaint.then(async () => {
                                 if (component.isConnected) {await StorageUsage.refresh()}
                             }).catch(console.warn)

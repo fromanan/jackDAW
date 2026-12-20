@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import {createElement} from "@opendaw/lib-jsx"
 import {
     Bytes,
@@ -130,7 +131,7 @@ export namespace NeuralDemux {
     export const run = async (service: StudioService): Promise<void> => {
         const approved = await RuntimeNotifier.approve({
             headline: "Neural Demux",
-            message: "Separates an audio file into drums, bass, vocals and other, and turns it into a JackDAW project.",
+            message: `Separates an audio file into drums, bass, vocals and other, and turns it into a ${Branding.ProjectName} project.`,
             approveText: "Browse...",
             cancelText: "Cancel"
         })

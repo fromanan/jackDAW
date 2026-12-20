@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import css from "./AgentConnectDialog.sass?inline"
 import {DefaultObservableValue, isDefined, Terminator} from "@opendaw/lib-std"
 import {Browser, Clipboard, Html} from "@opendaw/lib-dom"
@@ -68,7 +69,7 @@ export namespace AgentConnectDialog {
         const renewToken = async (origin: Element) => {
             ensureServer()
             if (!await awaitConnected()) {
-                Surface.get(origin).toast("The JackDAW server is not reachable", IconSymbol.Robot)
+                Surface.get(origin).toast(`The ${Branding.ProjectName} server is not reachable`, IconSymbol.Robot)
                 return
             }
             connection.renew()
@@ -77,7 +78,7 @@ export namespace AgentConnectDialog {
             if (connection.token.isEmpty()) {
                 ensureServer()
                 if (!await awaitToken()) {
-                    Surface.get(origin).toast("The JackDAW server is not reachable", IconSymbol.Robot)
+                    Surface.get(origin).toast(`The ${Branding.ProjectName} server is not reachable`, IconSymbol.Robot)
                     return
                 }
             }
@@ -92,7 +93,7 @@ export namespace AgentConnectDialog {
         const expiry: HTMLElement = <span className="note"/>
         const serverPanel: HTMLElement = (
             <div className="panel">
-                <span className="note">Data passes through the JackDAW server, nothing is stored.</span>
+                <span className="note">Data passes through the {Branding.ProjectName} server, nothing is stored.</span>
                 <label>Copy the command and run it once in your terminal</label>
                 <div className="buttons">
                     <Button lifecycle={lifecycle}
@@ -162,7 +163,7 @@ export namespace AgentConnectDialog {
                                 className="mode"
                                 model={mode}
                                 elements={[
-                                    {value: "server", element: <span>JackDAW Server</span>},
+                                    {value: "server", element: <span>{Branding.ProjectName} Server</span>},
                                     {value: "local", element: <span>Local Relay</span>}
                                 ]}/>
                     <div className="panels">

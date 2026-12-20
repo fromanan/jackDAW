@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import css from "./ImprintPage.sass?inline"
 import {createElement, PageContext, PageFactory} from "@opendaw/lib-jsx"
 import {StudioService} from "@/service/StudioService.ts"
@@ -28,7 +29,7 @@ export const ImprintPage: PageFactory<StudioService> = ({lifecycle, service}: Pa
             This imprint is provided to comply with German law.<br/>
         </p>
         <p>
-            For inquiries regarding JackDAW, please use the contact above or visit <a style={{color: Colors.blue}}
+            For inquiries regarding {Branding.ProjectName}, please use the contact above or visit <a style={{color: Colors.blue}}
                                                                                       href="https://opendaw.org">opendaw.org</a>
         </p>
     </div>

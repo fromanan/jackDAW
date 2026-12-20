@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import css from "./ErrorsPage.sass?inline"
 import {Await, createElement, Group, PageContext, PageFactory} from "@opendaw/lib-jsx"
 import {StudioService} from "@/service/StudioService.ts"
@@ -20,7 +21,7 @@ export const ErrorsPage: PageFactory<StudioService> = ({lifecycle}: PageContext<
     return (
         <div className={className}>
             <h1>Errors</h1>
-            <p>This page shows all errors reported from users running JackDAW in production, helping us identify and fix
+            <p>This page shows all errors reported from users running {Branding.ProjectName} in production, helping us identify and fix
                 issues.</p>
             <h5>Report any issues <a href="https://github.com/andremichelle/opendaw/issues/"
                                      target="github"

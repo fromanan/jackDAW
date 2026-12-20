@@ -4,12 +4,12 @@ import {PPQN} from "@opendaw/lib-dsp"
 
 const openDAW: Api = InaccessibleProperty("Not to be executed.")
 
-// Welcome to the JackDAW script editor!
+// Welcome to the {{projectName}} script editor!
 // Everything in a project can be created and changed from here. Press "Run" to hear this one.
 // Type `project.` or `synth.` to explore what is available.
 
 // A new project at 110 bpm
-const project = openDAW.newProject("Hello JackDAW")
+const project = openDAW.newProject("Hello {{projectName}}")
 project.bpm = 110
 
 // A synth on its own track, tweak the sound right away

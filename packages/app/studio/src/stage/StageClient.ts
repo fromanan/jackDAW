@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import {int, isDefined, Option, Procedure, tryCatch, UUID} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 
@@ -62,7 +63,7 @@ export namespace StageClient {
             case 403:
                 return reply.error === "https"
                     ? "Your stage needs HTTPS."
-                    : "Your stage refused this JackDAW address."
+                    : `Your stage refused this ${Branding.ProjectName} address.`
             case 413:
                 return "A file is larger than your stage accepts."
             case 422:

@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import css from "./PreferencesPage.sass?inline"
 import {createElement, PageContext, PageFactory} from "@opendaw/lib-jsx"
 import {StudioService} from "@/service/StudioService.ts"
@@ -82,7 +83,7 @@ export const PreferencesPage: PageFactory<StudioService> = ({lifecycle, service}
                             }} appearance={{cursor: "pointer", color: Colors.green}}>LOAD</Button>
                             <Button lifecycle={lifecycle} onClick={() => StudioShortcutManager.toJSONString(contexts)
                                 .ifSome(jsonString => Files.save(new TextEncoder().encode(jsonString).buffer,
-                                    {suggestedName: "JackDAW.shortcuts.json"}))}
+                                    {suggestedName: `${Branding.ProjectName}.shortcuts.json`}))}
                                     appearance={{cursor: "pointer", color: Colors.green}}>SAVE</Button>
                             <Button lifecycle={lifecycle} onClick={() => ShortcutSheet.open(contexts)}
                                     appearance={{cursor: "pointer", color: Colors.cream, tooltip: "Open the shortcuts as a printable page"}}>PRINT</Button>

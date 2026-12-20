@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import {StockScript} from "@opendaw/studio-core"
 import {ScriptPreamble} from "@opendaw/studio-scripting"
 import ScriptStarter from "./examples/starter.ts?raw"
@@ -6,7 +7,7 @@ export const StarterScript: StockScript = {
     uuid: "f6150f65-5497-43b3-8dce-f5242234b880",
     name: "Starter",
     description: "A first project: a pluck synth with a reverb send and a looping arpeggio.",
-    source: ScriptPreamble.strip(ScriptStarter)
+    source: ScriptPreamble.strip(Branding.render(ScriptStarter))
 }
 
 export namespace ScriptTemplates {

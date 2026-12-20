@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import {Procedure} from "@opendaw/lib-std"
 import {Workspace} from "@/ui/workspace/Workspace"
 import {StudioService} from "@/service/StudioService"
@@ -23,7 +24,7 @@ const browse = (scope: BrowseScope): Procedure<StudioService> => service => {
 // Keys are the anchors. A key without a registered element shows a centered card.
 export const TourSteps: Record<TourAnchor, TourStep> = {
     menu: {
-        screen: "default", placement: "below", frame: 8, headline: "JackDAW Menu",
+        screen: "default", placement: "below", frame: 8, headline: `${Branding.ProjectName} Menu`,
         text: "Create, open, save and export projects here. It also imports audio and stems, joins live rooms, backs up to the cloud and opens the preferences."
     },
     manuals: {

@@ -1,5 +1,6 @@
+import {Branding} from "@/Branding"
 import css from "./NotePadPanel.sass?inline"
-import template from "./NotePadTemplate.md?raw"
+import rawTemplate from "./NotePadTemplate.md?raw"
 import {createElement} from "@opendaw/lib-jsx"
 import {DefaultObservableValue, Lifecycle, Predicates} from "@opendaw/lib-std"
 import {StudioService} from "@/service/StudioService"
@@ -12,6 +13,7 @@ import {Events, Html, ShortcutManager} from "@opendaw/lib-dom"
 import {GlobalShortcuts} from "@/ui/shortcuts/GlobalShortcuts"
 import {installScrollbars} from "@/ui/components/Scrollbars"
 
+const template = Branding.render(rawTemplate)
 const className = Html.adoptStyleSheet(css, "NotePadPanel")
 
 type Construct = {

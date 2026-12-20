@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import {Arrays, asInstanceOf, Bytes, int, isDefined, Option, Optional, StringComparator, UUID} from "@opendaw/lib-std"
 import {Box} from "@opendaw/lib-box"
 import {IconSymbol} from "@opendaw/studio-enums"
@@ -265,7 +266,7 @@ export namespace DeviceCatalog {
             {label: "Vendor", value: wclap.info.vendor},
             {label: "License", value: wclap.license.length > 0 ? wclap.license : "-"},
             {label: "Size", value: wclap.size > 0 ? Bytes.toString(wclap.size) : "-"},
-            {label: "Stored", value: wclap.local ? "On this device" : "JackDAW cloud"}
+            {label: "Stored", value: wclap.local ? "On this device" : `${Branding.ProjectName} cloud`}
         ],
         // openDAW's own features (the device panel, its width) are for the studio, not tags
         tags: wclap.info.features.filter(feature => !feature.startsWith("opendaw:")), preset: Option.None, bundle: Option.None,
@@ -296,12 +297,12 @@ export namespace DeviceCatalog {
 
     const soundfontEntry = ({soundfont, local, stored}: SoundfontSource, player: Stock): DeviceEntry => ({
         key: `soundfont:${soundfont.uuid}`, kind: "soundfont", local, name: soundfont.name,
-        brief: local ? "Imported soundfont" : "Soundfont from JackDAW", caption: `Soundfont for ${player.name}`,
+        brief: local ? "Imported soundfont" : `Soundfont from ${Branding.ProjectName}`, caption: `Soundfont for ${player.name}`,
         description: "", icon: player.icon, iconUrl: Option.None, deviceKey: player.key,
         facts: [
             {label: "Size", value: Bytes.toString(soundfont.size)},
             {label: "License", value: soundfont.license.length > 0 ? soundfont.license : "-"},
-            {label: "Stored", value: local ? "On this device" : "JackDAW cloud"}
+            {label: "Stored", value: local ? "On this device" : `${Branding.ProjectName} cloud`}
         ],
         tags: ["soundfont"], preset: Option.None, bundle: Option.None,
         download: stored ? Option.None : Option.wrap({size: soundfont.size, stored: () => Promise.resolve(false)}),

@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 
 // Escape hatch for AUTOMATED browser sessions (set `localStorage["opendaw-suppress-unload-guard"]`):
 // swallow every beforeunload prompt so scripted reloads never hang on the native dialog.
@@ -30,6 +31,7 @@ import {MissingFeature} from "@/ui/MissingFeature.tsx"
 import {Promises} from "@opendaw/lib-runtime"
 import {AnimationFrame, Browser, Html, ShortcutManager} from "@opendaw/lib-dom"
 import {AudioOutputDevice} from "@/audio/AudioOutputDevice"
+import {AudioHealth} from "@/audio/AudioHealth"
 import {AudioOutputDiagnostics} from "@/audio/AudioOutputDiagnostics"
 import {FontLoader} from "@/ui/FontLoader"
 import {ErrorHandler} from "@/errors/ErrorHandler.ts"
@@ -70,7 +72,7 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     }
     console.debug("isLocalHost", Browser.isLocalHost())
     console.debug("agent", Browser.userAgent)
-    const audioOptions: AudioContextOptions = {sampleRate: Browser.isFirefox() ? undefined : 48000, latencyHint: 0}
+    const audioOptions: AudioContextOptions = {sampleRate: Browser.isFirefox() ? undefined : 48000, latencyHint: AudioHealth.start()}
     const {status: audioContextStatus, value: context, error: audioContextError} =
         tryCatch(() => new AudioContext(audioOptions))
     if (audioContextStatus === "failure") {
@@ -81,7 +83,7 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     if (context.sampleRate < 44100) {
         console.warn("[openDAW audio] Unsupported output sample rate", AudioOutputDiagnostics.output(context))
         return showAudioStartupFailure(
-            `Your browser runs audio at ${context.sampleRate} Hz. JackDAW needs at least 44100 Hz. ` +
+            `Your browser runs audio at ${context.sampleRate} Hz. ${Branding.ProjectName} needs at least 44100 Hz. ` +
             "Change the output device or its sample rate, then refresh the page.", context)
     }
     console.debug(`Error.stackTraceLimit: ${Error.stackTraceLimit ?? "N/A"}`)

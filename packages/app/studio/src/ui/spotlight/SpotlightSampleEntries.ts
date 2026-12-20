@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import {Option} from "@opendaw/lib-std"
 import {IconSymbol} from "@opendaw/studio-enums"
 import {Sample} from "@opendaw/studio-adapters"
@@ -31,7 +32,7 @@ export namespace SpotlightSampleEntries {
             qualifiers: [sample.bpm > 0 ? SpotlightSampleFilter.Loop : SpotlightSampleFilter.OneShot],
             icon: IconSymbol.AudioFile,
             detail: [sample.bpm > 0 ? `${Math.round(sample.bpm)} BPM` : "", `${sample.duration.toFixed(1)} s`,
-                local ? "Local" : "JackDAW"].filter(text => text.length > 0).join(" · "),
+                local ? "Local" : Branding.ProjectName].filter(text => text.length > 0).join(" · "),
             group: 0,
             disabled: Option.None,
             children: [],

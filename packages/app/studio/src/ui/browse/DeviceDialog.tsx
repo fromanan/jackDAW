@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import css from "./DeviceDialog.sass?inline"
 import {
     Bytes,
@@ -457,7 +458,7 @@ export namespace DeviceDialog {
             <div className={className} style={{"--color": color.toString()}}>
                 <div className="filter-bar">
                     <div className="toggles">
-                        {toggle(filter.showStock, "Show what comes from the JackDAW cloud", IconSymbol.CloudFolder)}
+                        {toggle(filter.showStock, `Show what comes from the ${Branding.ProjectName} cloud`, IconSymbol.CloudFolder)}
                         {toggle(filter.showUser, "Show what is stored on this device", IconSymbol.UserFolder)}
                         <div className="separator"/>
                         {toggle(filter.showPresets, "Show presets", IconSymbol.Folder)}

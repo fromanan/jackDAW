@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import css from "./Header.sass?inline"
 import {Icon} from "@/ui/components/Icon.tsx"
 import {Lifecycle, Nullable, ObservableValue, Observer, Subscription, Terminator} from "@opendaw/lib-std"
@@ -90,7 +91,7 @@ export const Header = ({lifecycle, service}: Construct) => {
             <MenuButton root={service.menu}
                         onInit={element => TourAnchors.register(lifecycle, element, "menu")}
                         appearance={{color: Colors.gray, activeColor: Colors.bright, tinyTriangle: true}}>
-                <h5>JackDAW</h5>
+                <h5>{Branding.ProjectName}</h5>
             </MenuButton>
             <hr/>
             <div style={{display: "flex", alignItems: "center", columnGap: "4px"}}>

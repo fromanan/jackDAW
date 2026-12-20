@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import css from "./SampleFormatsPage.sass?inline"
 import {Bytes, DefaultObservableValue, EmptyExec, MutableObservableOption, RuntimeNotifier, Terminator, UUID} from "@opendaw/lib-std"
 import {createElement, LocalLink, PageContext, PageFactory} from "@opendaw/lib-jsx"
@@ -217,9 +218,9 @@ export const SampleFormatsPage: PageFactory<StudioService> = ({lifecycle, servic
             <BackButton lifecycle={lifecycle} service={service}/>
             <h1>Sample Optimisation</h1>
             <p className="disclaimer">
-                JackDAW stores a sample as 16 bit when nothing is lost by it, which takes half the space of 32 bit
+                {Branding.ProjectName} stores a sample as 16 bit when nothing is lost by it, which takes half the space of 32 bit
                 float. Samples stored before that was possible are still 32 bit. This page converts them. It only
-                covers your own samples in the storage of this browser, not the cached samples of the JackDAW
+                covers your own samples in the storage of this browser, not the cached samples of the {Branding.ProjectName}
                 cloud. See <LocalLink href="/storage">Storage</LocalLink> for everything else.
             </p>
             {summary}

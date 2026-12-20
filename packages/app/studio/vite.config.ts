@@ -1,3 +1,4 @@
+import {Branding} from "./src/Branding"
 import {readdirSync, readFileSync, statSync, writeFileSync} from "fs"
 import {extname, resolve} from "path"
 import {defineConfig} from "vite"
@@ -10,6 +11,9 @@ import {DevServerDiagnostics} from "./dev/DevServerDiagnostics"
 import {DevUpdateProtocol} from "./src/service/DevUpdateProtocol"
 
 export default defineConfig(({command}) => {
+    if (!/^[\p{L}\p{N}][\p{L}\p{N} .-]*$/u.test(Branding.ProjectName)) {
+        throw new Error("ProjectName must start with a letter or number and use letters, numbers, spaces, dots or hyphens.")
+    }
     const uuid = generateUUID()
     const diagnostics = DevServerDiagnostics.create()
     const state = {revision: 0, shared: 0}
@@ -52,6 +56,9 @@ export default defineConfig(({command}) => {
             modulePreload: {polyfill: false},
             rollupOptions: {
                 input: {
+                    "auth-callback": resolve(__dirname, "auth-callback.html"),
+                    "midi-test": resolve(__dirname, "midi-test.html"),
+                    "popout": resolve(__dirname, "popout.html"),
                     main: resolve(__dirname, "index.html"),
                     "overlay-preview": resolve(__dirname, "overlay-preview.html")
                 },
@@ -105,6 +112,10 @@ export default defineConfig(({command}) => {
             }
         },
         plugins: [
+            {
+                name: "studio-branding",
+                transformIndexHtml: {order: "pre", handler: html => Branding.render(html)}
+            },
             command === "serve" && diagnostics.plugin,
             {
                 name: "opendaw-dev-revision",

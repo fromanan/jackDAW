@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import css from "./Dashboard.sass?inline"
 import {Lifecycle} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
@@ -26,7 +27,7 @@ export const Dashboard = ({lifecycle, service}: Construct) => (
         <div className="scroll" onInit={scroll => ScrollFade.install(lifecycle, scroll)}>
             <div className="intro">
                 <header className="hero">
-                    <h1>JackDAW</h1>
+                    <h1>{Branding.ProjectName}</h1>
                     <div className="tagline">Create Music Online</div>
                 </header>
                 <ActionButtons lifecycle={lifecycle} service={service}/>

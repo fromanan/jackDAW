@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import css from "./WclapBrowser.sass?inline"
 import {
     Bytes, DefaultObservableValue, EmptyProcedure, Lifecycle, Option, RuntimeNotifier, StringComparator, Terminator, UUID
@@ -196,7 +197,7 @@ export const WclapBrowser = ({lifecycle, service}: Construct) => {
         <div className={className}>
             <div className="filter">
                 <RadioGroup lifecycle={lifecycle} model={location} elements={[
-                    {value: AssetLocation.OpenDAW, element: <Icon symbol={IconSymbol.CloudFolder}/>, tooltip: "WebCLAP plugins hosted by JackDAW"},
+                    {value: AssetLocation.OpenDAW, element: <Icon symbol={IconSymbol.CloudFolder}/>, tooltip: `WebCLAP plugins hosted by ${Branding.ProjectName}`},
                     {value: AssetLocation.Local, element: <Icon symbol={IconSymbol.UserFolder}/>, tooltip: "WebCLAP bundles stored on this device"}
                 ]} appearance={{framed: true, landscape: true}}/>
                 <SearchInput lifecycle={lifecycle} model={filter} style={{gridColumn: "1 / -1"}}/>

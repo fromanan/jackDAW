@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MIDI Test - JackDAW</title>
+    <title>MIDI Test - {{projectName}}</title>
     <style>
         :root {
             --bg: #1b1d21;
@@ -65,7 +65,7 @@
 <body>
 <main>
     <header>
-        <h1>JackDAW MIDI Test</h1>
+        <h1>{{projectName}} MIDI Test</h1>
         <span id="status">Requesting MIDI access…</span>
     </header>
     <div class="row">
@@ -478,7 +478,7 @@
     const report = () => {
         const inputs = access === null ? [] : Array.from(access.inputs.values())
         return [
-            "JackDAW MIDI Test report",
+            "{{projectName}} MIDI Test report",
             `Date: ${new Date().toISOString()}`,
             `Browser: ${navigator.userAgent}`,
             `Inputs: ${inputs.length === 0 ? "none" : ""}`,

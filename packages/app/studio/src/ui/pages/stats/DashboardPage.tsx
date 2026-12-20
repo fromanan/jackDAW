@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import css from "./DashboardPage.sass?inline"
 import {Await, createElement, Frag, PageContext, PageFactory} from "@opendaw/lib-jsx"
 import {DefaultObservableValue, int, Lifecycle} from "@opendaw/lib-std"
@@ -174,7 +175,7 @@ export const DashboardPage: PageFactory<StudioService> = ({lifecycle}: PageConte
     return (
         <div className={className} onConnect={host => lifecycle.own(installScrollbars(host))}>
             <header className="dashboard-head">
-                <h1>JackDAW Statistics</h1>
+                <h1>{Branding.ProjectName} Statistics</h1>
                 <span className="updated">Updated {updatedAt}</span>
             </header>
             <Await

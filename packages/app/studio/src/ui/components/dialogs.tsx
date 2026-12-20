@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import {createElement, JsxValue} from "@opendaw/lib-jsx"
 import {Button, Dialog, DialogHandler} from "@/ui/components/Dialog.tsx"
 import {Button as ActionButton} from "@/ui/components/Button.tsx"
@@ -400,7 +401,7 @@ export namespace Dialogs {
                     <pre aria-label="Error message" tabIndex={0}><code>{message}</code></pre>
                     {isNotNull(foreignHostname) ? (
                         <p className="error-origin">
-                            This error originated from external code ({foreignHostname}), not JackDAW.
+                            This error originated from external code ({foreignHostname}), not {Branding.ProjectName}.
                             If you are using a proxy or have browser extensions installed, please disable them.
                         </p>
                     ) : probablyHasExtension && (

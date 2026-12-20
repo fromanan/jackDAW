@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import css from "./OpenBundlePage.sass?inline"
 import {createElement, PageContext, PageFactory} from "@opendaw/lib-jsx"
 import {StudioService} from "@/service/StudioService.ts"
@@ -18,7 +19,7 @@ const stageSource = async (): Promise<Option<string>> => {
     if (protocol !== "https:" && !(protocol === "http:" && local)) {return Option.None}
     const approved = await RuntimeNotifier.approve({
         headline: "Open Project",
-        message: `This project comes from ${host}, not from JackDAW. It may contain scripts that run in JackDAW. Only open projects from sites you trust.`,
+        message: `This project comes from ${host}, not from ${Branding.ProjectName}. It may contain scripts that run in ${Branding.ProjectName}. Only open projects from sites you trust.`,
         approveText: "Open"
     })
     return approved ? Option.wrap(result.value.toString()) : Option.None

@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import {Bytes, Exec, int, RuntimeNotifier, Terminable, TimeSpan} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {RouteLocation} from "@opendaw/lib-jsx"
@@ -13,13 +14,13 @@ export namespace StorageFull {
             samples > 0 ? count(samples, "library sample", "library samples") : "",
             soundfonts > 0 ? count(soundfonts, "soundfont", "soundfonts") : ""
         ].filter(part => part.length > 0).join(" and ")
-        return `JackDAW can delete ${parts} (${Bytes.toString(freeableSize)}) that none of your projects, `
-            + "templates or presets use. They download again from the JackDAW library if you ever need them. "
+        return `${Branding.ProjectName} can delete ${parts} (${Bytes.toString(freeableSize)}) that none of your projects, `
+            + `templates or presets use. They download again from the ${Branding.ProjectName} library if you ever need them. `
             + "Your own imports and recordings are never deleted."
     }
 
     export const install = (cache: AssetCache, onCleared: Exec): Terminable => {
-        const Full = "JackDAW could not save to the browser storage because it is full."
+        const Full = `${Branding.ProjectName} could not save to the browser storage because it is full.`
         return OpfsQuota.install(async ({path, cached}) => {
             if (cached) {
                 console.debug(`[StorageFull] '${path}' is kept in memory only, it downloads again when needed`)

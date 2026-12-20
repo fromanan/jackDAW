@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import {Objects} from "@opendaw/lib-std"
 import {ShortcutDefinitions} from "@opendaw/lib-dom"
 
@@ -23,7 +24,7 @@ export namespace ShortcutSheet {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>JackDAW Shortcuts</title>
+<title>${Branding.ProjectName} Shortcuts</title>
 <style>
     * { box-sizing: border-box; }
     body { margin: 0; padding: 2.5rem; background: white; color: black;
@@ -52,7 +53,7 @@ export namespace ShortcutSheet {
 </head>
 <body>
 <header>
-    <h1>JackDAW Shortcuts</h1>
+    <h1>${Branding.ProjectName} Shortcuts</h1>
     <span>${escape(new Date().toLocaleDateString())} <button onclick="window.print()">Print</button></span>
 </header>
 <main>${sections}

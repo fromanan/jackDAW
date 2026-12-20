@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import css from "./CustomServerDialogs.sass?inline"
 import template from "./opendaw-server.php?raw"
 import {Errors, isDefined, Option, RuntimeNotifier, Terminator, tryCatch} from "@opendaw/lib-std"
@@ -158,10 +159,10 @@ export namespace CustomServerDialogs {
                     event.preventDefault()
                     approve(() => dialog.close()).finally()
                 }}>
-                    <p>JackDAW creates a PHP file with your personal token. Upload it to any webspace with PHP
+                    <p>{Branding.ProjectName} creates a PHP file with your personal token. Upload it to any webspace with PHP
                         and HTTPS.</p>
                     <p className="note">You run the file on your own server and are responsible for its security,
-                        backups, limits and costs. JackDAW accepts no liability for data loss or misuse.
+                        backups, limits and costs. {Branding.ProjectName} accepts no liability for data loss or misuse.
                         Anyone with the token can read and delete your backup.</p>
                     <div className="fields">
                         <label>Server File:</label>

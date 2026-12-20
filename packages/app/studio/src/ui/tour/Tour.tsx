@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import {createElement, RouteLocation} from "@opendaw/lib-jsx"
 import {DefaultObservableValue, EmptyExec, isDefined, Option, Terminable, Terminator} from "@opendaw/lib-std"
 import {AnimationFrame, Events, Html} from "@opendaw/lib-dom"
@@ -38,7 +39,7 @@ export namespace Tour {
         const lifecycle = new Terminator()
         const never = lifecycle.own(new DefaultObservableValue(false))
         Dialogs.show({
-            headline: "Welcome to JackDAW",
+            headline: `Welcome to ${Branding.ProjectName}`,
             okText: "Start tour",
             buttons: [{text: "Not now", onClick: handler => handler.close()}],
             content: <p style={{margin: "0"}}>Take a quick tour of the studio?</p>,

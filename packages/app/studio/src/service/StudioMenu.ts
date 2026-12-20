@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import {EmptyExec, RuntimeNotifier, StringComparator} from "@opendaw/lib-std"
 import {Browser, Files} from "@opendaw/lib-dom"
 import {RouteLocation} from "@opendaw/lib-jsx"
@@ -7,7 +8,8 @@ import {CloudBackup, FilePickerAcceptTypes, MenuItem, ProjectStorage} from "@ope
 import {StudioService} from "@/service/StudioService"
 import {GlobalShortcuts} from "@/ui/shortcuts/GlobalShortcuts"
 import {VideoRenderer} from "@/video/VideoRenderer"
-import {createDebugMenu} from "@/service/DebugMenu"
+import {AudioHealth} from "@/audio/AudioHealth"
+import {audioDiagnosticsItem, createDebugMenu} from "@/service/DebugMenu"
 import {connectRoom} from "@/service/StudioLiveRoomConnect"
 import {NextcloudDialogs} from "@/project/NextcloudDialogs"
 import {openManual} from "@/ui/manuals"
@@ -26,7 +28,7 @@ export const populateStudioMenu = (service: StudioService) => {
         .setRuntimeChildrenProcedure(parent => {
                 refreshRecentProjects()
                 parent.addMenuItem(
-                    MenuItem.header({label: "JackDAW", icon: IconSymbol.OpenDAW, color: Colors.green}),
+                    MenuItem.header({label: Branding.ProjectName, icon: IconSymbol.OpenDAW, color: Colors.green}),
                     MenuItem.default({
                         label: "Dashboard",
                         shortcut: Global["workspace-screen-dashboard"].shortcut.format()
@@ -186,6 +188,23 @@ export const populateStudioMenu = (service: StudioService) => {
                         label: "Storage",
                         icon: IconSymbol.Folder
                     }).setTriggerProcedure(() => RouteLocation.get().navigateTo("/storage")),
+                    audioDiagnosticsItem(service),
+                    MenuItem.default({label: "Audio Buffer"}).setRuntimeChildrenProcedure(menu => {
+                        const selected = AudioHealth.selected()
+                        const active = AudioHealth.active()
+                        menu.addMenuItem(...AudioHealth.profiles.map(profile => MenuItem.default({
+                            label: profile.name + " (" + profile.ms + " ms)" +
+                                (profile === active ? " · active" : profile === selected ? " · next start" : "")
+                        }).setTriggerProcedure(() => {
+                            localStorage.setItem(AudioHealth.key, String(profile.ms))
+                            if (profile === active) {return}
+                            if (DevReload.canRequest() && !service.sampleEditor.hasUnsavedChanges) {
+                                DevReload.request()
+                            } else {
+                                RuntimeNotifier.notify({message: "Audio buffer saved. Reopen Studio after saving your work.", icon: "Info"})
+                            }
+                        })))
+                    }),
                     createDebugMenu(service),
                     MenuItem.default({
                         label: "Refresh Studio...",

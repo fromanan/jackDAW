@@ -1,3 +1,4 @@
+import {Branding} from "@/Branding"
 import {EmptyExec, Errors} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
 import {Promises} from "@opendaw/lib-runtime"
@@ -23,7 +24,7 @@ export namespace LatencyMeasurement {
             headline: "Measure Latency",
             content: (
                 <div>
-                    <p>JackDAW plays three short noise bursts and listens for them on this input, so recordings land exactly in time.</p>
+                    <p>{Branding.ProjectName} plays three short noise bursts and listens for them on this input, so recordings land exactly in time.</p>
                     <p>The input has to hear the output: speakers work as they are, hold headphones to the microphone.</p>
                     <p><a href="/manuals/latency-calibration" target="manuals">How it works</a></p>
                 </div>

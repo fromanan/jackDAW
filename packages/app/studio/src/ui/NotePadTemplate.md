@@ -1,10 +1,10 @@
-# Introducing the JackDAW Project Notepad
+# Introducing the {{projectName}} Project Notepad
 
 ## A Space for Your Thoughts, Lyrics, and Ideas
 
 Every musical project starts with an idea. Sometimes it’s a melody, a rhythm, or a lyric that sparks inspiration. To
 make
-it easier to capture and organize your thoughts, JackDAW introduces the Project Notepad, a dedicated space where you can
+it easier to capture and organize your thoughts, {{projectName}} introduces the Project Notepad, a dedicated space where you can
 write down everything that matters for your project.
 
 ## What Can You Use It For?
