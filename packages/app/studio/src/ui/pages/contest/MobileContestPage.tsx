@@ -39,7 +39,7 @@ const MobileContestContent = ({contest}: { contest: Contest.Definition }) => {
                 <div className="column">
                     <section className="desktop-note">
                         <h2>Submit From A Computer</h2>
-                        <p>openDAW is a full music studio and needs the screen space of a computer. Make your song in a desktop or laptop browser and submit it from this page there.</p>
+                        <p>JackDAW is a full music studio and needs the screen space of a computer. Make your song in a desktop or laptop browser and submit it from this page there.</p>
                     </section>
                     <section>
                         <h2>The Brief</h2>

@@ -26,7 +26,7 @@ export const Dashboard = ({lifecycle, service}: Construct) => (
         <div className="scroll" onInit={scroll => ScrollFade.install(lifecycle, scroll)}>
             <div className="intro">
                 <header className="hero">
-                    <h1>openDAW</h1>
+                    <h1>JackDAW</h1>
                     <div className="tagline">Create Music Online</div>
                 </header>
                 <ActionButtons lifecycle={lifecycle} service={service}/>

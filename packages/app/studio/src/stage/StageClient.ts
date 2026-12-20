@@ -62,7 +62,7 @@ export namespace StageClient {
             case 403:
                 return reply.error === "https"
                     ? "Your stage needs HTTPS."
-                    : "Your stage refused this openDAW address."
+                    : "Your stage refused this JackDAW address."
             case 413:
                 return "A file is larger than your stage accepts."
             case 422:

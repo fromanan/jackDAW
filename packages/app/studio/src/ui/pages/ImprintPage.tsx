@@ -28,7 +28,7 @@ export const ImprintPage: PageFactory<StudioService> = ({lifecycle, service}: Pa
             This imprint is provided to comply with German law.<br/>
         </p>
         <p>
-            For inquiries regarding openDAW, please use the contact above or visit <a style={{color: Colors.blue}}
+            For inquiries regarding JackDAW, please use the contact above or visit <a style={{color: Colors.blue}}
                                                                                       href="https://opendaw.org">opendaw.org</a>
         </p>
     </div>

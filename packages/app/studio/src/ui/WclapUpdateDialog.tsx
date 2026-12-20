@@ -22,7 +22,7 @@ export namespace WclapUpdateDialog {
             headline: "Update WebCLAP Plugins",
             content: (
                 <div style={{display: "flex", flexDirection: "column", rowGap: "0.75em", maxWidth: "24em"}}>
-                    <p>Newer builds are in the openDAW cloud:<br/>
+                    <p>Newer builds are in the JackDAW cloud:<br/>
                         <span style={{color: Colors.orange.toString()}}>{names.join(", ")}</span>
                     </p>
                     <Toggle lifecycle={lifecycle} model={update}

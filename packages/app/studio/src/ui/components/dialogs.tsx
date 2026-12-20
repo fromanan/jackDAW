@@ -400,7 +400,7 @@ export namespace Dialogs {
                     <pre aria-label="Error message" tabIndex={0}><code>{message}</code></pre>
                     {isNotNull(foreignHostname) ? (
                         <p className="error-origin">
-                            This error originated from external code ({foreignHostname}), not openDAW.
+                            This error originated from external code ({foreignHostname}), not JackDAW.
                             If you are using a proxy or have browser extensions installed, please disable them.
                         </p>
                     ) : probablyHasExtension && (

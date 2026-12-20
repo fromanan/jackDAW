@@ -19,7 +19,7 @@ export namespace BackgroundStartup {
         if (opfsProbe.status === "rejected" || !opfsProbe.value) {
             await Dialogs.info({
                 headline: "Storage Unavailable",
-                message: "The browser is blocking access to private storage, so samples, presets and projects cannot be persisted. This typically happens in Private Browsing mode. Please reopen openDAW in a regular browser window."
+                message: "The browser is blocking access to private storage, so samples, presets and projects cannot be persisted. This typically happens in Private Browsing mode. Please reopen JackDAW in a regular browser window."
             })
             return
         }

@@ -202,7 +202,7 @@ export const Footer = ({lifecycle, service}: Construct) => {
                                     if (document.visibilityState === "visible") {StorageUsage.refresh().finally()}
                                 }, 60_000),
                                 Events.subscribe(component, "click", () => RouteLocation.get().navigateTo("/storage")))
-                            component.title = "Browser storage used by openDAW, click to clean up"
+                            component.title = "Browser storage used by JackDAW, click to clean up"
                             service.firstWorkspacePaint.then(async () => {
                                 if (component.isConnected) {await StorageUsage.refresh()}
                             }).catch(console.warn)

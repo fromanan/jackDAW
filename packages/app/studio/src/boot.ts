@@ -81,7 +81,7 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     if (context.sampleRate < 44100) {
         console.warn("[openDAW audio] Unsupported output sample rate", AudioOutputDiagnostics.output(context))
         return showAudioStartupFailure(
-            `Your browser runs audio at ${context.sampleRate} Hz. openDAW needs at least 44100 Hz. ` +
+            `Your browser runs audio at ${context.sampleRate} Hz. JackDAW needs at least 44100 Hz. ` +
             "Change the output device or its sample rate, then refresh the page.", context)
     }
     console.debug(`Error.stackTraceLimit: ${Error.stackTraceLimit ?? "N/A"}`)

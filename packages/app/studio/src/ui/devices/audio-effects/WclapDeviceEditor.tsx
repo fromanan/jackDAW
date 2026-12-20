@@ -133,7 +133,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
                         framed: true,
                         cursor: "pointer",
                         color: Colors.green,
-                        tooltip: "Load the newer build of this plugin from the openDAW cloud"
+                        tooltip: "Load the newer build of this plugin from the JackDAW cloud"
                     }}>
                 <span className="button-label">Update</span>
             </Button>
@@ -468,7 +468,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
                 <MenuButton root={pluginMenu}
                             appearance={{
                                 framed: true, color: Colors.shadow, activeColor: Colors.white,
-                                tooltip: "Pick a plugin from the openDAW cloud or this device, or import one"
+                                tooltip: "Pick a plugin from the JackDAW cloud or this device, or import one"
                             }}>
                     <span className="button-label">Load Plugin</span>
                 </MenuButton>
@@ -482,7 +482,7 @@ export const WclapDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
         <p className="about">
             Hosts a <a href="https://github.com/free-audio/web-clap" target="_blank"
                        rel="noopener">WebCLAP</a> bundle,
-            a CLAP plugin compiled to WebAssembly. Pick one from the openDAW cloud or import a
+            a CLAP plugin compiled to WebAssembly. Pick one from the JackDAW cloud or import a
             .wclap.tar.gz or a bare .wasm from disk.
         </p>
     )

@@ -168,7 +168,7 @@ export namespace StageDialog {
                     event.preventDefault()
                     approve(() => dialog.close()).finally()
                 }}>
-                    <p>Publish the mixdown, the cover and the project info to your own openDAW Stage website.
+                    <p>Publish the mixdown, the cover and the project info to your own JackDAW Stage website.
                         Publishing this project again replaces its track and keeps likes and comments.</p>
                     <p className="note">Make sure all samples, soundfonts and images are cleared of copyright.
                         You are responsible for everything you publish.</p>
@@ -188,7 +188,7 @@ export namespace StageDialog {
                             </Button>
                         </div>
                         <label/>
-                        <Toggle lifecycle={lifecycle} model={includeProject} text="Allow opening in openDAW"/>
+                        <Toggle lifecycle={lifecycle} model={includeProject} text="Allow opening in JackDAW"/>
                         <label/>
                         <Toggle lifecycle={lifecycle} model={allowMixdownDownload} text="Allow downloading the mixdown"/>
                     </div>

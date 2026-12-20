@@ -15,7 +15,7 @@ export const showTone3000Dialog = (): Promise<void> => {
         content: (
             <div className={className}>
                 <p>
-                    openDAW has partnered with <strong>TONE3000</strong> to give you access to a massive library
+                    <strong>TONE3000</strong> gives you access to a massive library
                     of Neural Amp Modeler (NAM) captures of real analog gear, created by a global community of
                     musicians.
                 </p>

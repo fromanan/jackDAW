@@ -20,7 +20,7 @@ export const ErrorsPage: PageFactory<StudioService> = ({lifecycle}: PageContext<
     return (
         <div className={className}>
             <h1>Errors</h1>
-            <p>This page shows all errors reported from users running openDAW in production, helping us identify and fix
+            <p>This page shows all errors reported from users running JackDAW in production, helping us identify and fix
                 issues.</p>
             <h5>Report any issues <a href="https://github.com/andremichelle/opendaw/issues/"
                                      target="github"

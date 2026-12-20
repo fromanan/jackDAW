@@ -63,7 +63,7 @@ describe("StorageFull", () => {
 
     it("names what can be deleted", () => {
         const text = StorageFull.describe(scanOf([asset("sample", 1_000_000), asset("sample", 200_000), asset("soundfont", 0)]))
-        expect(text).toContain("openDAW can delete 2 library samples and 1 soundfont (1.2MB)")
+        expect(text).toContain("JackDAW can delete 2 library samples and 1 soundfont (1.2MB)")
         expect(text).toContain("none of your projects, templates or presets use")
         expect(text).toContain("Your own imports and recordings are never deleted.")
     })

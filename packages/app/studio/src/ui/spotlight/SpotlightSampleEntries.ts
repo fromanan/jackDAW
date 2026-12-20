@@ -31,7 +31,7 @@ export namespace SpotlightSampleEntries {
             qualifiers: [sample.bpm > 0 ? SpotlightSampleFilter.Loop : SpotlightSampleFilter.OneShot],
             icon: IconSymbol.AudioFile,
             detail: [sample.bpm > 0 ? `${Math.round(sample.bpm)} BPM` : "", `${sample.duration.toFixed(1)} s`,
-                local ? "Local" : "openDAW"].filter(text => text.length > 0).join(" · "),
+                local ? "Local" : "JackDAW"].filter(text => text.length > 0).join(" · "),
             group: 0,
             disabled: Option.None,
             children: [],

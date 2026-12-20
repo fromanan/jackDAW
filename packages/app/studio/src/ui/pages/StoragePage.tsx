@@ -69,7 +69,7 @@ export const StoragePage: PageFactory<StudioService> = ({lifecycle, service}: Pa
         const users = asset.usedBy.map(ref => nameOf(report, ref)).join(", ")
         if (asset.usedBy.length > 0 && !await confirm("Still In Use",
             `'${asset.name}' is used by ${users}. They will miss it after the deletion.`, "Continue")) {return}
-        const reload = asset.origin === "openDAW" ? " It can be downloaded again from the openDAW library." : ""
+        const reload = asset.origin === "openDAW" ? " It can be downloaded again from the JackDAW library." : ""
         if (!await confirm(`Delete ${KindLabels[asset.kind]}`,
             `'${asset.name}' (${Bytes.toString(asset.size)})\n${Consequence}${reload}`)) {return}
         if (asset.kind === "sample") {playback.eject()}
@@ -238,7 +238,7 @@ export const StoragePage: PageFactory<StudioService> = ({lifecycle, service}: Pa
         })
         const unused = StorageReport.unusedOf(report)
         summary.append(
-            <span>{`openDAW files: ${Bytes.toString(report.total)}`}</span>,
+            <span>{`JackDAW files: ${Bytes.toString(report.total)}`}</span>,
             <span className="estimate"/>,
             <div className="break"/>,
             <Button lifecycle={reportTerminator} onClick={() => scan()} appearance={{color: Colors.blue, framed: true}}>

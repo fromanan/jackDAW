@@ -31,7 +31,7 @@ export namespace StagePasswords {
     export const remember = async ({url, token}: StageClient.Credentials): Promise<void> => {
         const PasswordCredential = passwordCredentialClass()
         if (PasswordCredential.isEmpty()) {return}
-        const credential = new (PasswordCredential.unwrap())({id: url, password: token, name: "openDAW Stage"})
+        const credential = new (PasswordCredential.unwrap())({id: url, password: token, name: "JackDAW Stage"})
         await Promises.tryCatch(navigator.credentials.store(credential))
     }
 }
