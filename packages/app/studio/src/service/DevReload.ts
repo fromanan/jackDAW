@@ -14,7 +14,9 @@ export namespace DevReload {
 
     let approved = false
     let draftGeneration = 0
-    const actions = {request: EmptyExec}
+    const actions = {request: EmptyExec, agent: (): boolean => false}
+
+    export const requestAgentRefresh = (): boolean => actions.agent()
 
     export const isApproved = (): boolean => approved
     export const canRequest = (): boolean => actions.request !== EmptyExec
@@ -148,6 +150,12 @@ export namespace DevReload {
         let confirming = false
         let refreshRequested = false
         let refreshVerified = false
+        const automated = {pending: false}
+        const enabled = (): boolean => service.agentConnection.mapOr(connection => connection.automation, false)
+        const safe = (): boolean => service.agentConnection.mapOr(connection => connection.automation && connection.idle, false)
+            && !service.engine.isPlaying.getValue() && !service.sampleEditor.hasUnsavedChanges
+            && service.projectProfileService.getValue().mapOr(profile =>
+                !profile.project.isRecording() && !profile.project.boxGraph.inTransaction(), true)
         const retry = {next: 0, delay: CheckInterval}
         const prepare = async (): Promise<void> => {
             if (!cache.active || cache.writing || approved) {return}
@@ -200,6 +208,13 @@ export namespace DevReload {
                     queuePreparation()
                     return
                 }
+                if (automated.pending && !safe()) {
+                    refreshRequested = false
+                    refreshVerified = false
+                    automated.pending = false
+                    seenRevision = ""
+                    return
+                }
                 approved = true
                 location.reload()
             }
@@ -216,6 +231,7 @@ export namespace DevReload {
             if (approved || confirming || refreshRequested) {return}
             cache.active = true
             queuePreparation()
+            automated.pending = false
             const messages = ["Refreshing stops playback."]
             if (service.projectProfileService.getValue().mapOr(profile => profile.hasUnsavedChanges(), false)) {
                 messages.push("Studio will resume with your unsaved project edits.")
@@ -238,6 +254,9 @@ export namespace DevReload {
                 seenRevision = ""
                 return
             }
+            await verifyRefresh()
+        }
+        const verifyRefresh = async (): Promise<void> => {
             refreshRequested = true
             confirming = true
             const online = await Promises.tryCatch(readRevision())
@@ -273,6 +292,10 @@ export namespace DevReload {
             }
             const shared = `${update.generation}:${update.shared}`
             if (shared === seenRevision || confirming) {return}
+            if (enabled()) {
+                if (actions.agent()) {seenRevision = shared}
+                return
+            }
             seenRevision = shared
             void confirmRefresh("Development update available").catch(reportFailure)
         }
@@ -305,6 +328,13 @@ export namespace DevReload {
             void discardDraft().catch(console.warn)
             watchProfile(value)
         })
+        actions.agent = () => {
+            if (approved || confirming || refreshRequested || !safe()) {return false}
+            cache.active = true
+            automated.pending = true
+            void verifyRefresh().catch(reportFailure)
+            return true
+        }
         actions.request = () => {void confirmRefresh("Refresh Studio?").catch(reportFailure)}
         check()
         window.setInterval(check, CheckInterval)

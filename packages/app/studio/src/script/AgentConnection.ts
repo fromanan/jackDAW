@@ -80,6 +80,7 @@ export class AgentConnection {
     static readonly ServerMcpUrl = Browser.isLocalHost() ? "http://127.0.0.1:8791/agent/mcp" : "https://live.opendaw.studio/agent/mcp"
     static readonly TokenKey = "agent-relay-token"
     static readonly ModeKey = "agent-relay-mode"
+    static readonly ResumeKey = "opendaw.local-agent.resume"
     static readonly RetryMillis = 2000
     static readonly IdleMillis = 120_000
     static readonly ReadingTitle = "The agent is reading the project."
@@ -96,6 +97,8 @@ export class AgentConnection {
     #retry: Option<number> = Option.None
     #task: Option<{ readonly task: AgentTask, readonly dialog: Terminable }> = Option.None
     #idle: Option<number> = Option.None
+    #automation = false
+    #running = 0
     #cancelled: boolean = false
     #apiParts: Option<Promise<ReadonlyArray<string>>> = Option.None
 
@@ -108,14 +111,30 @@ export class AgentConnection {
         if (stored.status === "success" && isAgentToken(stored.value) && stored.value.expires > Date.now()) {
             this.#token.wrap(stored.value)
         }
+        const resume = tryCatch(() => sessionStorage.getItem(AgentConnection.ResumeKey))
+        if (resume.status === "success" && resume.value === location.pathname) {
+            const navigation = performance.getEntriesByType("navigation")[0]
+            if (navigation instanceof PerformanceNavigationTiming && navigation.type === "reload") {
+                this.connect("local", true)
+            } else {
+                sessionStorage.removeItem(AgentConnection.ResumeKey)
+            }
+        }
     }
 
     get state(): ObservableValue<AgentConnectionState> {return this.#state}
     get mode(): ObservableValue<AgentRelayMode> {return this.#mode}
     get token(): ObservableOption<AgentToken> {return this.#token}
 
-    connect(mode: AgentRelayMode): void {
+    get automation(): boolean {return this.#automation}
+    get idle(): boolean {return this.#running === 0 && this.#task.isEmpty()}
+
+    connect(mode: AgentRelayMode, automate = false): void {
         this.disconnect()
+        if (mode === "local" && automate) {
+            sessionStorage.setItem(AgentConnection.ResumeKey, location.pathname)
+            this.#automation = true
+        }
         this.#mode.setValue(mode)
         writeStorage(AgentConnection.ModeKey, mode)
         this.#state.setValue("waiting")
@@ -130,6 +149,9 @@ export class AgentConnection {
     }
 
     disconnect(): void {
+        this.#automation = false
+        const cleared = tryCatch(() => sessionStorage.removeItem(AgentConnection.ResumeKey))
+        if (cleared.status === "failure") {console.warn("Could not clear agent reconnect", cleared.error)}
         this.#endTask()
         this.#cancelled = false
         this.#state.setValue("off")
@@ -144,8 +166,10 @@ export class AgentConnection {
         const server = this.#mode.getValue() === "server"
         const socket = new WebSocket(server ? AgentConnection.ServerUrl : AgentConnection.LocalUrl)
         this.#socket = Option.wrap(socket)
-        const sendAgent = () =>
-            socket.send(JSON.stringify({type: "agent", instructions: AgentTexts.Instructions, tools: AgentTexts.Tools}))
+        const sendAgent = () => socket.send(JSON.stringify({
+            type: "agent", instructions: AgentTexts.Instructions, tools: AgentTexts.Tools,
+            automation: this.#automation, refresh: !server && import.meta.env.DEV
+        }))
         socket.onopen = () => {
             if (server) {
                 socket.send(JSON.stringify({type: "hello", token: this.#token.match({none: () => null, some: ({token}) => token})}))
@@ -165,7 +189,11 @@ export class AgentConnection {
                 return
             }
             if (!isToolCall(request)) {return}
-            const {text, isError} = await this.#callTool(request.name, request.arguments)
+            if (request.name !== "refresh_studio") {this.#running++}
+            const result = await Promises.tryCatch(this.#callTool(request.name, request.arguments))
+            if (request.name !== "refresh_studio") {this.#running--}
+            const {text, isError} = result.status === "resolved" ? result.value : failure(Errors.toString(result.error))
+            if (socket.readyState !== WebSocket.OPEN) {return}
             socket.send(JSON.stringify({type: "tool-result", id: request.id, text, isError}))
         }
         socket.onclose = () => {
@@ -188,6 +216,12 @@ export class AgentConnection {
     }
 
     async #callTool(name: string, args: unknown): Promise<AgentToolResult> {
+        if (name === "refresh_studio") {
+            if (!this.#automation || !import.meta.env.DEV) {return failure("Enable local automation in development Studio.")}
+            const {DevReload} = await import("@/service/DevReload")
+            return DevReload.requestAgentRefresh() ? ok("Refresh queued. Check agent_status and get_context before editing.")
+                : failure("Refresh unavailable. End active tasks and check playback, recording and sample edits.")
+        }
         if (name !== "begin_task" && name !== "end_task" && !this.#cancelled && this.#task.isEmpty()) {
             this.#beginTask(AgentConnection.ReadingTitle)
         }

@@ -111,7 +111,7 @@ export namespace AgentConnectDialog {
         )
         const localPanel: HTMLElement = (
             <div className="panel">
-                <span className="note">Runs on this computer, nothing leaves it.</span>
+                <span className="note">All local agents share the open project. Disconnect to stop access.</span>
                 <label>Run this once in your terminal</label>
                 <div className="row">
                     {localField}
@@ -151,6 +151,12 @@ export namespace AgentConnectDialog {
                     buttons={[
                         {text: "Done", onClick: handler => handler.close()},
                         {
+                            text: "Connect Local + Auto-Refresh", onClick: handler => {
+                                connection.connect("local", true)
+                                handler.close()
+                            }
+                        },
+                        {
                             text: "Connect", primary: true, onClick: handler => {
                                 connection.connect(mode.getValue())
                                 handler.close()
@@ -158,7 +164,8 @@ export namespace AgentConnectDialog {
                         }
                     ]}>
                 <div className={className}>
-                    <p>An AI agent like Claude Code writes and runs scripts in this studio.</p>
+                    <p>Agents can run scripts in the open project. Connect Local + Auto-Refresh lets local agents
+                        reconnect this tab on reload and refresh it for development updates.</p>
                     <RadioGroup lifecycle={lifecycle}
                                 className="mode"
                                 model={mode}

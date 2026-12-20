@@ -59,6 +59,21 @@ const catalog = [
         }
     ]
 
+const controls = [
+    {name: "agent_status", description: "Check relay, local development server and Studio connection without opening a task.",
+        inputSchema: {type: "object", properties: {}}},
+    {name: "refresh_studio", description: "Queue a safe development reload in an opted-in tab after end_task. Check agent_status for a new connection ID before editing.",
+        inputSchema: {type: "object", properties: {}}}
+]
+const status = async () => {
+    const development = await fetch("http://127.0.0.1:8082/__opendaw-dev-revision", {
+        signal: AbortSignal.timeout(2000), redirect: "error"
+    }).then(response => response.ok ? response.json() : {http: response.status}).then(value =>
+        ({http: value.http, generation: value.generation, revision: value.revision})).catch(() => "unavailable")
+    const snapshot = {port, development, connected: agent !== null, connectionId: agent?.id,
+        automation: agent?.automation === true, refreshSupported: agent?.refresh === true, pending: pending.size}
+    return {content: [{type: "text", text: JSON.stringify(snapshot)}], isError: false}
+}
 const notConnected = "No studio connected. Ask the user to connect the studio: openDAW menu > Connect Agent."
 let studio = null
 let agent = null
@@ -135,7 +150,7 @@ const listen = () => {
         socket.on("message", data => {
             const message = JSON.parse(String(data))
             if (message.type === "agent") {
-                agent = {instructions: message.instructions, tools: message.tools}
+                agent = {id: randomUUID(), automation: message.automation, refresh: message.refresh, instructions: message.instructions, tools: message.tools}
                 toolsChanged()
             } else if (message.type === "tool-result") {
                 const resolve = pending.get(message.id)
@@ -154,7 +169,11 @@ const listen = () => {
     })
 }
 listen()
-const callTool = ({name, arguments: args}) => new Promise(resolve => {
+const callTool = ({name, arguments: args}) => name === "agent_status" ? status() : new Promise(resolve => {
+    if (name === "refresh_studio" && (!agent?.automation || !agent?.refresh || pending.size > 0)) {
+        resolve(unavailable("Refresh needs an idle Studio with local automation enabled. Check agent_status."))
+        return
+    }
     if (agent === null || studio?.readyState !== WebSocket.OPEN) {
         resolve({text: notConnected, isError: true})
         return
@@ -176,7 +195,7 @@ const handle = async ({method, params}) => {
         case "ping":
             return {}
         case "tools/list":
-            return {tools: agent?.tools ?? catalog}
+            return {tools: [...(agent?.tools ?? catalog), ...controls]}
         case "tools/call":
             return owner ? callTool(params) : forward(params)
         default:

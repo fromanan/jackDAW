@@ -27,15 +27,19 @@ test("cold discovery, competing clients and Studio reconnect", {timeout: 15000},
     }
     const primary = start()
     const catalog = (await primary("tools/list")).tools
-    assert.deepEqual(catalog.map(tool => tool.name), ["get_api", "run_script", "begin_task", "end_task", "get_context"])
+    assert.deepEqual(catalog.map(tool => tool.name), ["get_api", "run_script", "begin_task", "end_task", "get_context",
+        "agent_status", "refresh_studio"])
     const secondary = start()
     const read = client => client("tools/call", {name: "get_context"})
     assert.match((await read(secondary)).content[0].text, /No studio/)
-    const connect = async () => {
+    const status = async () => JSON.parse((await secondary("tools/call", {name: "agent_status"})).content[0].text)
+    const refresh = () => secondary("tools/call", {name: "refresh_studio"})
+    assert.equal((await status()).connected, false)
+    const connect = async (automation = false) => {
         const socket = new WebSocket(`ws://127.0.0.1:${port}`)
         context.after(() => socket.terminate())
         await once(socket, "open")
-        socket.send(JSON.stringify({type: "agent", tools: catalog}))
+        socket.send(JSON.stringify({type: "agent", tools: catalog.slice(0, 5), automation, refresh: true}))
         socket.on("message", data => {
             const {id, name} = JSON.parse(String(data))
             socket.send(JSON.stringify({type: "tool-result", id, text: name}))
@@ -46,9 +50,14 @@ test("cold discovery, competing clients and Studio reconnect", {timeout: 15000},
     }
     const first = await connect()
     assert.equal((await read(secondary)).content[0].text, "get_context")
+    const before = await status()
+    assert.equal(before.connected, true)
+    assert.equal((await refresh()).isError, true)
     first.close()
     await once(first, "close")
     assert.equal((await read(primary)).isError, true)
-    await connect()
+    await connect(true)
+    assert.notEqual((await status()).connectionId, before.connectionId)
+    assert.equal((await refresh()).content[0].text, "refresh_studio")
     assert.equal((await read(secondary)).content[0].text, "get_context")
 })
