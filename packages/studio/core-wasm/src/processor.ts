@@ -7,6 +7,7 @@
 // engine's shared memory here. Recording, note signals, clip launching, monitoring and frozen audio are
 // honest no-ops for now — the transport state simply never reports them active.
 import "./worklet-scope" // MUST be first: shims `self`/`location` for inlined worker glue
+import {RenderView} from "./RenderView"
 import {Exec, int, Nullable, panic, SyncStream, Terminable, Terminator, tryCatch, UUID} from "@opendaw/lib-std"
 import {AudioAnalyser, AudioData, LowBandAnalyser, PcmData, ppqn, QuantumClock, RenderQuantum} from "@opendaw/lib-dsp"
 import {Communicator, Messenger} from "@opendaw/lib-runtime"
@@ -62,6 +63,11 @@ const MonitorChannels = 16 // matches the engine's MONITOR_CHANNELS and Monitori
 
 class WasmEngineProcessor extends AudioWorkletProcessor {
     readonly #terminator: Terminator = new Terminator()
+    readonly #leftView = new RenderView()
+    readonly #rightView = new RenderView()
+    readonly #chLeftView = new RenderView()
+    readonly #chRightView = new RenderView()
+    readonly #stagingView = new RenderView()
     readonly #memory: WebAssembly.Memory
     readonly #fetchSample: boolean
     readonly #engine: EngineExports
@@ -453,7 +459,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         if (monitoring.length > 0) {
             const input = inputs[0] ?? []
             const inputPtr = engine.monitor_input_ptr()
-            const staging = new Float32Array(this.#memory.buffer, inputPtr, MonitorChannels * RenderQuantum)
+            const staging = this.#stagingView.get(this.#memory.buffer, inputPtr, MonitorChannels * RenderQuantum)
             staging.fill(0.0)
             for (const {channels} of monitoring) {
                 for (const channel of channels) {
@@ -481,13 +487,13 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         const frames = mainOutput[0].length // the render quantum (128)
         const buffer = this.#memory.buffer // re-read each block: talc may have grown the buffer
         const pointer = engine.output_ptr()
-        const left = new Float32Array(buffer, pointer, frames)
-        const right = new Float32Array(buffer, pointer + frames * Float32Array.BYTES_PER_ELEMENT, frames)
+        const left = this.#leftView.get(buffer, pointer, frames)
+        const right = this.#rightView.get(buffer, pointer + frames * Float32Array.BYTES_PER_ELEMENT, frames)
         mainOutput[0].set(left)
         if (mainOutput.length > 1) {mainOutput[1].set(right)}
         const analysisPointer = engine.analysis_ptr()
-        const chLeft = new Float32Array(buffer, analysisPointer, frames)
-        const chRight = new Float32Array(buffer, analysisPointer + frames * Float32Array.BYTES_PER_ELEMENT, frames)
+        const chLeft = this.#chLeftView.get(buffer, analysisPointer, frames)
+        const chRight = this.#chRightView.get(buffer, analysisPointer + frames * Float32Array.BYTES_PER_ELEMENT, frames)
         this.#peaks.process(chLeft, chRight)
         if (this.#spectrumActive || this.#waveformActive) {
             this.#analyser.process(chLeft, chRight, 0, RenderQuantum)
