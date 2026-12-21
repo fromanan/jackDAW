@@ -45,6 +45,12 @@ export namespace AudioHealth {
             return state.samples >= 3
         }
     }
+    const burst = (before: Nullable<number>, after: Nullable<number>): boolean =>
+        !isNull(before) && !isNull(after) && Number.isSafeInteger(before) && Number.isSafeInteger(after)
+        && before >= 0 && after - before >= 3
+    export const pressureSpike = (elapsed: number, previousUnderruns: Nullable<number>, underruns: Nullable<number>,
+                                  previousGaps: Nullable<number>, gaps: Nullable<number>): boolean =>
+        elapsed >= 0 && elapsed < 3000 && (burst(previousUnderruns, underruns) || burst(previousGaps, gaps))
     export const monitor = () => {
         const events: Array<number> = []
         const state = {last: -1, time: -1, playing: false, warned: false}

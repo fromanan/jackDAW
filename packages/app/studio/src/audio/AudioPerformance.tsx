@@ -52,8 +52,9 @@ export namespace AudioPerformance {
         if (isNotNull(health)) {
             const automatic = enabled() && !entry.recording && !service.screenRecorder.recording.getValue()
             health.adaptive = automatic
-            if (automatic && entry.playing && previous?.playing && isNotNull(stats) && isNotNull(previous.stats)
-                && entry.timeMs - previous.timeMs < 3000 && stats.underrunEvents - previous.stats.underrunEvents >= 3) {
+            if (automatic && entry.playing && previous?.playing && AudioHealth.pressureSpike(
+                entry.timeMs - previous.timeMs, previous.stats?.underrunEvents ?? null, stats?.underrunEvents ?? null,
+                previous.render?.pcmGaps ?? null, entry.render?.pcmGaps ?? null)) {
                 state.until = entry.timeMs + 5000
             }
             health.pressure = entry.playing && automatic && entry.timeMs < state.until

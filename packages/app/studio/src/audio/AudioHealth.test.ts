@@ -6,6 +6,18 @@ describe("audio output policy", () => {
         expect([null, "0", "bad", "8", "20", "40"].map(value => AudioHealth.profile(value).ms))
             .toEqual([8, 20, 20, 8, 20, 40])
     })
+    it("detects buffered gaps independently of browser underruns without double counting", () => {
+        expect(AudioHealth.pressureSpike(1000, null, null, 10, 13)).toBe(true)
+        expect(AudioHealth.pressureSpike(1000, 4, 4, 1, 5)).toBe(true)
+        expect(AudioHealth.pressureSpike(1000, 4, 7, null, null)).toBe(true)
+        expect(AudioHealth.pressureSpike(1000, 4, 6, 7, 9)).toBe(false)
+    })
+    it("ignores stale samples, new counters and resets", () => {
+        expect(AudioHealth.pressureSpike(3000, 0, 6, 0, 8)).toBe(false)
+        expect(AudioHealth.pressureSpike(-1, 0, 6, 0, 8)).toBe(false)
+        expect(AudioHealth.pressureSpike(1000, null, 6, null, 8)).toBe(false)
+        expect(AudioHealth.pressureSpike(1000, 6, 0, 8, 0)).toBe(false)
+    })
     it("requires three consecutive high readings from a running context", () => {
         const check = AudioHealth.latencyMonitor()
         const samples = [48, 25, 48, null, 48, NaN, 48, 48, 48, 48, 48, 48, 24]
