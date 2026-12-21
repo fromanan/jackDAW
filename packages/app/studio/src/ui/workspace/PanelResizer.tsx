@@ -1,3 +1,5 @@
+import {PanelSizes} from "./PanelSizes"
+import {PanelType} from "./PanelType"
 import css from "./PanelResizer.sass?inline"
 import {clamp, isDefined, Lifecycle, Option} from "@opendaw/lib-std"
 import {Dragging, Html} from "@opendaw/lib-dom"
@@ -46,7 +48,21 @@ export const PanelResizer = ({lifecycle, orientation, siblings, panelContents, t
         const beginSizeB = next.size
         const sumSize = curr.size + next.size
         const sumFlex = currConstrains.flex + nextConstrains.flex
+        const initial = currConstrains.flex
+        const apply = (first: number) => {
+            currConstrains.flex = first
+            nextConstrains.flex = sumFlex - first
+            curr.style.flexGrow = String(first)
+            next.style.flexGrow = String(nextConstrains.flex)
+        }
         return Option.wrap({
+            cancel: () => apply(initial),
+            approve: () => {
+                if (next.content.type !== "panel" || sumFlex <= 0) {return}
+                const share = nextConstrains.flex / sumFlex
+                if (next.content.panelType === PanelType.ContentEditor) {PanelSizes.save("editor", share)}
+                if (next.content.panelType === PanelType.Mixer) {PanelSizes.save("mixer", share)}
+            },
             update: (event: Dragging.Event): void => {
                 const minSizeA = currConstrains.minSize
                 const minSizeB = nextConstrains.minSize
@@ -55,12 +71,7 @@ export const PanelResizer = ({lifecycle, orientation, siblings, panelContents, t
                 const delta = event[direction.pointer] - beginPointer
                 const sizeA = clamp(beginSizeA + delta, Math.max(minSizeA, sumSize - maxSizeB), Math.min(maxSizeA, sumSize - minSizeB))
                 const sizeB = clamp(beginSizeB - delta, Math.max(minSizeB, sumSize - maxSizeA), Math.min(maxSizeB, sumSize - minSizeA))
-                const flexA = sizeA / sumSize * sumFlex
-                const flexB = sizeB / sumSize * sumFlex
-                currConstrains.flex = flexA
-                nextConstrains.flex = flexB
-                curr.style.flexGrow = flexA.toString()
-                next.style.flexGrow = flexB.toString()
+                apply(sizeA / (sizeA + sizeB) * sumFlex)
             }
         })
     }))

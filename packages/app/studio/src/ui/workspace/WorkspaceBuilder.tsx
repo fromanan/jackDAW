@@ -37,6 +37,7 @@ export namespace WorkspaceBuilder {
                             <div className="fill"/>
                         </section>
                     )
+                    if (content.constrains.type === "flex") {section.style.flexGrow = String(content.constrains.flex)}
                     const children: Array<ContentGlue> = []
                     for (const [curr, next] of Iterables.pairWise(content.contents)) {
                         build(section, children, curr, next, content.orientation)

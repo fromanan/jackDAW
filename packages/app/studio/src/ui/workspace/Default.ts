@@ -1,3 +1,4 @@
+import {PanelSizes} from "./PanelSizes"
 import {PanelState} from "@/ui/workspace/PanelState.ts"
 import {PanelType} from "@/ui/workspace/PanelType.ts"
 import {Workspace} from "./Workspace.ts"
@@ -81,6 +82,9 @@ const editorScreen = (screenName: string, panelName: string, icon: IconSymbol, p
     }
 })
 
+const editorShare = PanelSizes.read("editor", 1 / 3)
+const mixerShare = PanelSizes.read("mixer", 2 / 7)
+
 export const DefaultWorkspace = Object.freeze({
     "dashboard": {
         name: "Dashboard",
@@ -113,26 +117,26 @@ export const DefaultWorkspace = Object.freeze({
                             name: "Timeline",
                             icon: IconSymbol.Timeline,
                             panelType: PanelType.Timeline,
-                            constrains: {type: "flex", minSize: 94, flex: 2}
+                            constrains: {type: "flex", minSize: 94, flex: 3 * (1 - editorShare)}
                         }),
                         PanelState.create({
                             type: "panel",
                             name: "Editor",
                             icon: IconSymbol.Pencil,
                             panelType: PanelType.ContentEditor,
-                            constrains: {type: "flex", minSize: 248, flex: 1},
+                            constrains: {type: "flex", minSize: 248, flex: 3 * editorShare},
                             minimized: true
                         }),
                         DevicesPanel
                     ],
-                    constrains: {type: "flex", minSize: 0, flex: 1}
+                    constrains: {type: "flex", minSize: 0, flex: (1 - mixerShare) * 1.4}
                 },
                 PanelState.create({
                     type: "panel",
                     name: "Mixer",
                     icon: IconSymbol.Mixing,
                     panelType: PanelType.Mixer,
-                    constrains: {type: "flex", minSize: 20, maxSize: 640, flex: 0.4},
+                    constrains: {type: "flex", minSize: 160, maxSize: 960, flex: mixerShare * 1.4},
                     minimized: true
                 })
             ],

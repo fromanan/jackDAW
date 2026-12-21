@@ -7,7 +7,7 @@ component
   display: flex
   flex-direction: column
   row-gap: 1px
-  container-type: inline-size
+  container-type: size
 
   > div.channel-strips-wrapper
     display: flex
@@ -21,26 +21,20 @@ component
       width: max-content
       padding: 0.5em
       display: grid
-      grid-template-rows: var(--group-rail-height, 0px) auto auto auto auto auto auto 40px 1fr auto
+      grid-template-rows: var(--group-rail-height, 0px) auto auto auto auto auto auto clamp(32px, 5cqh, 56px) 1fr auto
       grid-auto-flow: column dense
       justify-content: safe center
-      --mixer-row-gap: 4px
+      --strip-width: clamp(96px, 16cqw, 224px)
+      --strip-label: clamp(11px, calc(8px + 0.45cqw + 0.25cqh), 16px)
+      --strip-cell: clamp(16px, 2.4cqh, 32px)
+      --mixer-row-gap: clamp(3px, 0.55cqh, 8px)
+      font-size: clamp(14px, calc(10px + 0.5cqh + 0.35cqw), 22px)
       row-gap: var(--mixer-row-gap)
-      column-gap: 8px
-
-      @container (min-width: 600px)
-        --strip-width: clamp(100px, 15cqw, 220px)
-        --strip-label: 12px
-        padding-inline: clamp(12px, 1.5cqw, 28px)
-        column-gap: clamp(8px, 0.8cqw, 16px)
-
-      @media (min-height: 950px)
-        @container (min-width: 600px)
-          --strip-cell: 24px
-          --mixer-row-gap: 6px
+      padding-inline: clamp(8px, 1.5cqw, 28px)
+      column-gap: clamp(6px, 0.8cqw, 16px)
 
       &:has(> [data-unit]:nth-child(n+8))
-        --strip-width: clamp(84px, 9cqw, 144px)
+        --strip-width: clamp(92px, 9cqw, 168px)
 
       > [data-unit]
         grid-row: 2 / 11
