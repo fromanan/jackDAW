@@ -1,3 +1,4 @@
+import {LibraryMemory} from "./LibraryMemory"
 import {isDefined, Optional, panic} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 
@@ -10,7 +11,8 @@ export namespace LibraryCache {
         trim()
     }
     const trim = (): void => {
-        while (stats.ramBytes > budget.bytes && recent.size > 0) {
+        const limit = budget.bytes * LibraryMemory.scale()
+        while (stats.ramBytes > limit && recent.size > 0) {
             const first = recent.entries().next()
             if (first.done) {return}
             const [url, data] = first.value
@@ -19,7 +21,7 @@ export namespace LibraryCache {
         }
     }
     const remember = (url: string, bytes: ArrayBuffer): void => {
-        if (bytes.byteLength > budget.bytes) {return}
+        if (bytes.byteLength > budget.bytes * LibraryMemory.scale()) {return}
         stats.ramBytes -= recent.get(url)?.byteLength ?? 0
         recent.delete(url)
         recent.set(url, bytes.slice(0))
@@ -39,6 +41,7 @@ export namespace LibraryCache {
     }
 
     export const preset = async (url: string): Promise<Optional<ArrayBuffer>> => {
+        trim()
         const bytes = recent.get(url)
         if (isDefined(bytes)) {
             stats.hits++

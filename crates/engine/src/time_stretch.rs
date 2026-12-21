@@ -22,7 +22,7 @@ use alloc::vec::Vec;
 use dsp::ppqn::pulses_to_seconds;
 use engine_env::audio_buffer::AudioBuffer;
 use engine_env::block::Block;
-use math::{round, Pcm};
+use math::round;
 
 const VOICE_FADE_DURATION: f64 = 0.020;
 const LOOP_FADE_DURATION: f64 = 0.010;
@@ -126,7 +126,7 @@ impl Voice {
         }
     }
 
-    fn process<T: Pcm>(&mut self, source: &Source<T>, output: &mut AudioBuffer, buffer_start: usize, buffer_count: usize, fading_gain: &[f32]) {
+    fn process<T: math::Plane + ?Sized>(&mut self, source: &Source<T>, output: &mut AudioBuffer, buffer_start: usize, buffer_count: usize, fading_gain: &[f32]) {
         match self {
             Voice::Once(voice) => voice.process(source, output, buffer_start, buffer_count, fading_gain),
             Voice::Repeat(voice) => voice.process(source, output, buffer_start, buffer_count, fading_gain),
@@ -136,9 +136,9 @@ impl Voice {
 }
 
 /// The source planes a voice reads, threaded in per call (the voices are stateless about the buffer identity).
-pub(crate) struct Source<'a, T> {
-    pub(crate) left: &'a [T],
-    pub(crate) right: &'a [T],
+pub(crate) struct Source<'a, T: ?Sized> {
+    pub(crate) left: &'a T,
+    pub(crate) right: &'a T,
     pub(crate) num_frames: usize
 }
 
@@ -216,15 +216,15 @@ impl Fade {
 /// Linear interpolation of a planar source at a fractional frame, or `None` when out of `[0, num_frames - 1)`
 /// (TS `readInt >= 0 && readInt < numberOfFrames - 1`). Truncation matches the TS `readPosition | 0`.
 #[inline]
-fn read_interp<T: Pcm>(buffer: &[T], num_frames: usize, position: f64) -> Option<f32> {
+fn read_interp<T: math::Plane + ?Sized>(buffer: &T, num_frames: usize, position: f64) -> Option<f32> {
     let read_int = position as i64;
     if read_int < 0 || (read_int as usize) >= num_frames.saturating_sub(1) {
         return None;
     }
     let index = read_int as usize;
     let alpha = (position - read_int as f64) as f32;
-    let here = buffer[index].to_f32();
-    Some(here + alpha * (buffer[index + 1].to_f32() - here))
+    let here = buffer.at(index);
+    Some(here + alpha * (buffer.at(index + 1) - here))
 }
 
 /// Plays a segment once, no looping: read start -> segment end, then silence (TS `OnceVoice`).
@@ -245,7 +245,7 @@ impl OnceVoice {
         self.fade.start_fade_out(block_offset);
     }
 
-    fn process<T: Pcm>(&mut self, source: &Source<T>, output: &mut AudioBuffer, buffer_start: usize, buffer_count: usize, fading_gain: &[f32]) {
+    fn process<T: math::Plane + ?Sized>(&mut self, source: &Source<T>, output: &mut AudioBuffer, buffer_start: usize, buffer_count: usize, fading_gain: &[f32]) {
         if self.fade.state == VoiceState::Done {
             return;
         }
@@ -305,7 +305,7 @@ impl RepeatVoice {
         self.fade.start_fade_out(block_offset);
     }
 
-    fn process<T: Pcm>(&mut self, source: &Source<T>, output: &mut AudioBuffer, buffer_start: usize, buffer_count: usize, fading_gain: &[f32]) {
+    fn process<T: math::Plane + ?Sized>(&mut self, source: &Source<T>, output: &mut AudioBuffer, buffer_start: usize, buffer_count: usize, fading_gain: &[f32]) {
         if self.fade.state == VoiceState::Done {
             return;
         }
@@ -382,7 +382,7 @@ impl PingpongVoice {
         self.fade.start_fade_out(block_offset);
     }
 
-    fn process<T: Pcm>(&mut self, source: &Source<T>, output: &mut AudioBuffer, buffer_start: usize, buffer_count: usize, fading_gain: &[f32]) {
+    fn process<T: math::Plane + ?Sized>(&mut self, source: &Source<T>, output: &mut AudioBuffer, buffer_start: usize, buffer_count: usize, fading_gain: &[f32]) {
         if self.fade.state == VoiceState::Done {
             return;
         }
@@ -476,7 +476,7 @@ impl TimeStretchSequencer {
     /// come from the `AudioTimeStretchBox`; `fading_gain` is the region fade envelope for this cycle, indexed by
     /// the within-cycle sample. `engine_rate`/`file_rate` are the output and source sample rates.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn process<T: Pcm>(
+    pub(crate) fn process<T: math::Plane + ?Sized>(
         &mut self,
         output: &mut AudioBuffer,
         source: &Source<T>,
@@ -551,7 +551,7 @@ impl TimeStretchSequencer {
     /// crossfades with the next region's fade-in) or past a transport stop (so a pause does not hard-cut). Renders
     /// `[buffer_start, buffer_start + buffer_count)`; `fading_gain` is a unity buffer of at least that length (the
     /// voices' own fade-out shapes the ramp). Returns whether any voice is still sounding (drive again next block).
-    pub(crate) fn render_release<T: Pcm>(&mut self, source: &Source<T>, output: &mut AudioBuffer, buffer_start: usize, buffer_count: usize, fading_gain: &[f32]) -> bool {
+    pub(crate) fn render_release<T: math::Plane + ?Sized>(&mut self, source: &Source<T>, output: &mut AudioBuffer, buffer_start: usize, buffer_count: usize, fading_gain: &[f32]) -> bool {
         for voice in &mut self.voices {
             if !voice.is_fading_out() {
                 voice.start_fade_out(0);
@@ -570,7 +570,7 @@ impl TimeStretchSequencer {
     /// The OnceVoice maintenance pass (TS lines 82-130): fade out voices that reached their segment end, and,
     /// when looping is needed to fill the remaining output, replace them with a looping voice.
     #[allow(clippy::too_many_arguments)]
-    fn maintain_once_voices<T: Pcm>(
+    fn maintain_once_voices<T: math::Plane + ?Sized>(
         &mut self, source: &Source<T>, transients: &[f64], warp: &[(f64, f64)], mode: TransientPlayMode,
         effective_playback_rate: f64, waveform_offset: f64, bpm: f32, engine_rate: f32, file_rate: f32, buffer_count: usize
     ) {
@@ -619,7 +619,7 @@ impl TimeStretchSequencer {
     /// TS `#handleTransientBoundary`: continue a voice across the boundary when drift is small (so transients
     /// already in flight aren't re-attacked), else fade everything and spawn a fresh voice at the new segment.
     #[allow(clippy::too_many_arguments)]
-    fn handle_transient_boundary<T: Pcm>(
+    fn handle_transient_boundary<T: math::Plane + ?Sized>(
         &mut self, source: &Source<T>, transients: &[f64], warp: &[(f64, f64)], mode: TransientPlayMode,
         playback_rate: f64, waveform_offset: f64, bpm: f32, engine_rate: f32, file_rate: f32,
         transient_index: i32, transient_seconds: f64, file_seconds_start: f64

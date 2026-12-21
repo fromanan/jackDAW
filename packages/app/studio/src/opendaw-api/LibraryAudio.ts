@@ -3,7 +3,7 @@ import {AudioData, WavFile} from "@opendaw/lib-dsp"
 import {isDefined, Procedure, unitValue} from "@opendaw/lib-std"
 import {Workers} from "@opendaw/studio-core"
 import {Promises} from "@opendaw/lib-runtime"
-import {OpenDAWHeaders} from "./OpenDAWHeaders"
+import {ResumableAudio} from "./ResumableAudio"
 
 export namespace LibraryAudio {
     const network = new AssetQueue(Math.min(6, Math.max(2, Math.floor((globalThis.navigator?.hardwareConcurrency ?? 4) / 2))))
@@ -12,29 +12,8 @@ export namespace LibraryAudio {
     const sequence = {id: 0}
     export const stats = {bytes: 0, retries: 0, decodeMs: 0, networkMs: 0}
 
-    const request = async (url: string, progress: Procedure<unitValue>): Promise<ArrayBuffer> => {
-        const response = await fetch(url, {...OpenDAWHeaders, signal: AbortSignal.timeout(90000)})
-        if (!response.ok || !isDefined(response.body)) {throw new Error(`Audio download failed (${response.status})`)}
-        const size = Number(response.headers.get("Content-Length"))
-        const reader = response.body.getReader()
-        const chunks = new Array<Uint8Array<ArrayBuffer>>()
-        const state = {bytes: 0}
-        for (;;) {
-            const chunk = await reader.read()
-            if (chunk.done) {break}
-            const {buffer, byteOffset, byteLength} = chunk.value
-            chunks.push(buffer instanceof ArrayBuffer ? new Uint8Array(buffer, byteOffset, byteLength) : chunk.value.slice())
-            state.bytes += chunk.value.byteLength
-            if (size > 0) {progress(Math.min(1, state.bytes / size))}
-        }
-        if (state.bytes === 0) {throw new Error("Empty audio download")}
-        if (size > 0 && response.type === "basic" && !response.headers.has("Content-Encoding") && state.bytes !== size) {
-            throw new Error("Incomplete audio download")
-        }
-        stats.bytes += state.bytes
-        progress(1)
-        return new Blob(chunks).arrayBuffer()
-    }
+    const request = (url: string, progress: Procedure<unitValue>): Promise<ArrayBuffer> =>
+        ResumableAudio.download(url, progress, count => {stats.bytes += count}, AbortSignal.timeout(90000))
 
     const fetchWithRetry = async (url: string, progress: Procedure<unitValue>): Promise<ArrayBuffer> => {
         const start = performance.now()

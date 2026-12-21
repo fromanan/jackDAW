@@ -1,0 +1,183 @@
+import {isDefined, Procedure} from "@opendaw/lib-std"
+import type {SamplePage, SamplePageReply, SampleStream} from "@opendaw/studio-adapters"
+import type {EngineExports} from "./engine-exports"
+
+type PageApi = {
+    sample_stream_open(handle: number, frames: number, channels: number, rate: number, slots: number): number
+    sample_stream_pointer(handle: number): number
+    sample_stream_resize(handle: number, slots: number): number
+    sample_stream_promote(handle: number): number
+}
+
+const Header = 22
+const Frames = 16384
+
+type StreamEngine = Pick<EngineExports, "render"> & Partial<PageApi>
+
+export class SampleStreamReader {
+    static readonly #active = new WeakMap<StreamEngine, Set<SampleStreamReader>>()
+
+    static attach(engine: StreamEngine, memory: WebAssembly.Memory, handle: number,
+                  source: SampleStream, report: Procedure<string>): void {
+        const {sample_stream_open, sample_stream_pointer, sample_stream_resize, sample_stream_promote} = engine
+        if (!isDefined(sample_stream_open) || !isDefined(sample_stream_pointer)
+            || !isDefined(sample_stream_resize) || !isDefined(sample_stream_promote)) {
+            source.port.postMessage(-1)
+            source.port.close()
+            throw new Error("Engine does not support sample pages")
+        }
+        const address = sample_stream_open(handle, source.numberOfFrames, source.numberOfChannels, source.sampleRate, source.slots)
+        if (address === 0) {
+            source.port.postMessage(-1)
+            source.port.close()
+            report("Sample stream removed or unable to allocate its page cache")
+            return
+        }
+        const active = this.#active.get(engine) ?? new Set<SampleStreamReader>()
+        if (!this.#active.has(engine)) {
+            this.#active.set(engine, active)
+            const render = engine.render
+            const tick = {value: 0}
+            engine.render = () => {
+                render()
+                if (active.size > 0 && (++tick.value & 3) === 0) {active.forEach(SampleStreamReader.#tick)}
+            }
+        }
+        const reader = new SampleStreamReader(
+            {sample_stream_open, sample_stream_pointer, sample_stream_resize, sample_stream_promote},
+            memory, handle, source, report, active)
+        active.add(reader)
+    }
+
+    static #tick(reader: SampleStreamReader): void {reader.#pump()}
+
+    readonly #owners: Int32Array
+    readonly #pages: number
+    readonly #stride: number
+    readonly #recent: Set<number> = new Set()
+    #words = new Uint32Array(0)
+    #address = 0
+    #slots: number
+    #promotion = new Float32Array(0)
+    #promoting = false
+    readonly #failures = new Map<number, number>()
+    #next = 0
+    #closed = false
+
+    private constructor(
+        readonly api: PageApi,
+        readonly memory: WebAssembly.Memory,
+        readonly handle: number,
+        readonly source: SampleStream,
+        readonly report: Procedure<string>,
+        readonly active: Set<SampleStreamReader>
+    ) {
+        this.#slots = source.slots
+        this.#pages = Math.ceil(source.numberOfFrames / Frames)
+        this.#stride = source.numberOfChannels * Frames
+        this.#owners = new Int32Array(source.slots).fill(-1)
+        this.#refresh()
+        source.pages.forEach(page => this.#install(page))
+        source.port.onmessage = ({data}: MessageEvent<SamplePageReply>) => {
+            if (!this.#refresh()) {return}
+            if (data.type === "resize") {
+                const count = data.slots
+                if (count < this.#slots && count >= 4 && !this.#promoting) {
+                    this.api.sample_stream_resize(handle, count)
+                    this.#refresh()
+                }
+                return
+            }
+            this.#receive(data)
+        }
+    }
+
+    #refresh(): boolean {
+        if (this.#closed) {return false}
+        const address = this.api.sample_stream_pointer(this.handle) >>> 0
+        if (address === 0) {
+            this.#close()
+            return false
+        }
+        if (address !== this.#address || this.#words.buffer !== this.memory.buffer || this.#words[1] !== this.#slots) {
+            this.#address = address
+            this.#slots = new Uint32Array(this.memory.buffer, address, 2)[1]
+            this.#words = new Uint32Array(this.memory.buffer, address, Header + this.#slots + this.#pages)
+        }
+        return true
+    }
+
+    #pump(): void {
+        if (!this.#refresh() || this.#promoting) {return}
+        const words = this.#words
+        words[2]++
+        if (words[4] === 1 && this.#recent.size === 0) {
+            this.#promoting = true
+            this.source.port.postMessage(0)
+            return
+        }
+        const count = words[3]
+        for (let index = 0; index < count; index++) {
+            const page = words[6 + index]
+            this.#recent.add(page)
+            this.source.port.postMessage(page)
+        }
+        words[3] = 0
+    }
+
+    #receive(data: SamplePageReply): void {
+        if (data.type === "resize") {return}
+        this.#recent.delete(data.index)
+        if (data.type === "error") {
+            this.report(`Sample page ${data.index} failed: ${data.error}`)
+            if (this.#promoting) {return this.#close()}
+            const attempts = (this.#failures.get(data.index) ?? 0) + 1
+            this.#failures.set(data.index, attempts)
+            if (attempts < 3) {this.#words[Header + this.#slots + data.index] = 0}
+            return
+        }
+        this.#failures.delete(data.index)
+        if (!this.#promoting) {return this.#install(data)}
+        const {numberOfFrames, numberOfChannels} = this.source
+        if (this.#next === 0) {this.#promotion = new Float32Array(numberOfChannels * numberOfFrames)}
+        const first = data.index * Frames
+        const count = Math.min(Frames, numberOfFrames - first)
+        for (let channel = 0; channel < numberOfChannels; channel++) {
+            this.#promotion.set(data.samples.subarray(channel * Frames, channel * Frames + count), channel * numberOfFrames + first)
+        }
+        if (++this.#next < this.#pages) {
+            this.source.port.postMessage(this.#next)
+            return
+        }
+        const address = this.api.sample_stream_promote(this.handle) >>> 0
+        if (address > 0) {new Float32Array(this.memory.buffer, address, this.#promotion.length).set(this.#promotion)}
+        else {this.report("Sample does not fit in resident memory")}
+        this.#close()
+    }
+
+    #install({index, samples}: SamplePage): void {
+        const table = Header + this.#slots
+        const words = this.#words
+        let slot = 0
+        for (let candidate = 0; candidate < this.#slots; candidate++) {
+            const owner = this.#owners[candidate]
+            if (owner < 0) {slot = candidate; break}
+            if (owner === 0 || owner === this.#pages - 1) {continue}
+            if (slot === 0 || words[Header + candidate] < words[Header + slot]) {slot = candidate}
+        }
+        const previous = this.#owners[slot]
+        if (previous >= 0) {words[table + previous] = 0}
+        const pointer = this.#address + 4 * (table + this.#pages + slot * this.#stride)
+        new Float32Array(this.memory.buffer, pointer, this.#stride).set(samples)
+        this.#owners[slot] = index
+        words[Header + slot] = words[2]
+        words[table + index] = slot + 1
+    }
+
+    #close(): void {
+        this.#closed = true
+        this.active.delete(this)
+        this.source.port.postMessage(-1)
+        this.source.port.close()
+    }
+}

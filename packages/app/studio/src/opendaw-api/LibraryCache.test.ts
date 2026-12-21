@@ -28,3 +28,20 @@ it("enforces the preset memory limit and isolates returned buffers", async () =>
     expect(LibraryCache.stats.ramBytes).toBe(0)
     LibraryCache.configure(16)
 })
+
+it("drops RAM copies under heap pressure and repopulates after recovery", async () => {
+    const memory = {usedJSHeapSize: 1, jsHeapSizeLimit: 100}
+    vi.stubGlobal("performance", {memory, now: performance.now.bind(performance)})
+    const match = vi.fn(async () => new Response("pcm"))
+    vi.stubGlobal("caches", {open: async () => ({match})})
+    await LibraryCache.preset("strings")
+    expect(LibraryCache.stats.ramBytes).toBe(3)
+    memory.usedJSHeapSize = 90
+    await LibraryCache.preset("strings")
+    expect(LibraryCache.stats.ramBytes).toBe(0)
+    memory.usedJSHeapSize = 10
+    await LibraryCache.preset("strings")
+    expect(LibraryCache.stats.ramBytes).toBe(3)
+    LibraryCache.configure(0)
+    LibraryCache.configure(16)
+})

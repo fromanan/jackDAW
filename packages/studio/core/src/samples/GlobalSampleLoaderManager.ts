@@ -1,4 +1,4 @@
-import {ByteArrayInput, int, Option, Progress, SortedSet, Terminable, UUID} from "@opendaw/lib-std"
+import {ByteArrayInput, int, isDefined, Option, Progress, SortedSet, Terminable, UUID} from "@opendaw/lib-std"
 import {DefaultSampleLoader} from "./DefaultSampleLoader"
 import {SampleProvider} from "./SampleProvider"
 import {SampleLoader, SampleLoaderManager, SampleMetaData, SampleRetention} from "@opendaw/studio-adapters"
@@ -131,11 +131,7 @@ export class GlobalSampleLoaderManager implements SampleLoaderManager, SamplePro
                 this.#cache.add({uuid, data: Option.wrap(data), info: AudioInfo.of(data), peaks, meta})
                 loader.setLoaded(data, peaks, meta)
             }, fetch)
-            : SampleStorage.get().loadStored(uuid).then(([pcm, peaks, meta]) => {
-                const info = AudioInfo.of(pcm)
-                this.#cache.add({uuid, data: Option.None, info, peaks, meta})
-                loader.setStored(info, peaks, meta, Option.wrap(pcm))
-            }, fetch)
+            : this.#readStored(loader).catch(fetch)
         const promise = stored.catch((error: unknown) => {
             console.warn("Unexpected error loading sample:", error)
             loader.setError(error instanceof Error ? error.message : String(error), error)
@@ -143,6 +139,24 @@ export class GlobalSampleLoaderManager implements SampleLoaderManager, SamplePro
             if (entry.promise === promise) {this.#pending.removeByKey(uuid)}
         }))
         this.#pending.add({uuid, promise})
+    }
+
+    async #readStored(loader: DefaultSampleLoader): Promise<void> {
+        const {uuid} = loader
+        const storage = SampleStorage.get()
+        if (isDefined(storage.loadPageInfo)) {
+            const page = await storage.loadPageInfo(uuid)
+            if (page.nonEmpty()) {
+                const [{info}, peaks, meta] = page.unwrap()
+                this.#cache.add({uuid, data: Option.None, info, peaks, meta})
+                loader.setStored(info, peaks, meta, Option.None)
+                return
+            }
+        }
+        const [pcm, peaks, meta] = await storage.loadStored(uuid)
+        const info = AudioInfo.of(pcm)
+        this.#cache.add({uuid, data: Option.None, info, peaks, meta})
+        loader.setStored(info, peaks, meta, Option.wrap(pcm))
     }
 
     #restore(uuid: UUID.Bytes): Promise<PcmData> {

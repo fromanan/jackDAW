@@ -69,14 +69,20 @@ impl ConvolverDevice {
         }
         let Some(sample) = abi::resolve_sample(handle) else { return };
         let stereo = sample.channel_count > 1;
-        abi::with_planes!(sample, |left, right| {
+        fn load<T: math::Pcm>(state: &mut ConvolverState, sample: abi::SampleRef, left: &[T], right: &[T], stereo: bool) {
             if state.reload {
                 let ratio = if sample.sample_rate > 0.0 { sample.sample_rate / state.sample_rate } else { 1.0 };
                 state.convolver.begin_load(left, right, stereo, state.normalize, state.reverse, ratio);
                 state.reload = false;
             }
             state.convolver.load_step(left, right, LOAD_BUDGET);
-        });
+        }
+        match sample.view() {
+            abi::SampleView::F32 {left, right} => load(state, sample, left, right, stereo),
+            abi::SampleView::I16 {left, right} => load(state, sample, left, right, stereo),
+            #[cfg(target_family = "wasm")]
+            abi::SampleView::Stream {left, ..} => left.require_resident()
+        }
     }
 
     fn sample_changed(state: &mut ConvolverState, id: u32, sample: Option<u32>) {

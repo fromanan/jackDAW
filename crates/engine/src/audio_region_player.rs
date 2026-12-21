@@ -27,7 +27,7 @@ use engine_env::event_receiver::EventReceiver;
 use engine_env::process_info::ProcessInfo;
 use engine_env::processor::Processor;
 use math::curve::normalized_at;
-use math::{db_to_gain, Pcm};
+use math::db_to_gain;
 use alloc::vec::Vec;
 use value::region::locate_loops;
 use boxgraph::address::Uuid;
@@ -506,8 +506,8 @@ fn play_region(region: &AudioRegion, from: f64, to: f64, block: &Block,
 /// transpose (pitch), summing into `output` with gain + fade envelope. Streams continuously; only
 /// re-primes at a discontinuity. Pitch compensates the source-vs-engine sample-rate ratio.
 #[allow(clippy::too_many_arguments)]
-fn play_signalsmith<T: Pcm>(player: &mut SignalsmithStretch, region: &AudioRegion, config: &SignalsmithConfig,
-                    left: &[T], right: &[T], source_rate: f32, from: f64, to: f64, block: &Block, engine_rate: f32, tempo_map: &TempoMap,
+fn play_signalsmith<T: math::Plane + ?Sized>(player: &mut SignalsmithStretch, region: &AudioRegion, config: &SignalsmithConfig,
+                    left: &T, right: &T, source_rate: f32, from: f64, to: f64, block: &Block, engine_rate: f32, tempo_map: &TempoMap,
                     signalsmith_releases: &mut Vec<SignalsmithRelease>, signalsmith_templates: &mut Vec<(Uuid, SignalsmithRelease)>, output: &mut AudioBuffer) {
     let pulses = block.p1 - block.p0;
     if pulses <= 0.0 { return; }
@@ -650,7 +650,7 @@ fn fill_fading_gain(buffer: &mut [f32], region: &AudioRegion, result_start: f64,
 
 /// Render ONE fade-out tail into `[block.s0, block.s1)` over the given source planes, advancing its read + ramp.
 /// Returns whether the tail survives (gain not yet 0 and not run off the source end) — the testable core.
-fn render_one_tail<T: Pcm>(tail: &mut ReleaseTail, left: &[T], right: &[T], output: &mut AudioBuffer, block: &Block) -> bool {
+fn render_one_tail<T: math::Plane + ?Sized>(tail: &mut ReleaseTail, left: &T, right: &T, output: &mut AudioBuffer, block: &Block) -> bool {
     let frames = left.len();
     let gain = db_to_gain(tail.gain_db);
     for index in block.s0 as usize..block.s1 as usize {
@@ -817,7 +817,7 @@ fn release_jumped_out(visited: &[Uuid], block: &Block, output: &mut AudioBuffer,
 /// TAIL when the region's content ENDS within this block with no authored fade-out: the native fade happens by
 /// reading PAST the region end (seeded here, rendered by `render_release_tails`), so a cut seam self-crossfades.
 #[allow(clippy::too_many_arguments)] // positional source planes / rates / block / tempo map / cursor; a struct adds no clarity
-fn render_region<T: Pcm>(output: &mut AudioBuffer, region: &AudioRegion, left: &[T], right: &[T], source_rate: f32, from: f64, to: f64, block: &Block, engine_rate: f32, tempo_map: &TempoMap, cursor: &mut NativeCursor) -> Option<ReleaseTail> {
+fn render_region<T: math::Plane + ?Sized>(output: &mut AudioBuffer, region: &AudioRegion, left: &T, right: &T, source_rate: f32, from: f64, to: f64, block: &Block, engine_rate: f32, tempo_map: &TempoMap, cursor: &mut NativeCursor) -> Option<ReleaseTail> {
     let pulses = block.p1 - block.p0;
     if pulses <= 0.0 {
         return None;
@@ -954,9 +954,9 @@ fn sample_of(block: &Block, pulse: f64, sample_rate: f32) -> usize {
 }
 
 /// Linear interpolation of a planar source at a fractional frame; reads 0.0 past the end (TS `inp[i + 1] ?? 0`).
-fn interpolate<T: Pcm>(buffer: &[T], index: usize, frac: f32) -> f32 {
-    let here = buffer.get(index).map_or(0.0, |value| value.to_f32());
-    let next = buffer.get(index + 1).map_or(0.0, |value| value.to_f32());
+fn interpolate<T: math::Plane + ?Sized>(buffer: &T, index: usize, frac: f32) -> f32 {
+    let here = buffer.at(index);
+    let next = buffer.at(index + 1);
     here * (1.0 - frac) + next * frac
 }
 
@@ -1050,7 +1050,7 @@ mod tests {
     // single-block helpers). Mirrors the player: render pending fade tails, then each overlapping region (drop its
     // stale tail, render, keep any seeded tail). Returns the mono output. `stop_after` stops the transport after
     // that many blocks (a non-playing tail-only remainder), to exercise the pause release.
-    fn run_native<T: Pcm>(regions: &[AudioRegion], source: &[T], blocks: usize, stop_after: usize) -> Vec<f32> {
+    fn run_native<T: math::Pcm>(regions: &[AudioRegion], source: &[T], blocks: usize, stop_after: usize) -> Vec<f32> {
         let tempo = TempoMap::fixed(120.0);
         let spp = 25.0f64; // 48000 / (120/60 * 960)
         let mut cursors: Vec<(Uuid, NativeCursor)> = regions.iter().map(|r| (r.region_uuid, NativeCursor::new())).collect();
@@ -1477,7 +1477,7 @@ mod tests {
             let pw=a*a+b*b-c*a*b; if pw>bp{bp=pw;bf=f;} f+=1.0; } bf
     }
     // Drive play_signalsmith across `blocks` 128-sample quanta, collecting mono output.
-    fn run_signalsmith<T: Pcm>(region: &AudioRegion, config: &SignalsmithConfig, source: &[T], blocks: usize) -> Vec<f32> {
+    fn run_signalsmith<T: math::Pcm>(region: &AudioRegion, config: &SignalsmithConfig, source: &[T], blocks: usize) -> Vec<f32> {
         let mut player = SignalsmithStretch::preset_default(2, 48000.0);
         let tempo = TempoMap::fixed(120.0);
         let mut out = Vec::with_capacity(blocks*128);

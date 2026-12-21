@@ -4,7 +4,35 @@
 
 #![cfg_attr(not(test), no_std)]
 
+#[cfg(not(target_family = "wasm"))]
+extern crate alloc;
+
 pub mod curve;
+
+pub trait Plane {
+    fn len(&self) -> usize;
+    fn at(&self, index: usize) -> f32;
+    fn is_empty(&self) -> bool {self.len() == 0}
+}
+
+impl<T: Pcm> Plane for [T] {
+    #[inline(always)]
+    fn len(&self) -> usize {<[T]>::len(self)}
+    #[inline(always)]
+    fn at(&self, index: usize) -> f32 {self.get(index).map_or(0.0, |value| value.to_f32())}
+}
+
+impl<T: Pcm, const N: usize> Plane for [T; N] {
+    fn len(&self) -> usize {N}
+    fn at(&self, index: usize) -> f32 {self.as_slice().at(index)}
+}
+
+#[cfg(not(target_family = "wasm"))]
+impl<T: Pcm> Plane for alloc::vec::Vec<T> {
+    fn len(&self) -> usize {self.as_slice().len()}
+    fn at(&self, index: usize) -> f32 {self.as_slice().at(index)}
+}
+
 pub mod harmony;
 pub mod random;
 pub mod value_mapping;

@@ -679,6 +679,8 @@ pub struct SampleRef {
 
 pub const SAMPLE_FORMAT_F32: u32 = 0;
 pub const SAMPLE_FORMAT_I16: u32 = 1;
+pub const SAMPLE_FORMAT_STREAM: u32 = 2;
+pub mod stream;
 
 /// Runs `$body` with the sample's two planes bound, expanded once per resident format.
 #[macro_export]
@@ -686,7 +688,9 @@ macro_rules! with_planes {
     ($sample:expr, |$left:ident, $right:ident| $body:expr) => {
         match $sample.view() {
             $crate::SampleView::F32 {left: $left, right: $right} => $body,
-            $crate::SampleView::I16 {left: $left, right: $right} => $body
+            $crate::SampleView::I16 {left: $left, right: $right} => $body,
+            #[cfg(target_family = "wasm")]
+            $crate::SampleView::Stream {left: ref $left, right: ref $right} => $body
         }
     };
 }
@@ -695,13 +699,22 @@ macro_rules! with_planes {
 #[derive(Clone, Copy)]
 pub enum SampleView<'a> {
     F32 {left: &'a [f32], right: &'a [f32]},
-    I16 {left: &'a [i16], right: &'a [i16]}
+    I16 {left: &'a [i16], right: &'a [i16]},
+    #[cfg(target_family = "wasm")]
+    Stream {left: stream::StreamPlane<'a>, right: stream::StreamPlane<'a>}
 }
 
 impl SampleRef {
     #[inline]
     pub fn view(&self) -> SampleView<'_> {
         let other = if self.channel_count > 1 {1} else {0};
+        #[cfg(target_family = "wasm")]
+        if self.format == SAMPLE_FORMAT_STREAM {
+            return SampleView::Stream {
+                left: unsafe {stream::StreamPlane::from_sample(self, 0)},
+                right: unsafe {stream::StreamPlane::from_sample(self, other)}
+            };
+        }
         if self.format == SAMPLE_FORMAT_I16 {
             SampleView::I16 {left: self.plane_i16(0), right: self.plane_i16(other)}
         } else {

@@ -23,6 +23,7 @@ enum State {
 
 struct Slot {
     uuid: Uuid,
+    stream: Vec<core::cell::Cell<u32>>,
     storage: Vec<u8>, // planar PCM in `format`; empty until `allocate`
     floats: Vec<f32>, // the float copy of 16 bit frames, built once a reader that needs floats asks
     floats_wanted: bool,
@@ -112,6 +113,10 @@ impl SampleResource {
         if slot.state != State::Ready {
             return None;
         }
+        if slot.format == abi::SAMPLE_FORMAT_STREAM {
+            slot.stream[4].set(1);
+            return None;
+        }
         let total = slot.frame_count as usize * slot.channel_count as usize;
         if slot.format == abi::SAMPLE_FORMAT_I16 {
             slot.floats_wanted = true;
@@ -160,7 +165,7 @@ impl SampleResource {
         if let Some(handle) = self.handle_of(uuid) {
             return handle;
         }
-        let slot = Slot {uuid, storage: Vec::new(), floats: Vec::new(), floats_wanted: false, format: abi::SAMPLE_FORMAT_F32, frame_count: 0, channel_count: 0, sample_rate: 0.0, state: State::Requested};
+        let slot = Slot {uuid, stream: Vec::new(), storage: Vec::new(), floats: Vec::new(), floats_wanted: false, format: abi::SAMPLE_FORMAT_F32, frame_count: 0, channel_count: 0, sample_rate: 0.0, state: State::Requested};
         let index = match self.free_indices.pop() {
             Some(index) => {
                 self.entries[index as usize].slot = Some(slot);
@@ -270,12 +275,67 @@ impl SampleResource {
             return None;
         }
         Some(SampleRef {
-            frames_ptr: slot.storage.as_ptr() as u32,
+            frames_ptr: if slot.format == abi::SAMPLE_FORMAT_STREAM {slot.stream.as_ptr() as u32} else {slot.storage.as_ptr() as u32},
             frame_count: slot.frame_count,
             channel_count: slot.channel_count,
             sample_rate: slot.sample_rate,
             format: slot.format
         })
+    }
+
+    fn stream(&mut self, handle: u32, frames: u32, channels: u32, rate: f32, slots: u32) -> u32 {
+        let Some(slot) = self.slot_mut(handle) else {return 0};
+        if slot.state != State::Requested || frames == 0 || !(1..=2).contains(&channels)
+            || !rate.is_finite() || rate <= 0.0 || !(4..=32).contains(&slots) {return 0;}
+        let length = abi::stream::HEADER + slots as usize + (frames as usize).div_ceil(abi::stream::PAGE)
+            + slots as usize * channels as usize * abi::stream::PAGE;
+        let Some(words) = try_filled(length, core::cell::Cell::new(0u32)) else {return 0};
+        words[0].set(length as u32);
+        words[1].set(slots);
+        words[2].set(1);
+        slot.stream = words;
+        slot.frame_count = frames;
+        slot.channel_count = channels;
+        slot.sample_rate = rate;
+        slot.format = abi::SAMPLE_FORMAT_STREAM;
+        slot.state = State::Ready;
+        slot.stream.as_ptr() as u32
+    }
+
+    fn resize_stream(&mut self, handle: u32, count: usize) -> u32 {
+        use abi::stream::{HEADER, PAGE};
+        let Some(slot) = self.slot_mut(handle) else {return 0};
+        if slot.format != abi::SAMPLE_FORMAT_STREAM || !(4..=32).contains(&count) {return 0;}
+        let old = slot.stream[1].get() as usize;
+        if count >= old {return slot.stream.as_ptr() as u32;}
+        let pages = (slot.frame_count as usize).div_ceil(PAGE);
+        let stride = slot.channel_count as usize * PAGE;
+        for page in 0..pages {
+            let value = slot.stream[HEADER + old + page].get();
+            let keep = value <= count as u32 || value == u32::MAX;
+            slot.stream[HEADER + count + page].set(if keep {value} else {0});
+        }
+        let start = HEADER + count + pages;
+        for offset in 0..count * stride {
+            let value = slot.stream[HEADER + old + pages + offset].get();
+            slot.stream[start + offset].set(value);
+        }
+        slot.stream.truncate(start + count * stride);
+        slot.stream.shrink_to_fit();
+        slot.stream[0].set(slot.stream.len() as u32);
+        slot.stream[1].set(count as u32);
+        slot.stream.as_ptr() as u32
+    }
+
+    fn promote(&mut self, handle: u32) -> u32 {
+        let Some(slot) = self.slot_mut(handle) else {return 0};
+        if slot.format != abi::SAMPLE_FORMAT_STREAM {return 0;}
+        let Some(bytes) = (slot.frame_count as usize).checked_mul(slot.channel_count as usize * 4) else {return 0};
+        let Some(storage) = try_filled(bytes, 0u8) else {return 0};
+        slot.storage = storage;
+        slot.stream = Vec::new();
+        slot.format = abi::SAMPLE_FORMAT_F32;
+        slot.storage.as_ptr() as u32
     }
 
     /// Diagnostic slot-table sizes for leak probes: (table entries, live slots). The table must not grow
@@ -296,9 +356,58 @@ impl SampleResource {
     }
 }
 
+#[no_mangle]
+pub extern "C" fn sample_stream_open(handle: u32, frames: u32, channels: u32, rate: f32, slots: u32) -> u32 {
+    unsafe {crate::SAMPLES.get()}.stream(handle, frames, channels, rate, slots)
+}
+
+#[no_mangle]
+pub extern "C" fn sample_stream_pointer(handle: u32) -> u32 {
+    unsafe {crate::SAMPLES.get()}.resolve(handle)
+        .filter(|sample| sample.format == abi::SAMPLE_FORMAT_STREAM).map_or(0, |sample| sample.frames_ptr)
+}
+
+#[no_mangle]
+pub extern "C" fn sample_stream_resize(handle: u32, slots: u32) -> u32 {
+    unsafe {crate::SAMPLES.get()}.resize_stream(handle, slots as usize)
+}
+
+#[no_mangle]
+pub extern "C" fn sample_stream_promote(handle: u32) -> u32 {
+    unsafe {crate::SAMPLES.get()}.promote(handle)
+}
+
 #[cfg(test)]
 mod tests {
     use super::SampleResource;
+
+    #[test]
+    fn stream_respects_handle_generation_and_float_requests() {
+        let mut table = SampleResource::new();
+        let first = table.request(uuid(9));
+        table.stream(first, 4_000_000, 2, 48000.0, 6);
+        assert_eq!(table.resolve(first).unwrap().format, abi::SAMPLE_FORMAT_STREAM);
+        assert!(table.resolve_floats(first).is_none());
+        assert_eq!(table.slot(first).unwrap().stream[4].get(), 1);
+        assert!(table.slot(first).unwrap().stream.len() < 200_000);
+        let directory = abi::stream::HEADER + 6;
+        let stream = &table.slot(first).unwrap().stream;
+        stream[directory].set(1);
+        stream[directory + 1].set(6);
+        stream[directory + 2].set(u32::MAX);
+        table.resize_stream(first, 4);
+        let stream = &table.slot(first).unwrap().stream;
+        assert_eq!(stream[1].get(), 4);
+        assert_eq!(stream[directory - 2].get(), 1);
+        assert_eq!(stream[directory - 1].get(), 0);
+        assert_eq!(stream[directory].get(), u32::MAX);
+        table.free(uuid(9));
+        let second = table.request(uuid(9));
+        assert_ne!(first, second);
+        assert_eq!(table.promote(first), 0);
+        assert_eq!(table.stream(first, 1, 1, 48000.0, 6), 0);
+        assert!(table.resolve(second).is_none());
+    }
 
     fn uuid(tag: u8) -> [u8; 16] {
         let mut bytes = [0u8; 16];

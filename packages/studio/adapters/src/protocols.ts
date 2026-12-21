@@ -1,5 +1,5 @@
 import {int, Nullable, Terminable, UUID} from "@opendaw/lib-std"
-import {AudioData, PcmData, ppqn} from "@opendaw/lib-dsp"
+import {AudioData, AudioInfo, PcmData, ppqn} from "@opendaw/lib-dsp"
 import {ClipSequencingUpdates} from "./ClipNotifications"
 import {NoteSignal} from "./NoteSignal"
 import type {SoundfontBank} from "./soundfont/SoundfontBank"
@@ -100,6 +100,18 @@ export type EngineNotice =
     | { readonly type: "sidechain-loop", readonly device: string, readonly source: string }
     | { readonly type: "non-finite", readonly device: string }
 
+export type SampleStream = AudioInfo & {
+    readonly format: "stream"
+    readonly port: MessagePort
+    readonly slots: int
+    readonly pages: ReadonlyArray<SamplePage>
+}
+
+export type SamplePage = {index: int, samples: Float32Array}
+export type SamplePageReply = ({type: "page"} & SamplePage)
+    | {type: "error", index: int, error: string}
+    | {type: "resize", slots: int}
+
 export interface EngineToClient {
     log(message: string): void
     error(reason: unknown): void
@@ -108,7 +120,7 @@ export interface EngineToClient {
     deviceMessage(uuid: string, message: string): void
     fetchAudio(uuid: UUID.Bytes): Promise<AudioData>
     // the sample in the format it is stored in, asked for instead of `fetchAudio` where it is answered
-    fetchSample?(uuid: UUID.Bytes): Promise<PcmData>
+    fetchSample?(uuid: UUID.Bytes): Promise<PcmData | SampleStream>
     fetchSoundfont(uuid: UUID.Bytes): Promise<SoundfontBank.Bank>
     fetchNamWasm(): Promise<ArrayBuffer>
     fetchWclapBundle(url: string): Promise<WclapBundle>

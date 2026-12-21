@@ -1,10 +1,11 @@
+import {SampleStreamReader} from "./SampleStreamReader"
 // Shared WASM-engine boot + resource plumbing for BOTH studio hosts: the realtime worklet processor and
 // the offline render worker. Links the engine + device side-modules (with the script/NAM bridges) and
 // runs the sample/soundfont load handshakes over the UNCHANGED EngineToClient RPC.
 import {isDefined, Nullable, Procedure, Provider, tryCatch, UUID} from "@opendaw/lib-std"
 import {PcmData} from "@opendaw/lib-dsp"
 import {LiveStreamBroadcaster} from "@opendaw/lib-fusion"
-import {EngineToClient} from "@opendaw/studio-adapters"
+import {EngineToClient, SampleStream} from "@opendaw/studio-adapters"
 import {EngineExports, readPanicMessage, withUnsignedPointers} from "./engine-exports"
 import {CompositeSpec, EffectCompositeSpec} from "./engine-modules"
 import {linkDevice, registerComposite, registerEffectComposite} from "./device-linker"
@@ -94,10 +95,14 @@ export const drainResourceRequests = (engine: EngineExports, memory: WebAssembly
         if (handle < 0) {break}
         const uuid = new Uint8Array(memory.buffer, outPtr, 16).slice() as UUID.Bytes
         // a host written before `fetchSample` is asked for its floats
-        const fetched: Promise<PcmData> = fetchSample && isDefined(engineToClient.fetchSample)
+        const fetched: Promise<PcmData | SampleStream> = fetchSample && isDefined(engineToClient.fetchSample)
             ? engineToClient.fetchSample(uuid)
             : engineToClient.fetchAudio(uuid).then(audio => ({format: "float32", ...audio}))
         track(fetched.then(data => {
+            if (data.format === "stream") {
+                SampleStreamReader.attach(engine, memory, handle, data, message => engineToClient.log(message))
+                return
+            }
             const {numberOfFrames, numberOfChannels, sampleRate: dataRate} = data
             const bytesPerChannel = numberOfFrames * (data.format === "int16" ? Int16Array.BYTES_PER_ELEMENT : Float32Array.BYTES_PER_ELEMENT)
             const byteLength = numberOfChannels * bytesPerChannel

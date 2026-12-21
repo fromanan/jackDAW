@@ -1,4 +1,5 @@
-import {ByteArrayInput, EmptyExec, isDefined, Lazy, Progress, Provider, tryCatch, UUID} from "@opendaw/lib-std"
+import {SamplePageFile} from "./SamplePageFile"
+import {ByteArrayInput, EmptyExec, Option, isDefined, Lazy, Progress, Provider, tryCatch, UUID} from "@opendaw/lib-std"
 import {Peaks, SamplePeaks} from "@opendaw/lib-fusion"
 import {Sample, SampleMetaData} from "@opendaw/studio-adapters"
 import {Workers} from "../Workers"
@@ -147,6 +148,19 @@ export class SampleStorage extends Storage<Sample, SampleMetaData, SampleStorage
         const peaks = await this.#readOrRegeneratePeaks(path, peaksBytes, () => audio)
         const meta: SampleMetaData = JSON.parse(new TextDecoder().decode(metaBytes))
         return [audio, peaks, meta]
+    }
+
+    async loadPageInfo(uuid: UUID.Bytes): Promise<Option<[SamplePageFile, Peaks, SampleMetaData]>> {
+        const source = await SamplePageFile.open(this.folder, uuid)
+        if (source.isEmpty()) {return Option.None}
+        const path = `${this.folder}/${UUID.toString(uuid)}`
+        const [bytes, meta] = await Promise.all([Workers.Opfs.read(`${path}/peaks.bin`), this.loadMeta(uuid)])
+        const peaks = tryCatch(() => SamplePeaks.from(new ByteArrayInput(exactBuffer(bytes))))
+        if (peaks.status === "failure") {
+            console.warn(peaks.error)
+            return Option.None
+        }
+        return Option.wrap([source.unwrap("source"), peaks.value, meta])
     }
 
     async loadStored(uuid: UUID.Bytes): Promise<[PcmData, Peaks, SampleMetaData]> {

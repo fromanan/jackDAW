@@ -1,3 +1,4 @@
+import {LibraryMemory} from "../../opendaw-api/LibraryMemory"
 import {isDefined, Procedure, Provider} from "@opendaw/lib-std"
 
 type Job = {
@@ -57,11 +58,12 @@ export class AssetQueue {
     }
 
     #pump(): void {
-        if (this.#active >= this.#limit) {return}
+        const limit = Math.max(1, Math.floor(this.#limit * LibraryMemory.scale()))
+        if (this.#active >= limit) {return}
         this.#waiting.sort((left, right) => left.priority - right.priority)
-        while (this.#active < this.#limit && this.#waiting.length > 0) {
+        while (this.#active < limit && this.#waiting.length > 0) {
             const job = this.#waiting[0]
-            if (job.priority > 0 && this.#active >= Math.max(1, this.#limit - 1)) {return}
+            if (job.priority > 0 && this.#active >= Math.max(1, limit - 1)) {return}
             this.#waiting.shift()
             this.#active++
             const result = Promise.resolve().then(job.run)
