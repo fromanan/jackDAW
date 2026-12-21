@@ -45,7 +45,7 @@ export const CorrodeDisplay = ({lifecycle, editing, adapter}: Construct) => {
             const low = frequency.valueMapping.y(0.0)
             const high = frequency.valueMapping.y(1.0)
             const path = new DevicePath()
-            for (let x = 0; x <= width; x += ratio) {
+            for (let x = 0; x <= width; x += ratio / 4) {
                 const hz = low * Math.pow(high / low, (x - inset) / plotWidth)
                 const db = CorrodeCurve.magnitudeDb(hz, center, q)
                 const y = Math.min(inset + CorrodeCurve.curveY(db, peak) * plotHeight, height + 2.0 * ratio)

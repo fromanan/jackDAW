@@ -148,7 +148,7 @@ export const DevicePanel = ({lifecycle, service}: Construct) => {
                 if (!isInstanceOf(editor, Element) || !editor.isConnected || devices.clientWidth === 0) {return}
                 pendingReveal.clear()
                 const offset = editor.getBoundingClientRect().left - containers.getBoundingClientRect().left
-                scrollModel.position = offset - (devices.clientWidth - editor.clientWidth) / 2
+                scrollModel.position = offset - (devices.clientWidth - editor.getBoundingClientRect().width) / 2
             }
         })
     })
@@ -390,6 +390,7 @@ export const DevicePanel = ({lifecycle, service}: Construct) => {
             revealPending()
         }),
         Html.watchResize(containers, updateScroller),
+        Html.watchResize(devices, updateScroller),
         scrollModel.subscribe(() => devices.scrollLeft = scrollModel.position),
         Events.subscribe(element, "wheel", (event: WheelEvent) => {
             if (event.altKey) {

@@ -27,7 +27,7 @@ export const WaveformDisplay = ({lifecycle, adapter}: Construct) => {
                 context.lineWidth = devicePixelRatio
                 const path = new DevicePath()
                 path.moveTo(0, valueToY(fx(0)))
-                for (let x = 1; x <= actualWidth; x++) {
+                for (let x = 0.25; x <= actualWidth; x += 0.25) {
                     path.lineTo(x, valueToY(fx(x / actualWidth)))
                 }
                 context.strokeStyle = DisplayPaint.strokeStyle(0.75)

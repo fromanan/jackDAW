@@ -58,7 +58,7 @@ export const Display = ({lifecycle, adapter, liveStreamReceiver}: Construct) => 
                         const x1 = valueToX(u1)
                         const path = new DevicePath()
                         path.moveTo(x0, valueToY(computer.compute(u0 + ud)))
-                        for (let x = x0; x <= x1; x++) {
+                        for (let x = x0; x <= x1; x += 0.25) {
                             path.lineTo(x, valueToY(computer.compute(xToValue(x) + ud)))
                         }
                         context.strokeStyle = DisplayPaint.strokeStyle(opacity * 0.75)

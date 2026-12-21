@@ -28,6 +28,8 @@ export class DeviceGraphics {
 
     constructor(readonly root: SVGSVGElement) {
         root.setAttribute("preserveAspectRatio", "none")
+        root.setAttribute("shape-rendering", "geometricPrecision")
+        root.setAttribute("stroke-linejoin", "round")
     }
 
     begin(width: number, height: number): void {

@@ -62,7 +62,7 @@ export const Display = ({lifecycle, editing, adapter}: Construct) => {
                     context.lineTo(toX(range), toY(range))
                     context.strokeStyle = DisplayPaint.strokeStyle(0.25)
                     context.stroke()
-                    const steps = actualWidth
+                    const steps = actualWidth * 4
                     const zeroY = toY(0)
                     const path = new DevicePath()
                     context.setLineDash(Arrays.empty())

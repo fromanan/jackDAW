@@ -76,7 +76,7 @@ export const WaveDisplay = ({lifecycle, parameter, offValue}: Construct) => {
             path.moveTo(0, middle)
             path.lineTo(actualWidth, middle)
         } else {
-            for (let x = 0; x <= actualWidth; x++) {
+            for (let x = 0; x <= actualWidth; x += 0.25) {
                 const y = middle - sample(wave, x / actualWidth) * amplitude
                 if (x === 0) {path.moveTo(x, y)} else {path.lineTo(x, y)}
             }

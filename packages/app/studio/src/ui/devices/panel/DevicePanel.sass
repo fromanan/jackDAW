@@ -3,16 +3,10 @@
 
 component
   width: 100%
-  height: 340px
+  height: var(--rack-body, 340px)
   flex: 0 0 auto
   display: flex
   flex-direction: row
-
-  @media (max-height: 820px)
-    height: 280px
-
-  @media (min-height: 821px)
-    --device-scale: 1.25
 
   > div.devices
     flex: 1 0 0

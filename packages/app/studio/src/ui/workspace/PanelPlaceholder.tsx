@@ -1,7 +1,7 @@
 import css from "./PanelPlaceholder.sass?inline"
 import {DefaultObservableValue, isDefined, Lifecycle, Nullable, ObservableValue, Optional, Terminator} from "@opendaw/lib-std"
 import {Icon} from "@/ui/components/Icon.tsx"
-import {appendChildren, createElement, DomElement, Frag, Group, replaceChildren} from "@opendaw/lib-jsx"
+import {appendChildren, createElement, Frag, Group, replaceChildren} from "@opendaw/lib-jsx"
 import {PanelContents} from "@/ui/workspace/PanelContents.tsx"
 import {Workspace} from "@/ui/workspace/Workspace.ts"
 import {PanelType} from "@/ui/workspace/PanelType.ts"
@@ -10,6 +10,7 @@ import {AxisProperty} from "@/ui/workspace/AxisProperty.ts"
 import {ContextMenu, MenuItem} from "@opendaw/studio-core"
 import {ContentGlue} from "@/ui/workspace/ContentGlue.ts"
 import {IconSymbol} from "@opendaw/studio-enums"
+import {RackResize} from "./RackResize"
 import {Browser, Events, Html} from "@opendaw/lib-dom"
 import {AwarenessUserState, RoomAwareness} from "@/service/RoomAwareness"
 import FlexLayoutConstrains = Workspace.FlexLayoutConstrains
@@ -29,8 +30,9 @@ export const PanelPlaceholder =
     ({lifecycle, panelContents, orientation, siblings, panelState, roomAwareness}: Construct) => {
         const {icon, name, constrains, minimizable, popoutable} = panelState
         const HeaderSize = 32
+        const rack = panelState.panelType === PanelType.DevicePanel && orientation === "vertical"
         const container = <Group/>
-        const element: DomElement = <div className={Html.buildClassList(className, orientation)}
+        const element: HTMLElement = <div className={Html.buildClassList(className, orientation)}
                                          data-panel-type={name}/>
         const panelContent = panelContents.getByType(panelState.panelType)
 
@@ -50,8 +52,10 @@ export const PanelPlaceholder =
                 if (constrains.type === "fixed") {
                     style.flexGrow = "0"
                     const size = `${constrains.fixedSize + HeaderSize}px`
-                    style[property.minStyle] = style[property.maxStyle] = panelState.panelType === PanelType.DevicePanel
-                        ? `var(--compact-rack, ${size})` : size
+                    if (rack) {
+                        style.minHeight = style.maxHeight = ""
+                        style.setProperty("--rack-default", size)
+                    } else {style[property.minStyle] = style[property.maxStyle] = size}
                 } else if (constrains.type === "flex") {
                     style.flexGrow = constrains.flex.toString()
                     const minSize = `${constrains.minSize}px`
@@ -138,6 +142,12 @@ export const PanelPlaceholder =
             }
         }))
         appendChildren(element, <Frag>{header}{container}</Frag>)
+        if (rack) {
+            const grip: HTMLElement = <span className="rack-grip" role="separator" tabIndex={0} aria-label="Resize devices"
+                                            title="Drag to resize devices · Double-click to reset"/>
+            element.appendChild(grip)
+            RackResize.install(lifecycle, element, grip, HeaderSize)
+        }
         lifecycle.own(Events.subscribe(header, "pointerdown", event => {
             if (!Events.isPrimaryButton(event)) {return}
             handler.toggleMinimize()

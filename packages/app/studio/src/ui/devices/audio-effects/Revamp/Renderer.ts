@@ -85,8 +85,8 @@ export const createCurveRenderer = (canvas: SVGSVGElement,
     ]
     let responseArrays: Nullable<[Float32Array, Float32Array, Float32Array]> = null
     const canvasPainter = new DevicePainter(canvas, painter => {
-        if (responseArrays === null || responseArrays[0].length !== painter.actualWidth) {
-            const n = Math.ceil(painter.actualWidth)
+        const n = painter.actualWidth * 3 + 1
+        if (responseArrays === null || responseArrays[0].length !== n) {
             responseArrays = [new Float32Array(n), new Float32Array(n), new Float32Array(n)]
             const frequencies = responseArrays[0]
             for (let i = 0; i < n; i++) {
@@ -104,9 +104,8 @@ export const createCurveRenderer = (canvas: SVGSVGElement,
         renderers.forEach(renderer => renderer.update(painter, frequencies, phaseResponse, totalResponse))
         context.strokeStyle = "rgba(255, 255, 255, 0.5)"
         const curve = new DevicePath()
-        for (let x = 0; x < totalResponse.length; x++) {
-            const y = Math.round(painter.unitToY(totalResponse[x])) - 0.5
-            if (x === 0) {curve.moveTo(x, y)} else {curve.lineTo(x, y)}
+        for (let index = 0; index < totalResponse.length; index++) {
+            curve.lineTo(index * painter.actualWidth / (n - 1), painter.unitToY(totalResponse[index]))
         }
         context.stroke(curve)
     }, yAxis)

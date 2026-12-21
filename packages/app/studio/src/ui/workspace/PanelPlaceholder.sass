@@ -8,9 +8,38 @@ component
   flex: 0 0 0
   border-radius: var(--studio-radius)
 
-  @media (max-height: 820px)
-    --compact-rack: 312px
-    --device-scale: 1
+  &.rack:not(.closed)
+    flex-basis: var(--rack-preferred, var(--rack-default))
+    flex-shrink: 1
+    min-height: var(--rack-min)
+    max-height: calc(100% - 128px)
+
+    @media (max-height: 820px)
+      flex-basis: var(--rack-preferred, 312px)
+
+  &.closed > .rack-grip
+    display: none
+
+  > .rack-grip
+    position: absolute
+    inset: 0 0 auto 0
+    height: 10px
+    z-index: 2
+    cursor: ns-resize
+    touch-action: none
+    display: grid
+    justify-items: center
+
+    &::after
+      content: ""
+      width: 64px
+      height: 4px
+      margin-top: 3px
+      border-radius: 2px
+      background: var(--studio-muted)
+
+    &:hover::after, &:focus-visible::after, &:active::after
+      background: var(--studio-accent)
 
   &:not(.closed):focus-within > header
     box-shadow: inset 3px 0 var(--studio-accent), inset 0 1px var(--studio-edge)

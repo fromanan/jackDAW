@@ -97,9 +97,8 @@ export abstract class CurveRenderer<PARAMETERS extends Parameters = Parameters> 
 
     protected createPath(painter: DevicePainter, response: Float32Array): [DevicePath, DevicePath] {
         const strokePath = new DevicePath()
-        for (let x = 0; x < response.length; x++) {
-            const y = painter.unitToY(response[x])
-            if (x === 0) {strokePath.moveTo(x, y)} else {strokePath.lineTo(x, y)}
+        for (let index = 0; index < response.length; index++) {
+            strokePath.lineTo(index * painter.actualWidth / (response.length - 1), painter.unitToY(response[index]))
         }
         const fillPath = new DevicePath()
         fillPath.addPath(strokePath)
