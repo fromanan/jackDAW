@@ -1,12 +1,25 @@
-// reads the timestamp the HRClockWorker spins into the buffer, 0 when the worker is not running or stalled
+import {isDefined, Optional} from "@opendaw/lib-std"
+
 export class HRClock {
     readonly #now: Float64Array
+    readonly #native: Optional<Pick<Performance, "now">>
+    #start = NaN
 
-    #start: number = 0.0
+    constructor(
+        sab: SharedArrayBuffer,
+        native?: Pick<Performance, "now">
+    ) {
+        this.#now = new Float64Array(sab, 0, 1)
+        this.#native = native
+    }
 
-    constructor(sab: SharedArrayBuffer) {this.#now = new Float64Array(sab, 0, 1)}
+    start(): void {
+        this.#start = isDefined(this.#native) ? this.#native.now() : this.#now[0] || NaN
+    }
 
-    start(): void {this.#start = this.#now[0]}
-
-    end(): number {return this.#start === 0.0 ? 0.0 : this.#now[0] - this.#start}
+    end(): number {
+        const end = isDefined(this.#native) ? this.#native.now() : this.#now[0]
+        const elapsed = end - this.#start
+        return this.#start >= 0 && Number.isFinite(elapsed) && elapsed > 0 ? elapsed : 0
+    }
 }

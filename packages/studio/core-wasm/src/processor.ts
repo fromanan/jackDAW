@@ -8,6 +8,7 @@
 // honest no-ops for now — the transport state simply never reports them active.
 import "./worklet-scope" // MUST be first: shims `self`/`location` for inlined worker glue
 import {PlaybackRing} from "./PlaybackRing"
+import {PlaybackPump} from "./PlaybackPump"
 import {OutputGuard} from "./OutputGuard"
 import {BufferedTransport} from "./BufferedTransport"
 import {RenderView} from "./RenderView"
@@ -180,7 +181,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         this.#controlFlags = new Int32Array<SharedArrayBuffer>(controlFlagsBuffer)
         this.#health = controlFlagsBuffer.byteLength >= RenderHealth.bytes
             ? new RenderHealth(controlFlagsBuffer) : new RenderHealth()
-        this.#hrClock = new HRClock(hrClockBuffer)
+        this.#hrClock = new HRClock(hrClockBuffer, isDefined(buffered) ? performance : undefined)
         this.#stateSender = SyncStream.writer(EngineStateSchema(), syncStreamBuffer, state => {
             const view = this.#readState()
             state.position = view.getFloat32(0)
@@ -380,7 +381,8 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         if (!this.#valid) {return false} // will not revive
         this.#quantumFrame = isDefined(this.#buffered) ? currentFrame : this.#quantumClock.advance(currentFrame)
         if (Atomics.load(this.#controlFlags, 0) === 1) {
-            if (typeof registerProcessor !== "function") {
+            if (isDefined(this.#buffered)) {
+                this.#buffered.reduceAnalysis(false)
                 outputs[0][0].fill(0)
                 outputs[0][1].fill(0)
             }
@@ -497,7 +499,8 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         const right = this.#rightView.get(buffer, pointer + frames * Float32Array.BYTES_PER_ELEMENT, frames)
         const counts = this.#outputGuard.copy(left, right, mainOutput)
         const health = this.#health
-        engine.master_process(health.constrained ? this.#analysisMask & 40 : this.#analysisMask)
+        const catchingUp = this.#buffered?.reduceAnalysis(health.adaptive && this.#anchorEdges.wasPlaying)
+        engine.master_process(health.constrained || catchingUp ? this.#analysisMask & 40 : this.#analysisMask)
         this.#syncBroadcasts()
         this.#broadcaster.flush()
         this.#stateSender.tryWrite()
@@ -831,27 +834,12 @@ if (typeof registerProcessor === "function") {
         const right = new Float32Array(RenderQuantum)
         const inputs: Array<Array<Float32Array>> = [[]]
         const outputs = [[left, right]]
-        const resume = new MessageChannel()
-        const yieldToMessages = () => new Promise<void>(resolve => {
-            resume.port1.onmessage = () => resolve()
-            resume.port2.postMessage(null)
-        })
-        const pump = async () => {
-            await ring.waitForClock()
-            for (;;) {
-                for (let block = 0; block < PlaybackRing.capacity && ring.depth < PlaybackRing.capacity; block++) {
-                    clock.currentFrame = ring.nextFrame
-                    clock.currentTime = clock.currentFrame / rate
-                    if (!processor.process(inputs, outputs)) {return}
-                    buffered.push(left, right)
-                }
-                const wait = ring.waitForSpace()
-                await (wait === "refill" ? yieldToMessages() : wait)
-            }
-        }
-        pump().finally(() => {
-            resume.port1.close()
-            resume.port2.close()
+        PlaybackPump.run(ring, () => {
+            clock.currentFrame = ring.nextFrame
+            clock.currentTime = clock.currentFrame / rate
+            if (!processor.process(inputs, outputs)) {return false}
+            buffered.push(left, right)
+            return true
         }).catch(error => {setTimeout(() => {throw error}, 0)})
     }
 }

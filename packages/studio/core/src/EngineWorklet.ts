@@ -371,7 +371,7 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
         this.#terminator.ownAll(
             this.#preferences.catchupAndSubscribe(measure => {
                 clockLease.terminate()
-                if (measure) {clockLease.own(HRClockWorker.get().lease())}
+                if (measure && !buffered) {clockLease.own(HRClockWorker.get().lease())}
             }, "debug", "dspLoadMeasurement"),
             AnimationFrame.add(() => reader.tryRead()),
             project.liveStreamReceiver.connect(messenger.channel("engine-live-data")),
