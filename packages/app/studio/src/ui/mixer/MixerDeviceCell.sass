@@ -12,10 +12,11 @@ component
   min-width: 0
 
   &:hover
-    background-color: rgba(white, 0.04)
+    background-color: var(--studio-hover)
 
   &.selected
-    background-color: rgba(white, 0.08)
+    background-color: var(--studio-selected)
+    box-shadow: inset 2px 0 var(--studio-accent)
 
   &.dragging
     opacity: 0.4
@@ -38,13 +39,13 @@ component
     min-width: 0
     font-size: 9px
     line-height: var(--mixer-device-cell-height)
-    color: rgba(white, 0.4)
+    color: var(--color-shadow)
     white-space: nowrap
     overflow: hidden
     text-overflow: ellipsis
 
   &.enabled > span.label
-    color: rgba(white, 0.6)
+    color: var(--color-gray)
 
   &.frozen
     cursor: default

@@ -21,7 +21,8 @@ component
       align-items: center
       font-size: 0.75rem
       column-gap: 1rem
-      @include colors.panel-background
+      background: var(--studio-toolbar)
+      box-shadow: var(--studio-divider)
 
       > div.menu
         font-size: 10px
@@ -33,7 +34,8 @@ component
       height: 100%
       display: grid
       grid-template-rows: 1fr 1fr
-      @include colors.panel-background
+      background: var(--studio-toolbar)
+      box-shadow: var(--studio-divider)
 
     > div.editor
       grid-column: span 2
@@ -41,7 +43,8 @@ component
       grid-template-columns: subgrid
 
       > div.empty-header
-        @include colors.panel-background
+        background: var(--studio-surface)
+        box-shadow: var(--studio-divider)
 
       > div.label
         width: 100%
@@ -52,7 +55,8 @@ component
         justify-content: center
         font-size: 10px
         color: var(--color-shadow)
-        @include colors.panel-background
+        background: var(--studio-surface)
+        box-shadow: var(--studio-divider)
 
     > div.space
       @include colors.panel-background

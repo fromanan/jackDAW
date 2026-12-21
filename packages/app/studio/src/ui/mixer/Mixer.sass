@@ -13,7 +13,7 @@ component
     flex: 1 0 0
     width: 100%
     overflow: hidden
-    @include colors.panel-background
+    background: var(--studio-rack)
 
     > div.channel-strips
       flex: 1 0 0
@@ -36,15 +36,16 @@ component
         grid-row: 2 / 11
         grid-column: 1
         padding: 0 0.5em 0.5em 1em
-        border-radius: 0.125em
-        background-color: rgba(white, 0.01)
+        border-radius: var(--studio-radius)
+        background: var(--studio-well)
+        box-shadow: var(--studio-frame)
 
         h5
-          font-size: 0.5em
+          font-size: 0.5625em
           display: flex
           margin-top: 0.375em
           justify-content: right
-          color: rgba(white, 0.4)
+          color: var(--studio-muted)
           pointer-events: none
 
         > div.section
@@ -62,14 +63,14 @@ component
               flex: 0 0 auto
               margin-top: 0.25em
               font-size: 0.625em
-              color: rgba(white, 0.4)
+              color: var(--studio-muted)
               transition: transform 0.1s
 
             &.collapsed > svg
               transform: rotate(-90deg)
 
             &:hover > svg, &:hover > h5
-              color: var(--color-cream)
+              color: var(--studio-accent-bright)
   [data-unit].group-drop-inside
     position: relative
 

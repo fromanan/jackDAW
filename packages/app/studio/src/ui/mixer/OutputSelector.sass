@@ -2,7 +2,7 @@
 @use "@/colors"
 
 component
-  font-size: 0.5em
+  font-size: 9px
   padding: 0 0.5em
   height: 2em
   overflow: hidden
@@ -12,13 +12,17 @@ component
   align-self: center
   color: var(--color-dark)
   border-radius: 0.25em
-  background-color: rgba(black, 0.2)
+  background-color: var(--studio-well)
+  box-shadow: var(--studio-frame)
   cursor: pointer
   display: flex
   flex-direction: row
   align-items: center
   justify-content: space-between
   @include mixins.width-available
+
+  &:hover
+    color: var(--studio-accent-bright)
 
   button
     column-gap: 0.5em

@@ -14,7 +14,7 @@ component
     flex-direction: row
     overflow: hidden
     position: relative
-    @include colors.panel-background
+    background: var(--studio-rack)
 
     > div.editors
       margin: 0.25rem 1px 0.75rem 0.25rem
@@ -25,6 +25,12 @@ component
 
       > div.containers
         @include mixins.device-chain-containers
+
+        > div > span:only-child
+          align-self: center
+          padding: 1em
+          font-size: 0.75rem
+          color: var(--studio-muted)
 
         &:has(> div:not(:empty))
           padding-right: 25%
@@ -37,4 +43,5 @@ component
 
   > div.channel-strip-container
     overflow: hidden
-    @include colors.panel-background
+    box-shadow: inset 1px 0 var(--studio-edge)
+    background: var(--studio-rack)

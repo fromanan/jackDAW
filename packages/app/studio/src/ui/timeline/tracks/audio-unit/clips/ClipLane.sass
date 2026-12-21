@@ -15,7 +15,8 @@ component
     height: 100%
     position: absolute
     border-radius: 2px
-    @include colors.panel-background
+    background-color: var(--studio-well)
+    box-shadow: var(--studio-frame)
 
   // The synthetic unit lane's clip cells: no clips can exist, striped like the deactive region lane.
   &.deactive > div > div.placeholder

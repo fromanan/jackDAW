@@ -5,10 +5,12 @@ component
   border-radius: 2px
   position: relative
   @include colors.panel-background
+  box-shadow: var(--studio-divider)
   @include mixins.clips-aware
 
   &.focused
-    background-color: color-mix(in srgb, var(--color-panel-background) 98.5%, white)
+    background-color: var(--studio-surface)
+    box-shadow: inset 0 -1px var(--studio-selected)
 
   &.deactive, &.group-preview
     @include colors.panel-background-stripes-dark

@@ -13,12 +13,18 @@ component
   grid-template-rows: subgrid
   grid-row: span 9
   justify-content: center
-  background-color: colors.$BRIGHTENER
+  background-color: var(--studio-surface)
   padding: var(--unit-line-width, 0.125em) 0.5em 0.5em 0.5em
   position: relative
-  box-shadow: 0 2px 4px 0 rgba(black, 0.1)
-  border-radius: 1px
-  color: var(--color-cream)
+  box-shadow: var(--studio-frame), 0 2px 4px var(--color-background)
+  border-radius: var(--studio-radius)
+  color: var(--color-gray)
+
+  &:hover
+    background-color: var(--color-panel-background-bright)
+
+  &.selected, &.editing
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color) 50%, transparent)
 
   @include mixins.dragging
   @include mixins.unit-type-colors
@@ -30,7 +36,7 @@ component
     left: 0
     right: 0
     height: var(--unit-line-width, 0.125em)
-    border-radius: audio-unit.$LINE_RADIUS audio-unit.$LINE_RADIUS 0 0
+    border-radius: var(--studio-radius) var(--studio-radius) 0 0
     background-color: var(--unit-line-color)
 
   > div.icon-container
@@ -72,7 +78,7 @@ component
     grid-template-rows: 1fr auto
 
   > h5
-    font-size: 0.5em
+    font-size: 0.5625em
     padding: 0 0.5em
     line-height: 200%
     overflow: hidden
@@ -85,12 +91,12 @@ component
 
     &.index
       margin: 0.5em 0
-      color: rgba(white, 0.2)
+      color: var(--studio-muted)
 
     &.input
       color: var(--color)
       border-radius: 0.25em
-      outline: 1px rgba(white, 0.03) solid
+      outline: 1px var(--studio-edge) solid
       outline-offset: -1px
 
   > div.sends
@@ -102,7 +108,7 @@ component
     margin: 0.5em
 
     &.channel
-      background-color: rgba(black, 0.2)
+      background-color: var(--studio-well)
 
   > div.twin-layout
     display: grid
@@ -143,9 +149,9 @@ component
       > div.value-display
         height: 100%
         border-radius: 2px
-        background-color: rgba(black, 0.2)
-        font-size: 0.5em
-        line-height: 2em
+        background-color: var(--studio-well)
+        font-size: 9px
+        line-height: 16px
         text-align: center
 
         &.peak

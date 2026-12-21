@@ -1,8 +1,8 @@
 @use "@/mixins"
 @use "@/colors"
 
-$ACTIVE: var(--color-menu-active)
-$PARENT: hsl(from var(--color-menu-active) h s l / 0.5)
+$ACTIVE: color-mix(in srgb, var(--studio-accent) 24%, var(--studio-surface))
+$PARENT: var(--studio-selected)
 
 component
   @include mixins.floating
@@ -12,7 +12,7 @@ component
   border-collapse: collapse
   color: var(--color-bright)
   min-width: 132px
-  font-size: 11px
+  font-size: 12px
 
   &:after
     content: ""
@@ -218,7 +218,7 @@ component
       width: calc(100% - 16px)
       height: 0
       border: 0
-      border-top: 1px solid rgba(white, 0.07)
+      border-top: 1px solid var(--studio-edge)
       pointer-events: none
 
   > div.scroll

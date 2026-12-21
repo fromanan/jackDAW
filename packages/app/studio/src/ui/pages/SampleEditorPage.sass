@@ -14,7 +14,7 @@ component
     height: 50%
     border: none
     outline: none
-    background-color: rgba(white, 0.06)
+    background-color: var(--studio-edge)
 
   // borrowed from Header.sass
   > header
@@ -23,7 +23,8 @@ component
     column-gap: 1.5em
     display: flex
     place-items: center
-    background-color: var(--color-header-background)
+    background: var(--studio-toolbar)
+    box-shadow: var(--studio-divider)
 
     h5
       font-size: 0.75rem
@@ -58,7 +59,7 @@ component
         width: 3em
         height: 0.375em
         border-radius: 1px
-        background-color: rgba(white, 0.06)
+        background-color: var(--studio-edge)
         overflow: hidden
 
         > div.bar

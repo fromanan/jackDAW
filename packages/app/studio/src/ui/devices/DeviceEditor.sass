@@ -9,6 +9,9 @@ component
   height: 100%
   overflow: hidden
   outline: none
+  background: var(--studio-surface)
+  box-shadow: var(--studio-frame)
+  border-radius: var(--studio-radius)
 
   @include mixins.dragging
 
@@ -16,9 +19,8 @@ component
     filter: brightness(0.5) grayscale(1.0)
 
   > header
-    &.selected
-      border-radius: 0 0 3px 3px
-      background-color: rgba(white, 0.03)
+    background: var(--studio-toolbar)
+    box-shadow: var(--studio-divider)
     display: grid
     grid-template-columns: auto auto 1fr auto
     line-height: 2rem
@@ -27,8 +29,12 @@ component
     padding: 0 1px 0 0.25rem
     font-size: 11px
     overflow: hidden
-    color: var(--color-blue)
+    color: var(--color-gray)
     outline: none
+
+    &.selected, &:focus-visible
+      background: var(--studio-selected)
+      box-shadow: inset 0 -2px var(--studio-accent)
 
     &.with-tools
       grid-template-columns: auto auto 1fr auto auto
@@ -64,7 +70,8 @@ component
       overflow: hidden
       text-overflow: ellipsis
       font-size: inherit
-      letter-spacing: 0.03em
+      font-weight: 500
+      letter-spacing: 0.02em
       min-height: 2rem
 
   &.minimized > header
@@ -111,4 +118,4 @@ component
     text-transform: capitalize
     letter-spacing: 0.08em
     white-space: nowrap
-    color: var(--color-cream)
+    color: var(--color-dark)

@@ -42,9 +42,9 @@ component
       grid-template-columns: subgrid
       align-content: center
       justify-items: center
-      color: var(--color-shadow)
-      font-size: 10px
-      @include colors.panel-background
+      color: var(--studio-muted)
+      font-size: 11px
+      background: var(--color-panel-background-dark)
 
       > div.create-buttons
         grid-column: 1 / calc(var(--clips-count) + 2)
@@ -68,4 +68,4 @@ component
         height: var(--rest-height)
         content: ""
         position: absolute
-        @include colors.panel-background
+        background: var(--color-panel-background-dark)
