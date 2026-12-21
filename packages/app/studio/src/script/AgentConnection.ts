@@ -226,6 +226,7 @@ export class AgentConnection {
     }
 
     async #callTool(name: string, args: unknown): Promise<AgentToolResult> {
+        if (import.meta.env.DEV && this.#mode.getValue() === "local") {await this.#projects.resume()}
         if (name === "refresh_studio") {
             if (!this.#automation || !import.meta.env.DEV) {return failure("Enable local automation in development Studio.")}
             const {DevReload} = await import("@/service/DevReload")
@@ -284,7 +285,8 @@ export class AgentConnection {
             }
             case "get_context":
                 this.#countCall()
-                return ok(JSON.stringify(this.#context(), null, 2))
+                return ok(JSON.stringify({...this.#context(), agentProject: this.#mode.getValue() === "local"
+                    ? this.#projects.context() : null}, null, 2))
             case "begin_task": {
                 const title = argumentOf(args, "title")
                 const text = typeof title === "string" ? title : AgentConnection.ChangingTitle

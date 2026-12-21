@@ -37,3 +37,7 @@ Extend the local library protocol with source reports, draft delivery, media che
 The isolated Codex test used two temporary browser profiles with the source closed during edits. It saved three notes, a filter automation lane, a send, effects and a generated sample, then created a second named project. After source restart, verify both delivery flags clear, three media files present, no missing paths, original note pitches and durations, mix settings and nonzero render. Verify the WAV transfer header and last chunk, import a separate tiny WAV and confirm its new region. Reject a stale export after ending the task. Use no real music for the test.
 
 Run node --test scripts/mcp/relay.test.mjs and the Studio AgentLibrary and AgentResume Vitest suites. Verify the installed relay in a fresh registered Codex client. A locally running older listener may keep serving other sessions. A healthy transport alone does not prove a source library was visited or every plugin can run.
+
+### Reload identity
+
+A cold-launch test caught a restored graph that no longer had its agent project ID. Retain the local profile UUID, remote ID, revision and saved graph digest in the opted-in tab session. Restore the association only for the same local UUID. Use the original revision for conflict checks and keep altered graphs dirty. Test a different profile, a fresh session and explicit close. In a disposable browser verify that a note and project ID survive an MCP refresh before discarding that exact unpublished draft.

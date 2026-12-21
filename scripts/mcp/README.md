@@ -68,3 +68,7 @@ Use a fresh Codex client after a catalog change. The registered command must poi
 6. If a call loses its connection, inspect agent_status, get_context and library_status before continuing. A reloaded workspace may require reopening the saved revision by ID. Keep any recovered unsaved work. A timed-out write has an unknown outcome. Never resend it automatically. Current clients identify tasks separately. Older untagged processes share a legacy identity.
 
 Development media uses content-addressed files under the existing local project volume. Individual uploads are limited to 1 GiB. Local WebCLAP archives are restored only in the agent workspace and checked against the referenced ID. The source browser must already have any required plugins installed. This does not copy an entire preset collection, grant plugin licenses or fetch missing third-party services. Snapshots, previous versions and media remain in the volume after disconnect.
+
+### Recovering an editing session
+
+After a refresh, call agent_status and wait for a connected Studio with a new connectionId. Check get_context.agentProject before making changes. It reports the project ID, revision, draft flag and whether edits are pending. A recovered draft remains unpublished until explicitly saved. If the ID is absent, preserve any unsaved workspace and inspect list_projects before reopening a saved revision. A newly launched browser has a new session. Do not rely on a closed disposable browser to retain an unpublished draft.
