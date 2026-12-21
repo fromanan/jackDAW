@@ -19,7 +19,7 @@
   "bin": {
     "opendaw-mcp-relay": "relay.mjs"
   },
-  "files": ["relay.mjs", "README.md"],
+  "files": ["relay.mjs", "browser.mjs", "README.md"],
   "engines": {
     "node": ">=18"
   },
