@@ -99,13 +99,11 @@ type Loaded = {
     noteTypes: Uint16Array
     noteKeys: Int16Array
     noteVelocities: Float64Array
-    paramInfos: Map<number, WclapParamInfo>
     paramIds: Array<number>
     pollCursor: number
     pollRemaining: number
     emitsParams: boolean // the plugin reported a PARAM_VALUE itself, polling is never needed
     reported: Map<number, number> // last value per id the plugin reported (its GUI, a preset), f32
-    lastModulation: Map<number, number> // last PARAM_MOD amount per id, to clear it once the sum returns to 0
     latencyExt: number
     samplesExt: number // the plugin's opendaw.samples/1, 0 when it keeps its samples itself
     latency: number // frames the plugin reports through clap.latency, read after activate
@@ -136,9 +134,14 @@ const createNoteSpan = (): NoteSpan => ({
     serial: NaN, position: 0, count: 0,
     notes: Array.from({length: MAX_PULLED_NOTES}, () => ({offset: 0, on: false, key: 0, velocity: 0}))
 })
-type PendingParam = { id: number, kind: number, value: number, modulation: number, next: Nullable<PendingParam> }
+type PendingParam = {
+    id: number, kind: number, value: number, modulation: number, next: Nullable<PendingParam>
+    info: Nullable<WclapParamInfo>, lastModulation: number
+}
 
-const paramSlot = (id: number): PendingParam => ({id, kind: 0, value: 0, modulation: 0, next: null})
+const paramSlot = (id: number): PendingParam => ({
+    id, kind: 0, value: 0, modulation: 0, next: null, info: null, lastModulation: 0
+})
 type Booted = { memory: WebAssembly.Memory, table: WebAssembly.Table, malloc: (size: number) => number, entry: number }
 
 const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((value, index) => value === b[index])
@@ -438,7 +441,7 @@ export class WclapBridges {
                 plugin.loaded = loaded
                 plugin.samplesPending = plugin.samples.size > 0
                 plugin.loading = false
-                this.#publishParams(plugin, loaded)
+                this.#publishParams(plugin, loaded, true)
                 this.#host.sendStatus(plugin.uuid,
                     {state: "ready", message: "", inputs: loaded.inputPortInfos, editor: this.#hasWindow(loaded), panel: this.#hasPanel(loaded)})
             }, error => {
@@ -449,15 +452,20 @@ export class WclapBridges {
         this.#host.track(load)
     }
 
-    #publishParams(plugin: Plugin, loaded: Loaded): void {
+    #publishParams(plugin: Plugin, loaded: Loaded, fresh = false): void {
         const params = this.#readParams(loaded)
-        loaded.paramInfos = new Map(params.map(param => [param.id, param]))
         loaded.paramIds = params.map(({id}) => id)
-        for (const [id, slot] of plugin.paramSlots) {
-            if (isNull(slot.next) && plugin.lastParam !== slot && !loaded.paramInfos.has(id)) {plugin.paramSlots.delete(id)}
+        for (const slot of plugin.paramSlots.values()) {
+            slot.info = null
+            if (fresh) {slot.lastModulation = 0}
         }
-        for (const id of loaded.paramIds) {
-            if (!plugin.paramSlots.has(id)) {plugin.paramSlots.set(id, paramSlot(id))}
+        for (const info of params) {
+            const slot = plugin.paramSlots.get(info.id) ?? paramSlot(info.id)
+            slot.info = info
+            plugin.paramSlots.set(info.id, slot)
+        }
+        for (const [id, slot] of plugin.paramSlots) {
+            if (isNull(slot.info) && isNull(slot.next) && plugin.lastParam !== slot) {plugin.paramSlots.delete(id)}
         }
         loaded.pollCursor = 0
         loaded.pollRemaining = 0
@@ -618,8 +626,8 @@ export class WclapBridges {
             inputs: [0, 0], outputs: [0, 0], inputPorts: 0, inputPortInfos: [], auxInputs: [], auxFed: [], auxSilent: [], scratchPtr: 0, scratchSize: 0, steadyTime: 0,
             eventsPtr: 0, eventSlots: EVENT_SLOTS, eventCount: 0, noteEffect: false, pendingNoteCount: 0,
             noteTypes: new Uint16Array(MAX_NOTE_EVENTS), noteKeys: new Int16Array(MAX_NOTE_EVENTS),
-            noteVelocities: new Float64Array(MAX_NOTE_EVENTS), paramInfos: new Map(), paramIds: [], pollCursor: 0,
-            pollRemaining: 0, emitsParams: false, reported: new Map(), lastModulation: new Map(),
+            noteVelocities: new Float64Array(MAX_NOTE_EVENTS), paramIds: [], pollCursor: 0,
+            pollRemaining: 0, emitsParams: false, reported: new Map(),
             latencyExt: 0, samplesExt: 0, latency: 0,
             gestures: new Set(), state: 0, params: 0, inEvents: 0, outEvents: 0, istream: 0, ostream: 0,
             readSource: null, writeChunks: [], logCount: 0
@@ -1316,9 +1324,8 @@ export class WclapBridges {
             plugin.firstParam = slot.next
             if (isNull(slot.next)) {plugin.lastParam = null}
             slot.next = null
-            const {id, kind, value: raw, modulation: sum} = slot
-            const info = loaded.paramInfos.get(id)
-            if (!isDefined(info)) {
+            const {id, kind, value: raw, modulation: sum, info, lastModulation: last} = slot
+            if (isNull(info)) {
                 plugin.paramSlots.delete(id)
                 continue
             }
@@ -1327,13 +1334,12 @@ export class WclapBridges {
             const value = kind === PARAM_KIND_UNIT ? info.min + raw * range : raw
             const modulation = isNaN(sum) ? 0 : sum * range
             const modulatable = (info.flags & ClapAbi.ParamFlags.IS_MODULATABLE) !== 0
-            const last = loaded.lastModulation.get(id) ?? 0
             if (modulation === 0 && last === 0 && loaded.reported.get(id) === Math.fround(value)) {continue}
             written++
             if (modulatable) {
                 this.#paramEvent(loaded, view, ClapAbi.EventType.PARAM_VALUE, id, value)
                 if (modulation !== 0 || last !== 0) {this.#paramEvent(loaded, view, ClapAbi.EventType.PARAM_MOD, id, modulation)}
-                loaded.lastModulation.set(id, modulation)
+                slot.lastModulation = modulation
             } else {
                 this.#paramEvent(loaded, view, ClapAbi.EventType.PARAM_VALUE, id, Math.min(info.max, Math.max(info.min, value + modulation)))
             }

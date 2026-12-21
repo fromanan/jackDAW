@@ -205,6 +205,42 @@ describe("wclap bridge", () => {
         }
     })
 
+    it("dispatches all reverb lanes without metadata or modulation map lookups", async () => {
+        const host = createHost()
+        const handle = load(host)
+        await ready(host, handle)
+        const ids = new Set(host.params.map(({id}) => id))
+        expect(ids.size).toBe(10)
+        for (const id of ids) {host.imports.host_wclap_param(handle, id, UNIT, 0.5, 0.125)}
+        const original = Map.prototype.get
+        const measured = {lookups: 0, status: 0}
+        try {
+            Map.prototype.get = function (key) {
+                if (ids.has(key)) {measured.lookups++}
+                return original.call(this, key)
+            }
+            measured.status = process(host, handle)
+        } finally {
+            Map.prototype.get = original
+        }
+        expect(measured.status).toBe(1)
+        expect(measured.lookups).toBeLessThanOrEqual(ids.size)
+    })
+
+    it("refreshes cached parameter metadata while retaining writes queued during a reload", async () => {
+        const host = createHost()
+        const handle = load(host)
+        await ready(host, handle)
+        const dry = param(host, "dry").id
+        const wet = param(host, "wet").id
+        new Uint8Array(host.memory.buffer).set(new TextEncoder().encode("new-basics"), 16)
+        host.imports.host_wclap_load(handle, 16, 10, 1024, REVERB.length)
+        host.imports.host_wclap_param(handle, wet, UNIT, 0, NaN)
+        host.imports.host_wclap_param(handle, dry, UNIT, 0, NaN)
+        await ready(host, handle)
+        expect(rms(host, handle, 100)).toBeLessThan(0.15)
+    })
+
     it("reuses automation slots across blocks and takes the last write per parameter", async () => {
         const host = createHost()
         const handle = load(host)
