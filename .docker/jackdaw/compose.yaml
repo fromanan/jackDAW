@@ -18,6 +18,10 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 30s
+    # Keep tests and builds from starving the host. The WSL VM itself is capped in %UserProfile%\.wslconfig.
+    cpus: 4
+    mem_limit: 6g
+    memswap_limit: 8g
     ports:
       # Same origin as run-server.bat, so the browser keeps its projects and settings.
       - "127.0.0.1:${JACKDAW_HOST_PORT:-8082}:8082"
