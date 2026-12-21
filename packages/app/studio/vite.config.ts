@@ -1,6 +1,6 @@
 import {Branding} from "./src/Branding"
 import {readdirSync, readFileSync, statSync, writeFileSync} from "fs"
-import {extname, resolve} from "path"
+import {extname, isAbsolute, resolve} from "path"
 import {defineConfig} from "vite"
 import crossOriginIsolation from "vite-plugin-cross-origin-isolation"
 import viteCompression from "vite-plugin-compression"
@@ -10,6 +10,7 @@ import {relative, sep} from "node:path"
 import {DevServerDiagnostics} from "./dev/DevServerDiagnostics"
 import {DevUpdateProtocol} from "./src/service/DevUpdateProtocol"
 import {HotModules} from "./dev/HotModules"
+import {DevChanges} from "./dev/DevChanges"
 
 export default defineConfig(({command}) => {
     if (!/^[\p{L}\p{N}][\p{L}\p{N} .-]*$/u.test(Branding.ProjectName)) {
@@ -19,6 +20,7 @@ export default defineConfig(({command}) => {
     const diagnostics = DevServerDiagnostics.create()
     const state = {revision: 0, shared: 0}
     const hotModules = HotModules.create(__dirname)
+    const changes = DevChanges.create()
     const scoped = new Map<DevUpdateProtocol.Scope, number>()
     const owners = new Map<string, DevUpdateProtocol.Scope>()
     for (const scope of DevUpdateProtocol.Scope.options) {
@@ -119,7 +121,17 @@ export default defineConfig(({command}) => {
                 transformIndexHtml: {order: "pre", handler: html => Branding.render(html)}
             },
             command === "serve" && diagnostics.plugin,
-            {name: "studio-hot-modules", enforce: "pre", apply: "serve", transform: hotModules.transform},
+            {
+                name: "studio-hot-modules", enforce: "pre", apply: "serve",
+                transform(code, id) {
+                    const [file] = id.split("?")
+                    if (isAbsolute(file) && !file.includes("/node_modules/") && /\.(?:[cm]?[jt]sx?|sass|scss|css|json|wasm)$/.test(file)) {
+                        changes.observe(file)
+                    }
+                    return hotModules.transform(code, id)
+                },
+                closeBundle: changes.close
+            },
             {
                 name: "opendaw-dev-revision",
                 apply: "serve",
@@ -151,21 +163,25 @@ export default defineConfig(({command}) => {
                     return code.replace(`"${source}"`, `"${source}&${DevUpdateProtocol.RevisionQuery}=${revision}"`)
                 },
                 configureServer(server) {
-                    const buildInfoPath = resolve(__dirname, "public", "build-info.json")
+                    for (const file of ["index.html", "public/agent-recovery.js", "public/manifesto.md"]) {
+                        changes.observe(resolve(__dirname, file))
+                    }
                     server.watcher.add([
                         resolve(__dirname, "../../studio/core/dist"),
                         resolve(__dirname, "../../studio/core-wasm/dist")
                     ])
-                    server.watcher.on("all", (event, file) => {
-                        if (event === "addDir" || event === "unlinkDir" || resolve(file) === buildInfoPath
-                            || /\.(?:map|d\.ts|test\.tsx?)$/.test(file)) {return}
+                    const publish = (file: string): void => {
                         const path = `/${relative(__dirname, file).split(sep).join("/")}`
                         const owner = owners.get(path)
                         const revision = ++state.revision
-                        if (event !== "unlink" && hotModules.update(server, file, path, revision)) {return}
-                        if (event !== "unlink" && owner) {scoped.set(owner, revision)}
-                        else {state.shared = revision}
-                    })
+                        if (existsSync(file)) {
+                            if (hotModules.update(server, file, path, revision)) {return}
+                            if (owner) {scoped.set(owner, revision); return}
+                        }
+                        state.shared = revision
+                        console.debug("[Studio] Full refresh required", path)
+                    }
+                    server.watcher.on("all", (event, file) => changes.watch(event, file, publish))
                     server.middlewares.use(DevUpdateProtocol.RevisionRoute, (_request, response) => {
                         response.setHeader("Content-Type", "application/json")
                         response.setHeader("Cache-Control", "no-store")
@@ -203,6 +219,7 @@ export default defineConfig(({command}) => {
                         const name = (req.url ?? "").split("?")[0].replace(/^\//, "")
                         const file = resolve(sourceDir, name)
                         if (!isWasmEngineAsset(name) || !existsSync(file)) {return next()}
+                        changes.observe(file)
                         res.setHeader("Content-Type", "application/wasm")
                         res.setHeader("Cache-Control", "no-store") // a Rust rebuild must never be shadowed by a cached wasm
                         res.end(readFileSync(file))

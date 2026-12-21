@@ -153,6 +153,7 @@ export namespace DevReload {
         let refreshRequested = false
         let refreshVerified = false
         const automated = {pending: false}
+        const prompt = {dismissed: false, candidate: "", since: 0}
         const enabled = (): boolean => service.agentConnection.mapOr(connection => connection.automation, false)
         const safe = (): boolean => service.agentConnection.mapOr(connection => connection.automation && connection.idle, false)
             && !service.engine.isPlaying.getValue() && !service.sampleEditor.hasUnsavedChanges
@@ -229,7 +230,7 @@ export namespace DevReload {
                 void prepare().catch(reportFailure)
             })
         }
-        const confirmRefresh = async (headline: string): Promise<void> => {
+        const confirmRefresh = async (headline: string, automatic = false): Promise<void> => {
             if (approved || confirming || refreshRequested) {return}
             cache.active = true
             queuePreparation()
@@ -249,7 +250,10 @@ export namespace DevReload {
             const result = await Promises.tryCatch(confirmation)
             confirming = false
             if (result.status === "rejected") {throw result.error}
-            if (!result.value) {return}
+            if (!result.value) {
+                if (automatic) {prompt.dismissed = true}
+                return
+            }
             const profile = service.projectProfileService.getValue().unwrapOrNull()
             if (profile?.project.isRecording() || profile?.project.boxGraph.inTransaction()) {
                 RuntimeNotifier.notify({message: "Finish the current edit or recording before refreshing.", icon: "Info"})
@@ -294,13 +298,22 @@ export namespace DevReload {
                 if (update.shared <= Number(revision)) {return}
             }
             const shared = `${update.generation}:${update.shared}`
-            if (shared === seenRevision || confirming) {return}
+            if (shared === seenRevision || confirming || refreshRequested || prompt.dismissed) {return}
+            if (prompt.candidate !== shared) {
+                prompt.candidate = shared
+                prompt.since = performance.now()
+                return
+            }
+            if (performance.now() - prompt.since < 2_000 || service.engine.isPlaying.getValue()
+                || service.engine.isRecording.getValue() || service.screenRecorder.recording.getValue()
+                || service.projectProfileService.getValue().mapOr(profile =>
+                    profile.project.isRecording() || profile.project.boxGraph.inTransaction(), false)) {return}
             if (enabled()) {
                 if (actions.agent()) {seenRevision = shared}
                 return
             }
             seenRevision = shared
-            void confirmRefresh("Development update available").catch(reportFailure)
+            void confirmRefresh("Development update available", true).catch(reportFailure)
         }
         const reportFailure = (error: unknown): void => {
             refreshRequested = false
