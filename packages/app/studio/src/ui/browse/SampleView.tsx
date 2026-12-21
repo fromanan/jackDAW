@@ -1,3 +1,4 @@
+import {PreviewAssets} from "./PreviewAssets"
 import css from "./SampleView.sass?inline"
 import {createElement} from "@opendaw/lib-jsx"
 import {Arrays, EmptyExec, Exec, Lifecycle, Objects, Option, UUID} from "@opendaw/lib-std"
@@ -58,6 +59,10 @@ export const SampleView = ({
                              icon: IconSymbol.AudioFile,
                              color: Colors.blue
                          }),
+                         MenuItem.default({label: "Save selection offline", selectable: !isLocal})
+                             .setTriggerProcedure(() => PreviewAssets.saveSelection(service, "sample", targets.map(item => item.uuid)).catch(console.warn)),
+                         MenuItem.default({label: "Unpin selection", selectable: !isLocal})
+                             .setTriggerProcedure(() => PreviewAssets.unpin("sample", targets.map(item => item.uuid))),
                          MenuItem.default({label: "Create Audio Track(s)"})
                              .setTriggerProcedure(() => sampleSelection.requestDevice(targets)),
                          MenuItem.default({label: "Auto-chop into Playfield", selectable: service.hasProfile})

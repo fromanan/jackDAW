@@ -51,7 +51,7 @@ component
         > input
           font-size: 12px
 
-  > svg
+  > div:last-child:not(.card)
     grid-column: 1 / -1
 
   > div.tag-list
@@ -236,3 +236,19 @@ component
       display: flex
       flex-wrap: wrap
       gap: 0.5em
+
+      > span, > details
+        flex-basis: 100%
+        overflow-wrap: anywhere
+
+      > details
+        color: var(--color-shadow)
+
+        > summary
+          cursor: pointer
+
+        > div
+          display: flex
+          align-items: center
+          justify-content: space-between
+          gap: 8px

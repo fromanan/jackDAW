@@ -1,3 +1,4 @@
+import {LibraryPins} from "./LibraryPins"
 import {EmptyProcedure, Provider} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {
@@ -13,6 +14,7 @@ export namespace StudioAssetCache {
         const keys = new Set<string>()
         if (samples.status === "resolved") {samples.value.forEach(({uuid}) => keys.add(`sample:${uuid}`))}
         if (soundfonts.status === "resolved") {soundfonts.value.forEach(({uuid}) => keys.add(`soundfont:${uuid}`))}
+        if (typeof localStorage !== "undefined") {LibraryPins.protectedAssets().forEach(key => keys.delete(key))}
         return keys
     }
 

@@ -55,6 +55,34 @@ describe("DefaultSoundfontLoader when the cache write fails", () => {
         expect((manager.getOrCreate(uuid) as DefaultSoundfontLoader).file.isEmpty()).toBe(true)
     })
 
+    it("restores a damaged catalog bank but leaves an imported bank untouched", async () => {
+        const damaged = new Uint8Array([9]).buffer
+        const repaired = new Uint8Array([1, 2, 3, 4]).buffer
+        const fetch = vi.fn(async (): Promise<[ArrayBuffer, SoundfontMetaData]> => [repaired, meta])
+        const manager = new GlobalSoundfontLoaderManager({fetch})
+        const storage = SoundfontStorage.get()
+        vi.spyOn(storage, "load").mockResolvedValueOnce([damaged, meta])
+            .mockResolvedValueOnce([damaged, {...meta, origin: "import"}])
+        const normal = await ExternalLib.Soundfont()
+        if (normal.status === "rejected") {throw normal.error}
+        vi.mocked(ExternalLib.Soundfont).mockResolvedValue({
+            ...normal, value: file => {
+                if (file === damaged) {throw new Error("Bad bank")}
+                return normal.value(file)
+            }
+        })
+        expect((await settled(manager, UUID.generate())).type).toBe("loaded")
+        expect((await settled(manager, UUID.generate())).type).toBe("error")
+        expect(fetch).toHaveBeenCalledTimes(1)
+    })
+
+    it("reports reader startup failures instead of leaving the loader pending", async () => {
+        const error = new Error("Reader unavailable")
+        vi.mocked(ExternalLib.Soundfont).mockResolvedValueOnce({status: "rejected", error, value: undefined})
+        const manager = new GlobalSoundfontLoaderManager({fetch: async () => [new Uint8Array(4).buffer, meta]})
+        expect(await settled(manager, UUID.generate())).toMatchObject({type: "error", reason: error.message})
+    })
+
     it("keeps the original error as cause when the fetch fails", async () => {
         const error = new TypeError("Failed to fetch")
         const manager = new GlobalSoundfontLoaderManager({fetch: async () => {throw error}})

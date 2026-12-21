@@ -1,5 +1,5 @@
+import {LibraryAudio} from "./LibraryAudio"
 import {
-    asDefined,
     DefaultObservableValue,
     isDefined,
     Lazy,
@@ -18,7 +18,7 @@ import {base64Credentials, OpenDAWHeaders} from "./OpenDAWHeaders"
 import {SampleIndex} from "./SampleIndex"
 import {fetchIndex} from "./IndexFetch"
 import {z} from "zod"
-import {AudioData, WavFile} from "@opendaw/lib-dsp"
+import {AudioData} from "@opendaw/lib-dsp"
 
 const SampleError = z.object({error: z.string()})
 
@@ -59,43 +59,13 @@ export class OpenSampleAPI implements SampleAPI {
     }
 
     async load(uuid: UUID.Bytes, progress: Procedure<unitValue>): Promise<[AudioData, Sample]> {
-        console.debug(`load ${UUID.toString(uuid)}`)
-        return this.get(uuid)
-            .then(({uuid, name, bpm}) => Promises.retry(() => network
-                .limitFetch(`${OpenSampleAPI.FileRoot}/${uuid}`, OpenDAWHeaders))
-                .then(response => {
-                    if (!response.ok) {
-                        return panic(`Failed to fetch sample ${uuid}: ${response.status} ${response.statusText}`)
-                    }
-                    const total = parseInt(response.headers.get("Content-Length") ?? "0")
-                    let loaded = 0
-                    return new Promise<ArrayBuffer>((resolve, reject) => {
-                        const reader = asDefined(response.body, "No body in response").getReader()
-                        const chunks: Array<Uint8Array> = []
-                        const nextChunk = ({done, value}: ReadableStreamReadResult<Uint8Array>) => {
-                            if (done) {
-                                resolve(new Blob(chunks as Array<BlobPart>).arrayBuffer())
-                            } else {
-                                chunks.push(value)
-                                loaded += value.length
-                                progress(loaded / total)
-                                reader.read().then(nextChunk, reject)
-                            }
-                        }
-                        reader.read().then(nextChunk, reject)
-                    })
-                })
-                .then(arrayBuffer => {
-                    const audioData = WavFile.decodeFloats(arrayBuffer)
-                    return [audioData, {
-                        uuid,
-                        bpm,
-                        name,
-                        duration: audioData.numberOfFrames / audioData.sampleRate,
-                        sample_rate: audioData.sampleRate,
-                        origin: "openDAW"
-                    }] as [AudioData, Sample]
-                }))
+        const sample = await this.get(uuid)
+        const bytes = await LibraryAudio.fetchBytes(`${OpenSampleAPI.FileRoot}/${sample.uuid}`, progress)
+        const audio = await LibraryAudio.decode(bytes)
+        return [audio, {
+            uuid: sample.uuid, name: sample.name, bpm: sample.bpm, origin: "openDAW",
+            duration: audio.numberOfFrames / audio.sampleRate, sample_rate: audio.sampleRate
+        }]
     }
 
     async upload(arrayBuffer: ArrayBuffer, metaData: SampleMetaData): Promise<void> {

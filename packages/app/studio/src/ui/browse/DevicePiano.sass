@@ -1,9 +1,18 @@
 component
-  display: block
+  display: flex
+  align-items: center
+  gap: 8px
   width: 100%
   height: 48px
 
-  > rect
+  > svg
+    min-width: 0
+    flex: 1
+    height: 100%
+    overflow: hidden
+    touch-action: none
+
+  > svg > rect
     pointer-events: bounding-box
 
     &.black

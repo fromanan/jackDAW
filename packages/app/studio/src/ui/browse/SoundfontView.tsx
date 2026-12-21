@@ -1,3 +1,4 @@
+import {PreviewAssets} from "./PreviewAssets"
 import css from "./SoundfontView.sass?inline"
 import {createElement} from "@opendaw/lib-jsx"
 import {Arrays, Exec, isDefined, Lifecycle, Objects, Option, UUID} from "@opendaw/lib-std"
@@ -68,6 +69,10 @@ export const SoundfontView = ({lifecycle, service, soundfontSelection, soundfont
                     icon: IconSymbol.AudioFile,
                     color: Colors.blue
                 }),
+                MenuItem.default({label: "Save selection offline", selectable: !isEditable})
+                    .setTriggerProcedure(() => PreviewAssets.saveSelection(service, "soundfont", targets.map(item => item.uuid)).catch(console.warn)),
+                MenuItem.default({label: "Unpin selection", selectable: !isEditable})
+                    .setTriggerProcedure(() => PreviewAssets.unpin("soundfont", targets.map(item => item.uuid))),
                 MenuItem.default({label: "Create Sampler", selectable: targets.length === 1})
                     .setTriggerProcedure(() => SoundfontToSampler.run(service, soundfont).catch(console.warn)),
                 MenuItem.default({label: "Create Soundfont Device"})

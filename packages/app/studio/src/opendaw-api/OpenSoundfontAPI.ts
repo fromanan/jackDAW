@@ -1,3 +1,4 @@
+import {LibraryAudio} from "./LibraryAudio"
 import {asDefined, Lazy, Procedure, unitValue, UUID} from "@opendaw/lib-std"
 import {Soundfont, SoundfontMetaData} from "@opendaw/studio-adapters"
 import {OpenDAWHeaders} from "./OpenDAWHeaders"
@@ -29,28 +30,8 @@ export class OpenSoundfontAPI {
     }
 
     async load(uuid: UUID.Bytes, progress: Procedure<unitValue>): Promise<[ArrayBuffer, SoundfontMetaData]> {
-        return this.get(uuid).then(async soundfont => {
-            const url = `${OpenSoundfontAPI.FileRoot}/${soundfont.uuid}`
-            return fetch(url, OpenDAWHeaders)
-                .then(response => {
-                    let loaded = 0
-                    return new Promise<ArrayBuffer>((resolve, reject) => {
-                        const reader = asDefined(response.body, "No body in response").getReader()
-                        const chunks: Array<Uint8Array> = []
-                        const nextChunk = ({done, value}: ReadableStreamReadResult<Uint8Array>) => {
-                            if (done) {
-                                resolve(new Blob(chunks as Array<BlobPart>).arrayBuffer())
-                            } else {
-                                chunks.push(value)
-                                loaded += value.length
-                                progress(loaded / soundfont.size)
-                                reader.read().then(nextChunk, reject)
-                            }
-                        }
-                        reader.read().then(nextChunk, reject)
-                    })
-                })
-                .then(buffer => [buffer, soundfont])
-        })
+        const soundfont = await this.get(uuid)
+        const bytes = await LibraryAudio.fetchBytes(`${OpenSoundfontAPI.FileRoot}/${soundfont.uuid}`, progress)
+        return [bytes, soundfont]
     }
 }

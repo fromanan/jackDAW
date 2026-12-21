@@ -5,6 +5,13 @@ import {PreviewKeys} from "./PreviewKeys"
 describe("preview keyboard", () => {
     const empty = () => new DefaultObservableValue<ReadonlySet<number>>(new Set())
 
+    it("selects a playable velocity across disjoint layers", () => {
+        const layers = [{name: "soft", low: 10, high: 40}, {name: "hard", low: 90, high: 127}]
+        expect(PreviewKeys.velocity(layers, 0)).toBe(10 / 127)
+        expect(PreviewKeys.velocity(layers, 0.5)).toBe(40 / 127)
+        expect(PreviewKeys.velocity(layers, 1)).toBe(1)
+    })
+
     it("includes range endpoints and preserves gaps", () => {
         const keys = new Set<number>()
         PreviewKeys.addRange(keys, 48, 50)

@@ -1,7 +1,12 @@
+import {LibraryCache} from "@/opendaw-api/LibraryCache"
+import {OpenPresetAPI} from "@/opendaw-api/OpenPresetAPI"
+import {LibraryAudio} from "@/opendaw-api/LibraryAudio"
 import {Branding} from "@/Branding"
 import css from "./DeviceDialog.sass?inline"
 import {
     Bytes,
+    Exec,
+    UUID,
     Color,
     DefaultObservableValue,
     int,
@@ -16,8 +21,10 @@ import {
 import {createElement} from "@opendaw/lib-jsx"
 import {Events, Html} from "@opendaw/lib-dom"
 import {Colors, IconSymbol} from "@opendaw/studio-enums"
-import {ContextMenu, MenuItem, PresetEntry, StudioPreferences} from "@opendaw/studio-core"
+import {AssetCache, ContextMenu, MenuItem, PresetEntry, StudioPreferences} from "@opendaw/studio-core"
 import {PreviewKeys} from "./PreviewKeys"
+import {LibraryPins} from "@/storage/LibraryPins"
+import {PresetApplication} from "./PresetApplication"
 import {PreviewAssets} from "./PreviewAssets"
 import {Devices, NanoDeviceBoxAdapter, NoteStreamReceiver, PlayfieldDeviceBoxAdapter, SampleLoader, SamplerDeviceBoxAdapter} from "@opendaw/studio-adapters"
 import type {StudioService} from "@/service/StudioService"
@@ -245,34 +252,182 @@ export namespace DeviceDialog {
                 <Icon symbol={symbol}/>
             </Checkbox>
         )
-        const preview = {generation: 0, loading: false}
-        const caching = new Set<string>()
-        const cache = async (entry: DeviceEntry): Promise<void> => {
-            if (caching.has(entry.key)) {return}
-            caching.add(entry.key)
-            renderCard()
-            await PreviewAssets.load(service, entry)
-            if (!await PreviewAssets.stored(entry)) {throw new Error("Storage unavailable or full")}
-            storedKeys.add(entry.key)
+        const presetBudget = new DefaultObservableValue(Number(localStorage.getItem("studio.presetRAM") ?? 16))
+        const diskBudget = new DefaultObservableValue(Number(localStorage.getItem("studio.autoCacheMB") ?? 0))
+        LibraryCache.configure(presetBudget.getValue())
+        lifecycle.ownAll(
+            presetBudget.subscribe(() => {
+                LibraryCache.configure(presetBudget.getValue())
+                localStorage.setItem("studio.presetRAM", String(presetBudget.getValue()))
+            }),
+            diskBudget.subscribe(() => localStorage.setItem("studio.autoCacheMB", String(diskBudget.getValue()))))
+        const trimCache = async (): Promise<void> => {
+            const limit = diskBudget.getValue() * 1024 * 1024
+            if (!Number.isFinite(limit) || limit <= 0 || transfer.busy || service.engine.isPlaying.getValue()) {return}
+            const {freeable, freeableSize} = await service.assetCache.scan()
+            const candidates = [...freeable].sort((left, right) => left.storedAt - right.storedAt)
+            const purge = new Array<AssetCache.Ref>()
+            const usage = {size: freeableSize}
+            for (const asset of candidates) {
+                if (usage.size <= limit) {break}
+                purge.push(asset)
+                usage.size -= asset.size
+            }
+            if (!dialog.open || diskBudget.getValue() * 1024 * 1024 !== limit || purge.length === 0 || transfer.busy || service.engine.isPlaying.getValue()) {return}
+            const result = await service.assetCache.clear(purge)
+            result.failed.forEach(failure => console.warn(failure.error))
+            if (result.removed.length > 0) {storedKeys.clear()}
+        }
+        const verified = new Set<string>()
+        const previewLabel: HTMLElement = <span className="caption" role="status"/>
+        const preview = {generation: 0, loading: false, failed: false, started: 0, elapsed: 0, controller: new AbortController()}
+        const progressLabel: HTMLElement = <span role="status"/>
+        const transfer = {controller: new AbortController(), busy: false, status: "", free: ""}
+        const lookahead = lifecycle.own(new Terminator())
+        const prefetch = (entry: DeviceEntry): void => {
+            lookahead.terminate()
+            const index = visible.findIndex(item => item.key === entry.key)
+            const next = visible[index + 1]
+            if (index < 0 || !isDefined(next) || !storedKeys.has(next.key)) {return}
+            const preset = next.preset.unwrapOrNull()
+            if (!isDefined(preset) || preset.source === "user") {return}
+            lookahead.own(Runtime.scheduleTimeout(() => {
+                if (transfer.busy || PreviewAssets.queue.stats.active > 0 || !selected.contains(entry)) {return}
+                OpenPresetAPI.get().cached(UUID.parse(preset.uuid)).then(cached => {
+                    if (cached && selected.contains(entry)) {return PresetApplication.fetchBytes(preset.uuid, preset.source).then(bytes => bytes.byteLength > 0)}
+                    return false
+                }).catch(console.warn)
+            }, 600))
+        }
+        const refreshCard = (): void => {if (dialog.open) {renderCard()}}
+        const download = async (entries: ReadonlyArray<DeviceEntry>): Promise<void> => {
+            if (transfer.busy) {return}
+            transfer.busy = true
+            transfer.controller = new AbortController()
+            const {signal} = transfer.controller
+            LibraryPins.pin("pending-jobs", entries.map(entry => entry.key))
+            for (const [index, entry] of entries.entries()) {
+                signal.throwIfAborted()
+                const refs = PreviewAssets.refs(entry)
+                const progress = (step: string, count: number): void => {
+                    transfer.status = `${index + 1}/${entries.length} · ${entry.name} · ${step} ${count}/${refs.length}`
+                    progressLabel.textContent = transfer.status
+                    if (count === 0) {refreshCard()}
+                }
+                progress("Loading", 0)
+                const preset = entry.preset.unwrapOrNull()
+                if (isDefined(preset)) {
+                    await PresetApplication.fetchBytes(preset.uuid, preset.source)
+                    if (preset.source !== "user" && !await OpenPresetAPI.get().cached(UUID.parse(preset.uuid))) {
+                        throw new Error("Preset could not be stored")
+                    }
+                }
+                await PreviewAssets.load(service, entry, signal, 1, count => progress("Loading", count))
+                for (const [position, ref] of refs.entries()) {
+                    signal.throwIfAborted()
+                    await PreviewAssets.verify(service, ref, signal)
+                    progress("Checking", position + 1)
+                }
+                signal.throwIfAborted()
+                LibraryPins.pin(entry.key, refs.map(AssetCache.keyOf))
+                verified.add(entry.key)
+                storedKeys.add(entry.key)
+                LibraryPins.pin("pending-jobs", entries.slice(index + 1).map(item => item.key))
+                if (dialog.open) {renderBrief(entry)}
+            }
+            transfer.status = "Download complete"
+        }
+        const start = (entries: ReadonlyArray<DeviceEntry>): void => {
+            if (transfer.busy) {return}
+            download(entries).catch(reason => {
+                if (!transfer.controller.signal.aborted) {console.warn(reason)}
+                transfer.status = transfer.controller.signal.aborted ? (LibraryPins.saved("pending-jobs").length > 0 ? "Paused" : "Cancelled") : "Download failed. Check storage and retry."
+            }).finally(() => {
+                transfer.busy = false
+                refreshCard()
+            })
+        }
+        const removeOffline = async (entry: DeviceEntry): Promise<void> => {
+            if (!await RuntimeNotifier.approve({headline: "Remove offline copy?",
+                message: "Files used by projects or other pinned instruments will be kept.", approveText: "Remove"})) {return}
+            const before = LibraryPins.saved(entry.key)
+            verified.delete(entry.key)
+            LibraryPins.release(entry.key)
+            const result = await service.assetCache.clear(PreviewAssets.refs(entry)).catch(reason => {
+                LibraryPins.pin(entry.key, before)
+                throw reason
+            })
+            storedKeys.delete(entry.key)
+            transfer.status = `Removed ${result.removed.length}, kept ${result.skipped.length}, failed ${result.failed.length}`
+            refreshCard()
         }
         const cacheAction = (entry: DeviceEntry): Nullable<HTMLElement> => {
-            if (PreviewAssets.files(entry).isEmpty()) {return null}
-            if (storedKeys.has(entry.key) || entry.download.isEmpty()) {return <span>Samples cached locally</span>}
-            if (caching.has(entry.key)) {return <span>Caching samples�</span>}
+            const pending = LibraryPins.saved("pending-jobs")
+            if (PreviewAssets.files(entry).isEmpty() && !transfer.busy && !preview.failed && pending.length === 0) {return null}
+            const refs = PreviewAssets.refs(entry)
+            const saved = LibraryPins.saved(entry.key)
+            const pinned = saved.length > 0
+            const changed = pinned && (saved.length !== refs.length || refs.some(ref => !saved.includes(AssetCache.keyOf(ref))))
+            const label = changed ? "Update available" : pinned ? verified.has(entry.key) ? "Offline" : "Pinned · verify to check files"
+                : storedKeys.has(entry.key) || entry.download.isEmpty() ? "Cached locally" : "Cloud"
+            const action = (label: string, run: Exec) =>
+                <Button lifecycle={cardLifecycle} appearance={{color: Colors.shadow, framed: true}} onClick={run}>{label}</Button>
+            const folder = entry.preset.unwrapOrNull()?.folder
+            const group = visible.filter(item => PreviewAssets.files(item).nonEmpty() && (isDefined(folder)
+                ? item.preset.unwrapOrNull()?.folder === folder : item.kind === entry.kind))
+            const {active, queued, failed, shared} = PreviewAssets.queue.stats
+            const {networkMs, bytes, retries, decodeMs} = LibraryAudio.stats
+            const rate = networkMs > 0 ? Bytes.toString(Math.round(bytes * 1000 / networkMs)) : "0 B"
             return <div className="actions">
-                <Button lifecycle={cardLifecycle} appearance={{color: Colors.shadow, framed: true}}
-                        onClick={() => cache(entry).catch(reason => {
-                            console.warn(reason)
-                            RuntimeNotifier.notify({message: "Could not cache all samples.", icon: "Warning"})
-                        }).finally(() => {
-                            caching.delete(entry.key)
-                            if (dialog.open) {
-                                renderCard()
-                                renderBrief(entry)
-                            }
-                        })}>Cache samples locally</Button>
+                <span>{label} {transfer.free}</span>
+                {transfer.busy ? progressLabel : <span>{transfer.status}</span>}
+                {transfer.busy && action("Pause", () => transfer.controller.abort())}
+                {!transfer.busy && pending.length > 0 && action("Resume", () => {
+                    const entries = DeviceCatalog.entriesFor(slot, sources.getValue()).filter(item => pending.includes(item.key))
+                    if (entries.length === pending.length) {start(entries)}
+                    else {RuntimeNotifier.notify({message: "Open the original library to resume.", icon: "Info"})}
+                })}
+                {pending.length > 0 && action("Cancel download", () => {
+                    transfer.controller.abort()
+                    LibraryPins.release("pending-jobs")
+                    transfer.status = "Cancelled"
+                    refreshCard()
+                })}
+                {!transfer.busy && pending.length === 0 && refs.length > 0 && action(pinned ? "Verify / update" : "Save offline", () => start([entry]))}
+                {!transfer.busy && pinned && action("Remove offline copy", () => removeOffline(entry).catch(console.warn))}
+                {!transfer.busy && pending.length === 0 && group.length > 1 && action(`Download matching (${group.length})`, () => {
+                    const size = group.reduce((total, item) => total + item.download.mapOr(file => file.size, 0), 0)
+                    RuntimeNotifier.approve({headline: "Download matching instruments?",
+                        message: `${group.length} instruments · ${Bytes.toString(size)} listed size. ${transfer.free}`,
+                        approveText: "Download"}).then(ok => {if (ok) {start(group)}}).catch(console.warn)
+                })}
+                {preview.failed && action("Retry preview", refreshKeys)}
+                <details><summary>Cache limits</summary>
+                    <div>Preset RAM (MB)
+                        <NumberInput lifecycle={cardLifecycle} model={presetBudget} maxChars={3}
+                                     guard={{guard: value => Math.min(256, Math.max(0, Math.round(value)))}}/>
+                    </div>
+                    <div>Unused automatic cache (MB, 0 keeps all)
+                        <NumberInput lifecycle={cardLifecycle} model={diskBudget} maxChars={6}
+                                     guard={{guard: value => Math.max(0, Math.round(value))}}/>
+                    </div>
+                    {action("Apply cache limit", () => trimCache().catch(console.warn))}
+                </details>
+                <details><summary>Loading details</summary>
+                    <span>{`Preset hits ${LibraryCache.stats.hits} · misses ${LibraryCache.stats.misses} · RAM ${Bytes.toString(LibraryCache.stats.ramBytes)} · `}</span>
+                    <span>{`Last preview ${preview.elapsed} ms · ${active} active · ${queued} queued · ${shared} shared · ${failed} failed`}</span>
+                    <span>{` · ${Bytes.toString(bytes)} transferred · ${rate}/s per transfer · ${retries} retries · ${Math.round(decodeMs)} ms decoding`}</span>
+                </details>
             </div>
         }
+        lifecycle.own(Terminable.create(() => {
+            preview.controller.abort()
+            transfer.controller.abort()
+        }))
+        navigator.storage?.estimate().then(({quota, usage}) => {
+            if (isDefined(quota) && isDefined(usage)) {transfer.free = `${Bytes.toString(Math.max(0, quota - usage))} free`}
+            refreshCard()
+        }).catch(console.warn)
         const renderCard = (): void => {
             cardLifecycle.terminate()
             const entry = selected.unwrapOrNull()
@@ -283,7 +438,7 @@ export namespace DeviceDialog {
             const loading = audition.loading.getValue() || preview.loading
             const parts: ReadonlyArray<Nullable<Node>> = [
                 <h2>{entry.name}</h2>,
-                <span className="caption">{loading ? "Loading..." : entry.caption}</span>,
+                loading ? previewLabel : <span className="caption">{preview.failed ? "Preview failed" : entry.caption}</span>,
                 entry.description.length > 0 ? <p className="description">{entry.description}</p> : null,
                 entry.facts.length > 0 ? (
                     <div className="facts">
@@ -456,13 +611,21 @@ export namespace DeviceDialog {
         const armedBefore = new Set(captureDevices.allCaptures().filter(capture => capture.armed.getValue()))
         const notes = lifecycle.own(new NoteStreamReceiver(liveStreamReceiver))
         const noteBinding = lifecycle.own(new Terminator())
+        const layers = new Map<number, Array<PreviewKeys.Layer>>()
         const available = new DefaultObservableValue<ReadonlySet<number>>(new Set())
         const targetHost = () => (slot.type === "new-instrument"
             ? userEditingManager.audioUnit.get().map(vertex => boxAdapters.adapterFor(vertex.box, Devices.isHost))
             : Option.wrap(slot.host))
         const refreshKeys = (): void => {
+            lookahead.terminate()
+            preview.controller.abort()
+            preview.controller = new AbortController()
+            preview.failed = false
+            previewLabel.textContent = "Loading instrument…"
+            preview.started = performance.now()
             const generation = ++preview.generation
             preview.loading = false
+            layers.clear()
             available.setValue(new Set())
             if (audition.loading.getValue() || !DeviceSlot.takesNotes(slot)) {return}
             const entry = selected.unwrapOrNull()
@@ -484,10 +647,18 @@ export namespace DeviceDialog {
                                 keys.add(pitch)
                             })
                         } else {
-                            keys.add(pitch)
                             if (device instanceof SamplerDeviceBoxAdapter) {
-                                device.zones.adapters().forEach(zone => zone.file().ifSome(file => loads.add(file.getOrCreateLoader())))
-                            }
+                                for (const zone of device.zones.adapters()) {
+                                    zone.file().ifSome(file => {
+                                        loads.add(file.getOrCreateLoader())
+                                        const {enabled, keyLow, keyHigh} = zone.box
+                                        const key = cell.box.key.getValue()
+                                        if (enabled.getValue() && keyLow.getValue() <= key && key <= keyHigh.getValue()) {
+                                            keys.add(pitch)
+                                        }
+                                    })
+                                }
+                            } else {keys.add(pitch)}
                         }
                     })
                 }
@@ -495,24 +666,56 @@ export namespace DeviceDialog {
                 for (const zone of input.zones.adapters()) {
                     zone.file().ifSome(file => {
                         loads.add(file.getOrCreateLoader())
-                        const {keyLow, keyHigh} = zone.box
-                        if (pad.nonEmpty()) {keys.add(pad.unwrap())}
-                        else {PreviewKeys.addRange(keys, keyLow.getValue(), keyHigh.getValue())}
+                        const {enabled, keyLow, keyHigh, velocityLow, velocityHigh} = zone.box
+                        if (!enabled.getValue() || velocityHigh.getValue() < 1) {return}
+                        const layer = {name: file.box.fileName.getValue(), low: velocityLow.getValue(), high: velocityHigh.getValue()}
+                        const first = pad.unwrapOrElse(keyLow.getValue())
+                        const last = pad.unwrapOrElse(keyHigh.getValue())
+                        for (let pitch = first; pitch <= last; pitch++) {
+                            keys.add(pitch)
+                            const mapped = layers.get(pitch) ?? []
+                            mapped.push(layer)
+                            layers.set(pitch, mapped)
+                        }
                     })
                 }
             } else {
                 if (input instanceof NanoDeviceBoxAdapter) {
+                    if (input.file().isEmpty()) {return}
                     input.file().ifSome(file => loads.add(file.getOrCreateLoader()))
                 }
                 if (pad.nonEmpty()) {keys.add(pad.unwrap())}
                 else {PreviewKeys.addRange(keys, 0, 127)}
             }
             preview.loading = loads.size > 0 || (isDefined(entry) && PreviewAssets.files(entry).nonEmpty())
-            const assets = isDefined(entry) ? PreviewAssets.load(service, entry) : Promise.resolve()
-            const pending = [assets, ...Array.from(loads, loader => SampleLoader.loaded(loader))]
-            PreviewKeys.publish(available, keys, pending).then(published => {
+            const total = isDefined(entry) ? PreviewAssets.refs(entry).length : 0
+            const assets = isDefined(entry) ? PreviewAssets.load(service, entry, preview.controller.signal, 0, count => {
+                if (generation === preview.generation) {previewLabel.textContent = `Loading samples ${count}/${total}`}
+            }) : Promise.resolve()
+            const pending = [assets, ...Array.from(loads, loader => PreviewAssets.ready(loader))]
+            const {signal} = preview.controller
+            const engineReady = Promise.all(pending).then(async () => {
+                signal.throwIfAborted()
+                if (!preview.loading) {return}
+                previewLabel.textContent = "Preparing playback…"
+                const deadline = AbortSignal.any([signal, AbortSignal.timeout(30000)])
+                await new Promise<void>((resolve, reject) => {
+                    const abort = (): void => reject(deadline.reason)
+                    deadline.addEventListener("abort", abort, {once: true})
+                    service.project.engine.queryLoadingComplete().then(ready => {
+                        deadline.removeEventListener("abort", abort)
+                        if (ready) {resolve()} else {reject(new Error("Audio engine unavailable"))}
+                    }, reject)
+                })
+            })
+            PreviewKeys.publish(available, keys, [engineReady]).then(published => {
                 if (!published || generation !== preview.generation) {return}
                 preview.loading = false
+                preview.elapsed = Math.round(performance.now() - preview.started)
+                if (isDefined(entry)) {prefetch(entry)}
+                if (diskBudget.getValue() > 0) {
+                    lookahead.own(Runtime.scheduleTimeout(() => trimCache().catch(console.warn), 15000))
+                }
                 renderCard()
                 if (isDefined(entry) && PreviewAssets.files(entry).nonEmpty()) {
                     PreviewAssets.stored(entry).then(stored => {
@@ -524,7 +727,9 @@ export namespace DeviceDialog {
                 }
             }, reason => {
                 if (generation !== preview.generation) {return}
+                preview.controller.abort()
                 preview.loading = false
+                preview.failed = true
                 renderCard()
                 console.warn(reason)
                 RuntimeNotifier.notify({message: "Preview unavailable. Some samples failed to load.", icon: "Warning"})
@@ -537,8 +742,8 @@ export namespace DeviceDialog {
             captureDevices.get(audioUnit.uuid)
                 .ifSome(target => captureDevices.allCaptures().forEach(capture => capture.armed.setValue(capture === target)))
         })
-        const piano: Nullable<SVGElement> = DeviceSlot.takesNotes(slot)
-            ? <DevicePiano available={available} lifecycle={lifecycle} notes={notes} playedKey={DeviceSlot.padKey(slot)}/> : null
+        const piano: Nullable<HTMLElement> = DeviceSlot.takesNotes(slot)
+            ? <DevicePiano layers={layers} available={available} lifecycle={lifecycle} notes={notes} playedKey={DeviceSlot.padKey(slot)}/> : null
         const onKeyDown = (event: KeyboardEvent): void => {
             const typing = Events.isTextInput(event.target) && searchText.getValue().length > 0
             if (event.code === "ArrowDown" || event.code === "ArrowUp") {
@@ -628,12 +833,16 @@ export namespace DeviceDialog {
                 refreshKeys()
                 renderCard()
             }),
-            audition.applied.subscribe(() => {if (isDefined(piano)) {armEditing()}}),
+            available.subscribe(() => {
+                if (!isDefined(piano) || !dialog.open) {return}
+                if (available.getValue().size > 0) {armEditing()}
+                else {captureDevices.allCaptures().forEach(capture => capture.armed.setValue(false))}
+            }),
             audition.loading.subscribe(() => {
                 refreshKeys()
                 renderCard()
             }),
-            Terminable.create(() => {preview.generation++; available.setValue(new Set())}),
+            Terminable.create(() => {preview.generation++}),
             autoLoadLimit.subscribe(() => {
                 selected.ifSome(entry => {
                     if (DeviceCatalog.isLarge(entry) && !needsLoad(entry) && !storedKeys.has(entry.key)
@@ -670,8 +879,6 @@ export namespace DeviceDialog {
             currentKey.ifSome(key => Option.wrap(visible.find(entry => entry.kind === "device" && entry.deviceKey === key))
                 .ifSome(select))
         })
-        if (isDefined(piano)) {armEditing()}
-        refreshKeys()
         dialog.addEventListener("close", () => {
             if (!approved.value) {audition.cancel()}
             if (isDefined(piano)) {captureDevices.allCaptures().forEach(capture => capture.armed.setValue(armedBefore.has(capture)))}
@@ -679,6 +886,7 @@ export namespace DeviceDialog {
         }, {once: true})
         Surface.get().body.appendChild(dialog)
         dialog.showModal()
+        refreshKeys()
         lifecycle.own(followLayout(dialog, list))
         search.focus()
         search.querySelector("input")?.select()

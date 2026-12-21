@@ -1,4 +1,4 @@
-import {Notifier, Observer, Option, Progress, Subscription, Terminable, UUID} from "@opendaw/lib-std"
+import {Notifier, Observer, Option, Progress, Subscription, Terminable, tryCatch, UUID} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {SoundfontBank, SoundfontLoader, SoundfontLoaderState, SoundfontMetaData} from "@opendaw/studio-adapters"
 import {GlobalSoundfontLoaderManager} from "./GlobalSoundfontLoaderManager"
@@ -14,6 +14,7 @@ export class DefaultSoundfontLoader implements SoundfontLoader {
     #meta: Option<SoundfontMetaData> = Option.None
     #soundfont: Option<SoundfontBank.Bank> = Option.None
     #file: Option<ArrayBuffer> = Option.None
+    #generation = 0
     #state: SoundfontLoaderState = {type: "progress", progress: 0.0}
 
     constructor(manager: GlobalSoundfontLoaderManager, uuid: UUID.Bytes) {
@@ -54,29 +55,42 @@ export class DefaultSoundfontLoader implements SoundfontLoader {
     }
 
     #get(): void {
+        const generation = ++this.#generation
         SoundfontStorage.get().load(this.#uuid).then(async ([file, meta]) => {
                 const {status, value: read, error} = await ExternalLib.Soundfont()
-                if (status === "rejected") return console.warn(error)
-                this.#soundfont = Option.wrap(read(file))
+                if (generation !== this.#generation) {return}
+                if (status === "rejected") {throw error}
+                const parsed = tryCatch(() => read(file))
+                if (parsed.status === "failure") {
+                    if (meta.origin !== "openDAW") {throw parsed.error}
+                    console.warn("Restoring unreadable library SoundFont", parsed.error)
+                    return this.#fetch(generation)
+                }
+                this.#soundfont = Option.wrap(parsed.value)
                 this.#meta = Option.wrap(meta)
                 this.#setState({type: "loaded"})
             },
-            (error: any) => {
-                if (error instanceof Error && error.message.startsWith("timeoout")) {
+            (error: unknown) => {
+                if (generation !== this.#generation) {return}
+                if (error instanceof Error && (error.name === "TimeoutError" || error.message.startsWith("timeout"))) {
                     this.#setState({type: "error", reason: error.message, cause: error})
                     return console.warn(`Soundfont ${UUID.toString(this.#uuid)} timed out.`)
                 } else {
-                    return this.#fetch()
+                    return this.#fetch(generation)
                 }
             }).catch(error => {
+            if (generation !== this.#generation) {return}
             console.warn("Failed to load soundfont:", error)
             this.#setState({type: "error", reason: error instanceof Error ? error.message : String(error), cause: error})
         })
     }
 
-    async #fetch(): Promise<void> {
-        const fetchProgress: Progress.Handler = progress => this.#setState({type: "progress", progress})
+    async #fetch(generation: number): Promise<void> {
+        const fetchProgress: Progress.Handler = progress => {
+            if (generation === this.#generation) {this.#setState({type: "progress", progress})}
+        }
         const fetchResult = await Promises.tryCatch(this.#manager.fetch(this.#uuid, fetchProgress))
+        if (generation !== this.#generation) {return}
         if (fetchResult.status === "rejected") {
             const error = fetchResult.error
             console.warn(error)
@@ -85,13 +99,16 @@ export class DefaultSoundfontLoader implements SoundfontLoader {
             return
         }
         const [file, meta] = fetchResult.value
+        const {status, value: read, error} = await ExternalLib.Soundfont()
+        if (generation !== this.#generation) {return}
+        if (status === "rejected") {throw error}
+        const bank = read(file)
         const stored = await Promises.tryCatch(SoundfontStorage.get().save({uuid: this.#uuid, file, meta}, true))
         if (stored.status === "rejected") {
             console.warn(`Soundfont ${UUID.toString(this.#uuid)} plays from memory, it could not be stored`, stored.error)
         }
-        const {status, value: read, error} = await ExternalLib.Soundfont()
-        if (status === "rejected") return console.warn(error)
-        this.#soundfont = Option.wrap(read(file))
+        if (generation !== this.#generation) {return}
+        this.#soundfont = Option.wrap(bank)
         this.#file = stored.status === "rejected" ? Option.wrap(file) : Option.None
         this.#meta = Option.wrap(meta)
         this.#setState({type: "loaded"})
