@@ -1,13 +1,12 @@
-import {Arrays, Class, isDefined, Option, panic, Progress, tryCatch, UUID} from "@opendaw/lib-std"
+import {Arrays, Class, isDefined, Option, panic, Progress, UUID} from "@opendaw/lib-std"
 import {Box} from "@opendaw/lib-box"
-import {AudioData} from "@opendaw/lib-dsp"
+import {AudioData, WavFile} from "@opendaw/lib-dsp"
 import {Promises} from "@opendaw/lib-runtime"
 import {SamplePeaks} from "@opendaw/lib-fusion"
 import {AudioFileBox} from "@opendaw/studio-boxes"
 import {BpmDetector, Sample, SampleMetaData} from "@opendaw/studio-adapters"
 import {AssetService} from "../AssetService"
 import {FilePickerAcceptTypes} from "../FilePickerAcceptTypes"
-import {WavFile} from "@opendaw/lib-dsp"
 import {Workers} from "../Workers"
 import {SampleStorage} from "./SampleStorage"
 import {SampleSizeEstimate} from "./SampleSizeEstimate"
@@ -122,9 +121,12 @@ export class SampleService extends AssetService<Sample, AudioData> {
     }
 
     async #decodeAudio(arrayBuffer: ArrayBuffer): Promise<AudioData> {
-        const wavResult = tryCatch(() => WavFile.decodeFloats(arrayBuffer))
-        if (wavResult.status === "success") {return wavResult.value}
-        console.debug("decoding with web-api-api (fallback)")
+        const header = new DataView(arrayBuffer)
+        if (header.byteLength >= 12 && header.getUint32(0) === 0x52494646 && header.getUint32(8) === 0x57415645) {
+            const decoded = await Promises.tryCatch(Workers.SampleEffect.decodeWav(arrayBuffer.slice(0)))
+            if (decoded.status === "resolved") {return decoded.value}
+            console.debug("WAV worker could not decode the file. Trying browser decoding.", decoded.error)
+        }
         const {status, value: audioBuffer} = await Promises.tryCatch(this.audioContext.decodeAudioData(arrayBuffer))
         if (status === "rejected") {return Promise.reject(new Error("Could not decode audio file"))}
         const audioData = AudioData.create(audioBuffer.sampleRate, audioBuffer.length, audioBuffer.numberOfChannels)

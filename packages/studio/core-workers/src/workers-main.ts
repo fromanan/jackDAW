@@ -7,7 +7,7 @@ import {
     AudioMaterialProtocol,
     BpmProtocol,
     SampleEffectProtocol,
-    SampleEffects,
+    SampleEffects, WavFile,
     TransientDetector,
     TransientProtocol
 } from "@opendaw/lib-dsp"
@@ -38,6 +38,7 @@ Communicator.executor(messenger.channel("material"), new class implements AudioM
 })
 
 Communicator.executor(messenger.channel("sample-effects"), new class implements SampleEffectProtocol {
+    async decodeWav(bytes: ArrayBuffer): Promise<AudioData> {return WavFile.decodeFloats(bytes)}
     async process(progress: Procedure<unitValue>, id: string, source: AudioData,
                   values: ReadonlyArray<number>): Promise<AudioData> {
         return SampleEffects.byId(id).unwrap(`Unknown sample effect '${id}'`).process(source, values, progress)

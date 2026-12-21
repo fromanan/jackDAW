@@ -115,6 +115,9 @@ export class Workers {
         return Communicator
             .sender<SampleEffectProtocol>(this.messenger.unwrap("Workers are not installed").channel("sample-effects"),
                 router => new class implements SampleEffectProtocol {
+                    decodeWav(bytes: ArrayBuffer): Promise<AudioData> {
+                        return router.dispatchAndReturn(this.decodeWav, bytes)
+                    }
                     process(progress: Procedure<unitValue>, id: string, source: AudioData,
                             values: ReadonlyArray<number>): Promise<AudioData> {
                         return router.dispatchAndReturn(this.process, progress, id, source, values)
