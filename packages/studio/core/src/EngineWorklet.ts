@@ -1,3 +1,4 @@
+import {SampleStreamHost} from "./samples/SampleStreamHost"
 import {
     Arrays,
     DefaultObservableValue,
@@ -43,6 +44,7 @@ import {
     PreferencesHost,
     ProcessorOptions,
     SampleLoader,
+    SampleStream,
     SignalGraph,
     SoundfontBank,
     TransportAnchor,
@@ -258,6 +260,7 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
                 MIDIReceiver.outputClock(context, () => this.#compensationLatency.getValue() * 1000),
                 (deviceId, data, timestamp) => this.#project.sendMIDIFromEngine(deviceId, data, timestamp)))
         this.#commands.setupMIDI(port, sab)
+        const streams = this.#terminator.own(new SampleStreamHost(context instanceof AudioContext ? variant.attachment : {}))
         const fetchSample = <T extends AudioInfo>(uuid: UUID.Bytes, fetch: Func<SampleLoader, Promise<T>>): Promise<T> => {
             const record = (event: SampleLoadEvent): void => variant.recordSampleLoad?.(event)
             record({type: "requested", uuid})
@@ -283,8 +286,8 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
                 ready: (): void => resolve(),
                 fetchAudio: (uuid: UUID.Bytes): Promise<AudioData> =>
                     fetchSample(uuid, loader => SampleLoader.frames(loader)),
-                fetchSample: (uuid: UUID.Bytes): Promise<PcmData> =>
-                    fetchSample(uuid, loader => SampleLoader.stored(loader)),
+                fetchSample: (uuid: UUID.Bytes): Promise<PcmData | SampleStream> =>
+                    fetchSample(uuid, loader => streams.fetch(uuid, loader)),
                 fetchSoundfont: (uuid: UUID.Bytes): Promise<SoundfontBank.Bank> => {
                     return new Promise((resolve, reject) => {
                         const handler = project.soundfontManager.getOrCreate(uuid)
@@ -347,7 +350,7 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
                     })
                     this.#notifyTransportAnchors.notify(anchors)
                 }
-            } satisfies EngineToClient
+            } satisfies EngineToClient, SampleStreamHost.transfers
         )
         this.#preferences = this.#terminator.own(new PreferencesHost<EngineSettings>(EngineSettingsSchema.parse({})))
         const clockLease = this.#terminator.own(new Terminator())
