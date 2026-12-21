@@ -12,6 +12,7 @@ import {ManifestoPage} from "@/ui/pages/ManifestoPage"
 import {DemoModeRoute, DevicePreviewRoute} from "@/service/StudioNavigation"
 import {SampleEditorRoute} from "@/service/SampleEditorService"
 import {DevScopedUpdates} from "@/service/DevScopedUpdates"
+import {DevFrontend} from "@/service/DevFrontend"
 import {dynamicImportWithRetry} from "@/ui/components/dynamicImportWithRetry"
 import {Promises} from "@opendaw/lib-runtime"
 
@@ -40,12 +41,16 @@ export const App = (service: StudioService) => {
         terminator.own(service.roomAwareness.catchupAndSubscribe(owner =>
             favicon.href = isDefined(owner.getValue()) ? "/favicon-live.svg" : "/favicon.svg"))
     }
-    const header: HTMLElement = <Header lifecycle={new Terminator()} service={service}/>
-    const footer: HTMLElement = <Footer lifecycle={terminator} service={service}/>
+    const headerLife = terminator.own(new Terminator())
+    const footerLife = terminator.own(new Terminator())
+    const header: HTMLElement = <Header lifecycle={headerLife} service={service}/>
+    const footer: HTMLElement = <Footer lifecycle={footerLife} service={service}/>
+    const elements = {header, footer}
+    if (import.meta.env.DEV) {DevFrontend.bind(elements, headerLife, footerLife)}
     terminator.own(RouteLocation.get().catchupAndSubscribe(({path}) => {
         const standalone = StandaloneRoutes.has(path)
-        header.classList.toggle("hidden", standalone || path === DemoModeRoute)
-        footer.classList.toggle("hidden", standalone || path === DemoModeRoute)
+        elements.header.classList.toggle("hidden", standalone || path === DemoModeRoute)
+        elements.footer.classList.toggle("hidden", standalone || path === DemoModeRoute)
     }))
     return (
         <Frag>

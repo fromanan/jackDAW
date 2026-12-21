@@ -729,6 +729,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
 
 }
 
-registerProcessor(WASM_ENGINE_PROCESSOR_NAME, WasmEngineProcessor)
+const registration = import.meta.url.match(/[?&]opendawProcessor=(dev-[0-9a-f-]{36})(?:&|$)/)
+registerProcessor(registration?.[1] ?? WASM_ENGINE_PROCESSOR_NAME, WasmEngineProcessor)
 
 export {} // isolate this file's module scope from other worklets

@@ -4,11 +4,12 @@ import {Project, ProjectEditorState, ProjectMeta, ProjectMigration, ProjectPaths
 import {Dialogs} from "@/ui/components/dialogs"
 import type {StudioService} from "@/service/StudioService"
 import {DevScopedUpdates} from "./DevScopedUpdates"
+import {DevHot} from "./DevHot"
 import {DevUpdateProtocol} from "./DevUpdateProtocol"
 
 export namespace DevReload {
     const DraftKey = "opendaw.dev-reload.draft"
-    const CheckInterval = 5_000
+    const CheckInterval = 1_000
     const MaxRetryInterval = 60_000
     const DraftIdentityFile = "draft.json"
 
@@ -137,6 +138,7 @@ export namespace DevReload {
     }
 
     export const install = (service: StudioService): void => {
+        DevHot.install(service)
         const baseline = document.querySelector<HTMLMetaElement>(`meta[name="${DevUpdateProtocol.BaselineMeta}"]`)?.content
         const [generation, revision] = baseline?.split(":") ?? []
         let seenRevision = ""
@@ -286,9 +288,10 @@ export namespace DevReload {
             queuePreparation()
             if (result.isEmpty()) {return}
             const update = result.unwrap("development revision")
-            if (update.generation === generation && update.shared <= Number(revision)) {
+            if (update.generation === generation) {
+                DevHot.apply(update.hot, Number(revision))
                 await DevScopedUpdates.apply(update.changed, Number(revision))
-                return
+                if (update.shared <= Number(revision)) {return}
             }
             const shared = `${update.generation}:${update.shared}`
             if (shared === seenRevision || confirming) {return}

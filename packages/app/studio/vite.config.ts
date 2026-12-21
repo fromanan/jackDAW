@@ -9,6 +9,7 @@ import {existsSync} from "node:fs"
 import {relative, sep} from "node:path"
 import {DevServerDiagnostics} from "./dev/DevServerDiagnostics"
 import {DevUpdateProtocol} from "./src/service/DevUpdateProtocol"
+import {HotModules} from "./dev/HotModules"
 
 export default defineConfig(({command}) => {
     if (!/^[\p{L}\p{N}][\p{L}\p{N} .-]*$/u.test(Branding.ProjectName)) {
@@ -17,6 +18,7 @@ export default defineConfig(({command}) => {
     const uuid = generateUUID()
     const diagnostics = DevServerDiagnostics.create()
     const state = {revision: 0, shared: 0}
+    const hotModules = HotModules.create(__dirname)
     const scoped = new Map<DevUpdateProtocol.Scope, number>()
     const owners = new Map<string, DevUpdateProtocol.Scope>()
     for (const scope of DevUpdateProtocol.Scope.options) {
@@ -117,6 +119,7 @@ export default defineConfig(({command}) => {
                 transformIndexHtml: {order: "pre", handler: html => Branding.render(html)}
             },
             command === "serve" && diagnostics.plugin,
+            {name: "studio-hot-modules", enforce: "pre", apply: "serve", transform: hotModules.transform},
             {
                 name: "opendaw-dev-revision",
                 apply: "serve",
@@ -158,14 +161,16 @@ export default defineConfig(({command}) => {
                             || /\.(?:map|d\.ts|test\.tsx?)$/.test(file)) {return}
                         const path = `/${relative(__dirname, file).split(sep).join("/")}`
                         const owner = owners.get(path)
-                        if (event !== "unlink" && owner) {scoped.set(owner, ++state.revision)}
-                        else {state.shared = ++state.revision}
+                        const revision = ++state.revision
+                        if (event !== "unlink" && hotModules.update(server, file, path, revision)) {return}
+                        if (event !== "unlink" && owner) {scoped.set(owner, revision)}
+                        else {state.shared = revision}
                     })
                     server.middlewares.use(DevUpdateProtocol.RevisionRoute, (_request, response) => {
                         response.setHeader("Content-Type", "application/json")
                         response.setHeader("Cache-Control", "no-store")
                         const snapshot: DevUpdateProtocol.Snapshot = {
-                            generation: uuid, ...state, changed: Array.from(scoped)
+                            generation: uuid, ...state, changed: Array.from(scoped), hot: Array.from(hotModules.hot)
                         }
                         response.end(JSON.stringify(snapshot))
                     })

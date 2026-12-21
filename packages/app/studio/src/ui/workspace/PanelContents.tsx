@@ -40,5 +40,12 @@ export class PanelContents {
 
     releasePopouts(): void {this.#contents.forEach(content => content.releasePopout())}
 
+    refresh(factory: PanelContentFactory, types: ReadonlySet<PanelType>): void {
+        this.#factory.create = factory.create
+        this.#contents.forEach((content, type) => {
+            if (types.size === 0 || types.has(type)) {content.refresh()}
+        })
+    }
+
     get factory(): PanelContentFactory {return this.#factory}
 }

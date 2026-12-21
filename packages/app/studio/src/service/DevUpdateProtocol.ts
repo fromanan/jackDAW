@@ -17,6 +17,7 @@ export namespace DevUpdateProtocol {
         generation: z.uuid(),
         revision: z.number().int().nonnegative(),
         shared: z.number().int().nonnegative(),
+        hot: z.array(z.tuple([z.string(), z.number().int().nonnegative()])).default([]),
         changed: z.array(z.tuple([Scope, z.number().int().nonnegative()]))
     })
     export type Snapshot = z.infer<typeof Snapshot>

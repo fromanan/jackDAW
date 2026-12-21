@@ -673,7 +673,7 @@ ${String(detail)}`,
                         if (this.engine.worklet.contains(worklet)) {this.#playbackReady.setValue(true)}
                     }).catch(console.warn)
                 }
-                const restartState = {screen: this.layout.screen.getValue()}
+                const restartState = {screen: this.layout.screen.getValue(), position: 0}
                 const restart: RestartWorklet = {
                     unload: async event => {
                         if (!(event instanceof Event && event.type === EngineFacade.RestartEvent)) {
@@ -681,16 +681,18 @@ ${String(detail)}`,
                             return false
                         }
                         restartState.screen = this.layout.screen.getValue()
+                        restartState.position = this.engine.position.getValue()
                         this.#playbackReady.setValue(false)
-                        this.switchScreen(null)
+                        if (!import.meta.env.DEV) {this.switchScreen(null)}
                         this.engine.detachWorklet()
                         return true
                     },
                     load: (engine: EngineWorklet) => {
                         if (!this.#projectProfileService.getValue().contains(profile)) {return}
                         this.engine.setWorklet(engine)
+                        if (import.meta.env.DEV) {this.engine.setPosition(restartState.position)}
                         markReady(engine)
-                        this.switchScreen(restartState.screen)
+                        if (!import.meta.env.DEV) {this.switchScreen(restartState.screen)}
                     },
                     failedToStart: event => {
                         WasmEngine.probe(this.audioContext)

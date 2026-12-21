@@ -4,7 +4,7 @@
 // construction, and wires the offline render variant. `ensureReady` compiles the modules + registers the
 // processor module once. The WASM engine is the DEFAULT; localStorage only records an explicit opt-out.
 // Every engine (re)boot re-reads it, so the existing restart machinery swaps engines without a page reload.
-import {MutableObservableOption, Terminable} from "@opendaw/lib-std"
+import {Exec, MutableObservableOption, Terminable} from "@opendaw/lib-std"
 import {Communicator, Messenger, Promises} from "@opendaw/lib-runtime"
 import {Synchronization, SyncSource, UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
@@ -35,6 +35,27 @@ export namespace WasmEngine {
     const modules = new MutableObservableOption<EngineModules>()
     const config = new MutableObservableOption<WasmEngineUrls>()
     const history = new UpdateHistory()
+    const processor = {name: WASM_ENGINE_PROCESSOR_NAME}
+
+    export const prepareReload = async (context: BaseAudioContext): Promise<Exec> => {
+        const {wasmUrl, extraDevices, processorUrl} = config.unwrap("WasmEngine.install")
+        const name = "dev-" + crypto.randomUUID()
+        const url = new URL(processorUrl, location.href)
+        url.searchParams.set("opendawProcessor", name)
+        const compiled = await loadEngineModules(wasmUrl, extraDevices)
+        await context.audioWorklet.addModule(url.href)
+        return () => {
+            processor.name = name
+            modules.wrap(compiled)
+        }
+    }
+
+    export const refreshOfflineWorker = (): void => {
+        const {offlineWorkerUrl, wasmUrl, extraDevices} = config.unwrap("WasmEngine.install")
+        const url = new URL(offlineWorkerUrl, location.href)
+        url.searchParams.set("revision", crypto.randomUUID())
+        OfflineEngineRenderer.install(url.href, {wasmUrl, extraDevices: extraDevices ?? []})
+    }
 
     // The last update ops sent to the realtime engine (box types and field keys, no values), for trap reports.
     export const recentUpdates = (): ReadonlyArray<string> => history.entries()
@@ -82,7 +103,7 @@ export namespace WasmEngine {
             const attachment: WasmEngineAttachment =
                 {engineModule, deviceModules, deviceBoxTypes, composites, effectComposites}
             return {
-                processorName: WASM_ENGINE_PROCESSOR_NAME,
+                processorName: processor.name,
                 attachment,
                 connectSync: (messenger: Messenger, project: Project): Terminable => connectSync(messenger, project),
                 recordSampleLoad: (event: SampleLoadEvent): void => history.recordSample(event)

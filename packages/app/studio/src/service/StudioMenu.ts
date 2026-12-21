@@ -15,6 +15,7 @@ import {NextcloudDialogs} from "@/project/NextcloudDialogs"
 import {openManual} from "@/ui/manuals"
 import {ScreenRecorder} from "@/service/ScreenRecorder"
 import {DevReload} from "@/service/DevReload"
+import {DevHot} from "@/service/DevHot"
 
 export const populateStudioMenu = (service: StudioService) => {
     const Global = GlobalShortcuts
@@ -206,6 +207,9 @@ export const populateStudioMenu = (service: StudioService) => {
                         })))
                     }),
                     createDebugMenu(service),
+                    ...DevHot.controls.map(([target, label]) => MenuItem.default({
+                        label, hidden: !import.meta.env.DEV, selectable: DevReload.canRequest()
+                    }).setTriggerProcedure(() => DevHot.request(target))),
                     MenuItem.default({
                         label: "Refresh Studio...",
                         hidden: !import.meta.env.DEV,

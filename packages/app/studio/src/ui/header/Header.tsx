@@ -99,8 +99,8 @@ export const Header = ({lifecycle, service}: Construct) => {
                 {spotlight}
             </div>
             <hr/>
-            <Group onInit={element => StudioPreferences.catchupAndSubscribe(enabled =>
-                element.classList.toggle("hidden", !enabled), "visibility", "enable-history-buttons")}>
+            <Group onInit={element => lifecycle.own(StudioPreferences.catchupAndSubscribe(enabled =>
+                element.classList.toggle("hidden", !enabled), "visibility", "enable-history-buttons"))}>
                 <UndoRedoButtons lifecycle={lifecycle} service={service}/>
                 <hr/>
             </Group>

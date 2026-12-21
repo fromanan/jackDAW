@@ -100,7 +100,12 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     })
     const app = Promises.tryCatch(import("@/ui/App.tsx"))
     const {promise: firstWorkspacePaint, resolve: workspacePainted} = Promise.withResolvers<void>()
-    await Workers.install(workersUrl)
+    if (import.meta.env.DEV) {
+        const {DevWorker} = await import("@/service/DevWorker")
+        await DevWorker.install(workersUrl)
+    } else {
+        await Workers.install(workersUrl)
+    }
     const audioModulesReady = Promises.tryCatch(Promise.all([
         AudioWorklets.createFor(context),
         firstWorkspacePaint.then(() => WasmEngine.ensureReady(context))

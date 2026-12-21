@@ -45,6 +45,7 @@ export class PanelContent {
     #placeholder: Option<PlaceHolder> = Option.None
     #popoutBuilt: boolean = false
     #opening: boolean = false
+    #mounted: Option<DomElement> = Option.None
 
     constructor(factory: PanelContentFactory, panelType: PanelType) {
         this.#factory = factory
@@ -192,7 +193,18 @@ export class PanelContent {
 
     #closePopout(): void {Surface.getById(this.#id).ifSome(surface => surface.close())}
 
+    refresh(): void {
+        this.#mounted.ifSome(container => {
+            this.#terminator.terminate()
+            this.#mountContent(container)
+        })
+    }
+
     #mountContent(container: DomElement): void {
+        if (import.meta.env.DEV) {
+            this.#mounted = Option.wrap(container)
+            this.#terminator.own({terminate: () => {this.#mounted = Option.None}})
+        }
         const register = (lifecycle: Lifecycle, content: JsxValue): JsxValue => {
             const anchors = PanelAnchors[this.#panelType]
             if (isDefined(anchors) && content instanceof Element) {TourAnchors.register(lifecycle, content, ...anchors)}
