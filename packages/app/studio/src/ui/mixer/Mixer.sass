@@ -23,21 +23,24 @@ component
       display: grid
       grid-template-rows: var(--group-rail-height, 0px) auto auto auto auto auto auto 40px 1fr auto
       grid-auto-flow: column dense
-      justify-content: start
+      justify-content: safe center
       --mixer-row-gap: 4px
       row-gap: var(--mixer-row-gap)
       column-gap: 8px
 
       @container (min-width: 600px)
-        --strip-width: clamp(94px, 9cqw, 148px)
-        --strip-label: 11px
+        --strip-width: clamp(100px, 15cqw, 220px)
+        --strip-label: 12px
         padding-inline: clamp(12px, 1.5cqw, 28px)
         column-gap: clamp(8px, 0.8cqw, 16px)
 
       @media (min-height: 950px)
         @container (min-width: 600px)
-          --strip-cell: 20px
+          --strip-cell: 24px
           --mixer-row-gap: 6px
+
+      &:has(> [data-unit]:nth-child(n+8))
+        --strip-width: clamp(84px, 9cqw, 144px)
 
       > [data-unit]
         grid-row: 2 / 11

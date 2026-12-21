@@ -151,7 +151,9 @@ export const Header = ({lifecycle, service}: Construct) => {
                                 .filter(([_, {hidden}]: [string, Workspace.Screen]) => hidden !== true)
                                 .map(([key, {icon: iconSymbol, name}]) => ({
                                     value: key,
-                                    element: <Icon symbol={iconSymbol}/>,
+                                    element: <span className="screen-option"><Icon symbol={iconSymbol}/>
+                                        <span>{key === "default" ? "Arrange" : name}</span>
+                                    </span>,
                                     tooltip: ShortcutTooltip.create(name,
                                         GlobalShortcuts[ScreenShortcutKeys[key as Workspace.ScreenKeys]].shortcut)
                                 }))}

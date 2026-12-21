@@ -27,7 +27,7 @@ type Construct = {
 export const PanelPlaceholder =
     ({lifecycle, panelContents, orientation, siblings, panelState, roomAwareness}: Construct) => {
         const {icon, name, constrains, minimizable, popoutable} = panelState
-        const HeaderSize = 18
+        const HeaderSize = 32
         const container = <Group/>
         const element: DomElement = <div className={Html.buildClassList(className, orientation)}
                                          data-panel-type={name}/>

@@ -34,6 +34,7 @@ export const Dashboard = ({lifecycle, service}: Construct) => (
             </div>
             <div className="main">
                 <div className="panel">
+                    <h2>Library</h2>
                     <Resources lifecycle={lifecycle} service={service}/>
                 </div>
                 <div className="rail">

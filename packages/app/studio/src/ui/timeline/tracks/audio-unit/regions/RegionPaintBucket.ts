@@ -16,10 +16,10 @@ export namespace RegionPaintBucket {
         const fullSat = 100 * saturationFactor
         const normSat = 75 * saturationFactor
         const lessSat = 60 * saturationFactor
-        const labelColor = selected ? `hsl(${hue}, ${normSat}%, 10%)` : `hsl(${hue}, ${normSat}%, 68%)`
-        const labelBackground = selected ? `hsla(${hue}, ${fullSat}%, 60%, 0.85)` : `hsla(${hue}, ${lessSat}%, 60%, 0.28)`
-        const contentColor = `hsl(${hue}, ${normSat}%, 55%)`
-        const contentBackground = selected ? `hsla(${hue}, ${normSat}%, 60%, 0.12)` : `hsla(${hue}, ${normSat}%, 60%, 0.07)`
+        const labelColor = selected ? `hsl(${hue}, ${normSat}%, 10%)` : `hsl(${hue}, ${normSat}%, 90%)`
+        const labelBackground = selected ? `hsla(${hue}, ${fullSat}%, 60%, 0.85)` : `hsla(${hue}, ${lessSat}%, 40%, 0.68)`
+        const contentColor = `hsl(${hue}, ${normSat}%, 68%)`
+        const contentBackground = selected ? `hsla(${hue}, ${normSat}%, 60%, 0.32)` : `hsla(${hue}, ${normSat}%, 60%, 0.15)`
         const loopStrokeColor = `hsl(${hue}, ${normSat}%, 58%)`
         const handleColor = `hsl(${hue}, ${normSat}%, 70%)`
         return {labelColor, labelBackground, contentColor, contentBackground, loopStrokeColor, handleColor}

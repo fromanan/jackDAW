@@ -6,7 +6,7 @@ component
   column-gap: clamp(0.375em, 1vw, 1em)
   display: flex
   place-items: center
-  background: linear-gradient(var(--studio-surface), var(--color-panel-background-dark))
+  background: var(--studio-deck)
   box-shadow: inset 0 -1px var(--studio-edge)
 
   > .utilities, > .transport-cluster
@@ -101,3 +101,60 @@ component
 
     .no-project &
       opacity: 0.5
+  .screen-option
+    display: flex
+    align-items: center
+    gap: 0.6em
+
+    > span
+      display: none
+
+  .no-project &
+    > .panel-selector, > .transport-cluster
+      display: none
+
+  @media (min-width: 1180px) and (min-height: 720px)
+    flex: none
+    flex-wrap: wrap
+    padding: 0.625em 1em
+    row-gap: 0.625em
+
+    > :first-child h5
+      font-size: 1rem
+
+    .panel-selector
+      order: 10
+      flex: 1 0 100%
+      display: flex
+      justify-content: center
+      background: var(--studio-well)
+      padding: 4px
+
+      > *
+        gap: 4px
+        background: none
+        box-shadow: none
+
+      > .framed.landscape > label
+        flex: none
+        min-width: max-content
+        width: auto
+        height: auto
+        padding: 0.5em clamp(0.6em, 1vw, 1.75em)
+        border-radius: 5px
+        color: var(--color-dark)
+
+      > .framed > input:checked + label
+        background: var(--studio-accent)
+        color: var(--studio-ink)
+        box-shadow: none
+
+      .screen-option
+        font-size: 13px
+        white-space: nowrap
+
+        > svg
+          font-size: 18px
+
+        > span
+          display: block
