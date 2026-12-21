@@ -29,8 +29,16 @@ await build({
     plugins: [{
         name: "studio-bundled-snapshot",
         transformIndexHtml(html, context) {
-            if (!values.offline || context.path !== "/index.html") {return html}
-            return [{tag: "script", injectTo: "head-prepend", children: `{
+            if (context.path !== "/index.html") {return html}
+            const workspace = Object.values(context.bundle ?? {}).find(chunk =>
+                chunk.type === "chunk" && chunk.isDynamicEntry && chunk.facadeModuleId?.endsWith("/src/ui/App.tsx"))
+            const links = workspace ? [{
+                tag: "link", injectTo: "head", attrs: {
+                    rel: "modulepreload", crossorigin: true, href: config.base + workspace.fileName
+                }
+            }] : []
+            if (!values.offline) {return links}
+            return [...links, {tag: "script", injectTo: "head-prepend", children: `{
                 const url = new URL(location.href)
                 url.searchParams.delete("jackdaw-offline")
                 history.replaceState(history.state, "", url)
