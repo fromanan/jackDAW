@@ -10,3 +10,5 @@ Set ProjectName in packages/app/studio/src/Branding.ts. The browser title preser
 Verify the main page, popout, MIDI test and authentication callback serve resolved titles. Check the startup message, menu, starter script and notepad for unresolved placeholders.
 
 Follow the active profile and its metadata for the browser tab. Verify a new project shows “JackDAW Studio | Untitled” until first save. Save, rename, switch projects, and close to confirm the title follows the active name and returns to “JackDAW Studio” on the dashboard.
+Edit a saved or untitled project and verify the suffix ` (*)` appears after the name. Undo to the saved state or save and verify it clears. Switch projects and check that the previous project cannot update the title.
+Use the existing footer check for both indicators. Verify My Song (*) matches the tab suffix and clears after saving, without changing the editable project name.

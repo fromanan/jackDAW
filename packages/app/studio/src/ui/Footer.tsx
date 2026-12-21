@@ -88,7 +88,11 @@ export const Footer = ({lifecycle, service}: Construct) => {
                                         const updateName = (): void => {
                                             const {name} = profile.meta
                                             const dirty = profile.hasUnsavedChanges()
-                                            const label = dirty ? `${name}*` : name
+                                            const suffix = dirty ? " (*)" : ""
+                                            const label = `${name}${suffix}`
+                                            const projectName = profile.saved() ? name.trim() : ""
+                                            const title = `${Branding.ProjectTitle} | ${projectName || "Untitled"}${suffix}`
+                                            if (document.title !== title) {document.title = title}
                                             const hint = dirty ? "Unsaved project changes" : ""
                                             if (value.textContent === label && value.title === hint) {return}
                                             value.textContent = label
