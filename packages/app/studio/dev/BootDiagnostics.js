@@ -1,5 +1,6 @@
 (() => {
-    const page = __BOOT_REQUEST__
+    const page = __BOOT_REQUEST__ || Number(performance.getEntriesByType("navigation")[0]?.serverTiming
+        ?.find(entry => entry.name === "jackdaw")?.description || 0)
     const listeners = new AbortController()
     const options = {signal: listeners.signal, capture: true}
     const seen = new Set()
@@ -10,7 +11,7 @@
         const kind = ["Error", "TypeError", "SyntaxError", "RangeError", "AbortError", "NetworkError", "SecurityError"]
             .find(name => error?.name === name) ?? "none"
         console.info(`[Jackdaw] page #${page} ${event} +${elapsed}ms ${kind}`)
-        if (!navigator.sendBeacon?.(`/__jackdaw-boot?${page}&${event}&${elapsed}&${kind}`)) {
+        if (page && !navigator.sendBeacon?.(`/__jackdaw-boot?${page}&${event}&${elapsed}&${kind}`)) {
             console.warn("[Jackdaw] Boot report not queued")
         }
     }

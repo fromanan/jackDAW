@@ -6,12 +6,12 @@ import {tmpdir} from "node:os"
 import {join} from "node:path"
 import {RotatingLog} from "../../dev/RotatingLog"
 import {DevServerDiagnostics} from "../../dev/DevServerDiagnostics"
+import {StudioProfile} from "../../dev/StudioProfile"
 
 it("correlates an early module failure with the HTML request and rejects arbitrary reports", async () => {
     const directory = await mkdtemp(join(tmpdir(), "jackdaw-boot-"))
     vi.stubEnv("JACKDAW_LOG_DIR", directory)
-    vi.stubEnv("JACKDAW_VERBOSE", undefined)
-    const diagnostics = DevServerDiagnostics.create()
+    const diagnostics = DevServerDiagnostics.create(StudioProfile.resolve({command: "serve", mode: "development"}, {}))
     vi.unstubAllEnvs()
     const server = await createServer({
         configFile: false, plugins: [diagnostics.plugin], optimizeDeps: {noDiscovery: true},

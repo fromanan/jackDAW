@@ -6,6 +6,8 @@ declare module "*.sass?inline" {
 }
 
 interface ImportMetaEnv {
+    readonly JACKDAW_PROFILE: import("../dev/StudioProfile").StudioProfile.Name
+    readonly JACKDAW_VERBOSE: boolean
     readonly BUILD_UUID: string
     readonly BUILD_DATE: number
 }

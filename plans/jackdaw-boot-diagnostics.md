@@ -1,6 +1,20 @@
 # Jackdaw startup and connection audit
 
-The Studio Vite development server logs requests and TCP connections by default. Set `$env:JACKDAW_VERBOSE = "0"` before launching to limit logging to startup, page loads, browser events, event streams, disconnects, errors and slow responses. Remove that override to restore verbose logging.
+Local and stage log requests, TCP connections and browser boot events by default. Prod keeps basic server diagnostics, including errors, disconnects, page loads and slow responses. It omits the browser boot reporter by default.
+
+## Profiles
+
+| JACKDAW_PROFILE | Case-insensitive aliases | Default verbose logging |
+| --- | --- | --- |
+| local | development | On |
+| stage | staging, QA | On |
+| prod | release, production | Off |
+
+Set the profile in the server or build process environment. For example, in PowerShell run `$env:JACKDAW_PROFILE = "qa"` followed by `.\run-server.bat`. Use `JACKDAW_VERBOSE=0` or `JACKDAW_VERBOSE=1` to override the profile. Use `Remove-Item Env:JACKDAW_PROFILE` and remove any verbose override to return to automatic selection. Use the environment variable for local because Vite reserves the mode name local.
+
+Ordinary development and Docker dev servers default to local. Release builds and preview default to prod. For CI release builds the existing dev deployment destination selects stage and main selects prod. An explicit profile wins. Vite mode aliases also work, such as `--mode qa`. Build and preview with the same settings because the page includes its diagnostics at build time. Turbo includes profile and verbosity in the Studio build cache key.
+
+The page exposes its canonical profile in the jackdaw-profile meta tag. The server logs the profile on startup and in each file record. Profiles only control diagnostics. They leave deployment routes, authentication, local automation and the existing development/production BuildInfo values alone.
 
 ## Reviewing a failed boot
 
@@ -9,10 +23,6 @@ On Windows open `%LOCALAPPDATA%\Jackdaw\logs`. Other local systems use `~/Jackda
 Read `client.log` for browser startup events received by Vite. Match the run UUID and page number to the document request in `server.log`. Both files use US Eastern timestamps. Check `.1` for the previous file through `.4` for the oldest retained backup. Each channel rotates independently before an append batch would exceed 5 MiB. Restarts retain the existing files. On disk errors the console warns and Studio continues. An abrupt process exit can lose queued records.
 
 These files contain structured diagnostics. Raw browser exceptions and Vite error text stay in their respective consoles. A failure before Vite configures the plugin requires the launcher's output. For Docker also check the supervisor logs.
-
-## Environments
-
-Studio BuildInfo supports development and production. The normal local and Docker dev commands use Vite development. Bundled preview uses a production build. CI can deploy a release build to dev or main. There is no separate staging or QA runtime profile. Deployment targets do not enable the development logging plugin.
 
 ## Reading a failure
 
@@ -25,7 +35,7 @@ Match the browser page number to the server document request in the same server 
 | index.html and main.ts | The warning follows either a module load error (script) or a rejected boot (exception then failed). Start without module suggests checking imports, exceptions and stalled downloads. Slow marks 15 seconds. Check the browser console for the original exception. |
 | Isolation, workers, audio and WASM | Missing isolation has its own event. Boot rejections and failed HTTP requests cover downstream initialization. No audio data, project state or per-frame logging. |
 | Reload recovery, DevReload and DevEvents | Offline marks the recovery signal, left marks navigation before completion. Verbose revision requests show probes and polling. Event stream starts and disconnects expose reconnects. A normal tab close can also disconnect a stream. Existing upgrade rejection stays unchanged. |
-| Bundled preview, cached offline builds and production | The injected listener and receiver are limited to Vite development. Cached pages and builds without the plugin cannot send these events. Independent native audio and collaboration connections are outside the Studio startup transport. |
+| Preview and static builds | Vite preview advertises a request ID using Server-Timing. Verbose pages on static hosts without the receiver log to the browser console only. An offline page cannot deliver events to an unreachable server. |
 
 ## Acceptance
 

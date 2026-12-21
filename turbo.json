@@ -49,6 +49,7 @@
       ]
     },
     "@opendaw/app-studio#build": {
+      "env": ["JACKDAW_PROFILE", "JACKDAW_VERBOSE", "VITE_JACKDAW_PROFILE", "VITE_JACKDAW_VERBOSE"],
       "dependsOn": [
         "^build"
       ],
