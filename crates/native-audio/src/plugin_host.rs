@@ -78,11 +78,44 @@ impl Worker {
         )
     }
 }
+#[derive(Default)]
+struct GapEnvelope {
+    last: Option<[f32; 2]>,
+    starving: bool,
+}
+
+impl GapEnvelope {
+    fn missing(&mut self, output: &mut Block) {
+        if let (false, Some([left, right])) = (self.starving, self.last) {
+            for frame in 0..FRAMES {
+                let gain = (FRAMES - frame - 1) as f32 / FRAMES as f32;
+                output[frame] = left * gain;
+                output[FRAMES + frame] = right * gain;
+            }
+        } else {
+            output.fill(0.0);
+        }
+        self.starving = true;
+    }
+
+    fn received(&mut self, output: &mut Block, playing: bool) {
+        if self.starving && self.last.is_some() && playing {
+            for frame in 0..FRAMES {
+                let gain = (frame + 1) as f32 / FRAMES as f32;
+                output[frame] *= gain;
+                output[FRAMES + frame] *= gain;
+            }
+        }
+        self.last = playing.then_some([output[FRAMES - 1], output[2 * FRAMES - 1]]);
+        self.starving = false;
+    }
+}
+
 pub struct Player {
     worker: Arc<Worker>,
     handle: thread::Thread,
     interrupt: v8::IsolateHandle,
-    starving: bool,
+    envelope: GapEnvelope,
 }
 impl Drop for Player {
     fn drop(&mut self) {
@@ -93,11 +126,12 @@ impl Drop for Player {
 }
 impl Player {
     pub fn pull(&mut self, output: &mut Block) -> Option<(f64, f32, bool)> {
-        if self.starving && self.worker.queue.len() < self.worker.target() {
+        if self.envelope.starving && self.worker.queue.len() < self.worker.target() {
+            self.handle.unpark();
+            self.envelope.missing(output);
             return None;
         }
         if let Some(block) = self.worker.queue.pop() {
-            self.starving = false;
             self.worker.metrics.blocks.fetch_add(1, Relaxed);
             self.worker
                 .metrics
@@ -105,12 +139,14 @@ impl Player {
                 .fetch_add(block.ready.elapsed().as_micros() as u64, Relaxed);
             *output = block.samples;
             self.handle.unpark();
+            self.envelope.received(output, block.playing);
             return Some((block.position as f64, block.tempo, block.playing));
         }
-        if !self.starving {
+        if !self.envelope.starving {
             self.worker.metrics.underruns.fetch_add(1, Relaxed);
         }
-        self.starving = true;
+        self.handle.unpark();
+        self.envelope.missing(output);
         None
     }
 }
@@ -151,7 +187,7 @@ pub fn spawn(
         worker: shared,
         handle: join.thread().clone(),
         interrupt,
-        starving: false,
+        envelope: GapEnvelope::default(),
     };
     if primed.recv_timeout(Duration::from_secs(40)).is_err() {
         return Err(metrics
@@ -209,7 +245,7 @@ fn run(
                 ready.send(())?;
                 primed = true;
             }
-            thread::park_timeout(Duration::from_millis(3));
+            thread::park();
             continue;
         }
         let command = startup
@@ -284,7 +320,64 @@ fn run(
 
 #[cfg(test)]
 mod tests {
-    use super::{exclusive_target, target_blocks};
+    use super::{exclusive_target, target_blocks, GapEnvelope, FRAMES};
+
+    #[test]
+    fn gap_fades_each_channel_once_then_recovers_to_full_level() {
+        let mut envelope = GapEnvelope::default();
+        let mut signal = [0.75; 2 * FRAMES];
+        signal[FRAMES..].fill(-0.25);
+        let mut output = signal;
+        envelope.received(&mut output, true);
+        assert_eq!(output, signal);
+        envelope.missing(&mut output);
+        for frame in 0..FRAMES {
+            let gain = 1.0 - (frame + 1) as f32 / FRAMES as f32;
+            assert_eq!(output[frame], 0.75 * gain);
+            assert_eq!(output[FRAMES + frame], -0.25 * gain);
+        }
+        output.fill(1.0);
+        envelope.missing(&mut output);
+        assert_eq!(output, [0.0; 2 * FRAMES]);
+        output = signal;
+        envelope.received(&mut output, true);
+        for frame in 0..FRAMES {
+            let gain = (frame + 1) as f32 / FRAMES as f32;
+            assert_eq!(output[frame], 0.75 * gain);
+            assert_eq!(output[FRAMES + frame], -0.25 * gain);
+        }
+        output = signal;
+        envelope.received(&mut output, true);
+        assert_eq!(output, signal);
+    }
+
+    #[test]
+    fn startup_silence_and_stopped_blocks_preserve_intentional_transients() {
+        let mut envelope = GapEnvelope::default();
+        let signal = [1.0; 2 * FRAMES];
+        let mut output = signal;
+        envelope.missing(&mut output);
+        assert_eq!(output, [0.0; 2 * FRAMES]);
+        output = signal;
+        envelope.received(&mut output, true);
+        assert_eq!(output, signal);
+        output.fill(0.0);
+        envelope.received(&mut output, true);
+        assert_eq!(output, [0.0; 2 * FRAMES]);
+        output = signal;
+        envelope.received(&mut output, true);
+        assert_eq!(output, signal);
+        envelope.missing(&mut output);
+        output = signal;
+        envelope.received(&mut output, false);
+        assert_eq!(output, signal);
+        envelope.missing(&mut output);
+        assert_eq!(output, [0.0; 2 * FRAMES]);
+        output = signal;
+        envelope.received(&mut output, true);
+        assert_eq!(output, signal);
+    }
+
     #[test]
     fn exclusive_reserve_increases_after_starvation() {
         assert_eq!(exclusive_target(1, 8, 0, 16), 1);

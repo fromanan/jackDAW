@@ -104,7 +104,6 @@ fn session(ws: &mut WebSocket<TcpStream>, mute: bool) -> Result<()> {
     let meters = Arc::new([const { AtomicU64::new(0) }; 4]);
     let meter = meters.clone();
     let render = move |out: &mut jackdaw_native_audio::Block| {
-        out.fill(0.0);
         if let Some((position, tempo, playing)) = player.pull(out) {
             meter[0].store(position.to_bits(), Relaxed);
             meter[1].store(playing as u64, Relaxed);
@@ -112,9 +111,9 @@ fn session(ws: &mut WebSocket<TcpStream>, mute: bool) -> Result<()> {
             if out.iter().any(|value| value.abs() > 1e-7) {
                 meter[3].fetch_add(1, Relaxed);
             }
-            if mute {
-                out.fill(0.0)
-            }
+        }
+        if mute {
+            out.fill(0.0)
         }
     };
     let _stream: Box<dyn std::any::Any> = if request == "WASAPI Exclusive" {
@@ -224,6 +223,42 @@ pub fn serve(mute: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a local project client, packed modules and a physical output"]
+    fn muted_hardware_profiles() -> Result<()> {
+        let listener = TcpListener::bind(("127.0.0.1", 8792))?;
+        listener.set_nonblocking(true)?;
+        println!("Muted hardware profiles ready");
+        for _ in 0..3 {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            let stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        if Instant::now() >= deadline {
+                            return Err("Timed out waiting for hardware test client".into());
+                        }
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            };
+            stream.set_nonblocking(false)?;
+            stream.set_nodelay(true)?;
+            stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+            stream.set_read_timeout(Some(Duration::from_secs(4)))?;
+            let mut ws = accept_hdr_with_config(stream, authorize, None)
+                .map_err(|error| format!("Hardware test handshake failed: {error}"))?;
+            session(&mut ws, true)?;
+            match ws.flush() {
+                Ok(()) | Err(tungstenite::Error::ConnectionClosed) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn rejects_other_origins() {
         for origin in [
