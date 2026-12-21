@@ -1,0 +1,7 @@
+# Worklet quantum processing
+
+The Rust engine exports a static ENGINE_STATE byte array with fixed length. Its DataView stays valid until the WASM buffer changes. Refresh the view on replacement, including growth during render or during a later request. Recording and transport edges share a post-render state read and pause sample. This removes at least four metadata export calls from each steady quantum by inspection, or 1,500 calls per second at 48 kHz with 128 frames per block.
+
+Pass the quantum fields directly into anchor detection so normal playback needs no input object literal. Keep the object API for existing callers. Emit anchor arrays only on transitions or jumps. A pause raised by the engine clears the worklet play latch so profiling can finish and the next launch can use its playback timestamp. Read the adaptive preference once per quantum. Skip sampler telemetry when a late drain has detached views, and restore the current constraint immediately on rebinding.
+
+Run the recording-start-edge and transport-anchor-edges suites in core-wasm. All 11 tests passed. The steady-playback test checks result identity for 10,000 blocks and verifies that the subsequent stop uses the latest position and recording state. The test does not measure whole-worklet allocations or timing. Live automatic pause, profiler completion and memory expansion during a sampler session still need integration coverage.

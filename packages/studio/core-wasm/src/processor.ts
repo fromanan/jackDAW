@@ -459,8 +459,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         }
         engine.render()
         this.#scriptBridges.afterRender()
-        this.#announceRecordingEdges(engine)
-        this.#announceTransportAnchors(engine)
+        this.#announceEdges(engine)
         if (engine.report_message_len() > 0) {
             takeReportMessage(engine, this.#memory).ifSome(message => this.#report(message))
         }
@@ -507,29 +506,33 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
 
     #updateHealth(elapsed: number): void {
         const health = this.#health
-        if (health.adaptive && elapsed > 0 && elapsed >= RenderQuantum / sampleRate * 900) {
+        const adaptive = health.adaptive
+        if (adaptive && elapsed > 0 && elapsed >= RenderQuantum / sampleRate * 900) {
             if (++this.#slowBlocks >= 8) {this.#cooldown = Math.ceil(5 * sampleRate / RenderQuantum)}
         } else {
             this.#slowBlocks = Math.max(0, this.#slowBlocks - 1)
         }
-        if (!health.adaptive) {this.#cooldown = this.#slowBlocks = 0}
-        const constrained = health.adaptive && (this.#cooldown > 0 || health.pressure)
+        if (!adaptive) {this.#cooldown = this.#slowBlocks = 0}
+        const constrained = adaptive && (this.#cooldown > 0 || health.pressure)
         if (this.#cooldown > 0) {this.#cooldown--}
         if (constrained !== health.constrained || (this.#quantumFrame / RenderQuantum & 31) === 0) {
             health.constrained = constrained
-            this.#voiceCount = 0
-            for (const sampler of this.#samplers) {
-                this.#voiceCount += sampler[0]
-                sampler[1] = Number(constrained)
+            if (this.#broadcastBuffer === this.#memory.buffer) {
+                this.#voiceCount = 0
+                for (const sampler of this.#samplers) {
+                    this.#voiceCount += sampler[0]
+                    sampler[1] = Number(constrained)
+                }
             }
         }
-        if (health.profiling === -1 && !this.#profileRunning && !this.#isTransporting()) {
+        const transporting = this.#transporting || this.#anchorEdges.wasPlaying
+        if (!this.#profileRunning && health.profiling === -1 && !transporting) {
             this.#engine.profile_enable()
             this.#profileRunning = true
             health.profiling = -2
         }
         if (!this.#profileRunning) {return}
-        if (this.#isTransporting()) {
+        if (transporting) {
             this.#profileBlocks++
             return
         }
@@ -545,18 +548,30 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
     }
 
     // the quantum frame is the quantum start, the state position is post-render: report the quantum end
-    #announceRecordingEdges(engine: EngineExports): void {
+    #announceEdges(engine: EngineExports): void {
         const view = this.#readState()
+        const position = view.getFloat32(0)
+        const isPlaying = view.getUint8(16) === 1
+        const pauseSample = engine.transport_pause_sample()
+        if (pauseSample >= 0) {this.#transporting = false}
         const isRecording = view.getUint8(18) === 1
         if (this.#recordingStartEdge.wasRecording && !isRecording) {
-            const pauseSample = engine.transport_pause_sample()
             this.#recordingStopTime = pauseSample >= 0
                 ? (this.#quantumFrame + pauseSample) / sampleRate : this.#quantumEndTime()
         }
         if (this.#recordingStartEdge.observe(isRecording)) {
-            this.#engineToClient.recordingStarted(this.#quantumEndTime(), view.getFloat32(0),
+            this.#engineToClient.recordingStarted(this.#quantumEndTime(), position,
                 this.#recordingGeneration)
         }
+        const jumps = this.#jumps
+        jumps.length = 0
+        const count = engine.transport_jump_count()
+        for (let index = 0; index < count; index++) {
+            jumps.push({sample: engine.transport_jump_sample(index), position: engine.transport_jump_position(index)})
+        }
+        const anchors = this.#anchorEdges.observeBlock(this.#quantumFrame, sampleRate, isPlaying, isRecording,
+            position, jumps, pauseSample)
+        if (anchors.length > 0) {this.#engineToClient.transportAnchors(anchors)}
     }
 
     // commands run between renders: the last rendered quantum's end is the first frame the stop excludes
@@ -566,22 +581,6 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
     }
 
     #quantumEndTime(): number {return (this.#quantumFrame + RenderQuantum) / sampleRate}
-
-    #announceTransportAnchors(engine: EngineExports): void {
-        const view = this.#readState()
-        const jumps = this.#jumps
-        jumps.length = 0
-        const count = engine.transport_jump_count()
-        for (let index = 0; index < count; index++) {
-            jumps.push({sample: engine.transport_jump_sample(index), position: engine.transport_jump_position(index)})
-        }
-        const anchors = this.#anchorEdges.observe({
-            frame: this.#quantumFrame, sampleRate, isPlaying: view.getUint8(16) === 1,
-            isRecording: view.getUint8(18) === 1, position: view.getFloat32(0), jumps,
-            pauseSample: engine.transport_pause_sample()
-        })
-        if (anchors.length > 0) {this.#engineToClient.transportAnchors(anchors)}
-    }
 
     #closeTransportAnchors(): void {
         this.#anchorEdges.close(this.#quantumEndTime()).ifSome(anchor => this.#engineToClient.transportAnchors([anchor]))
@@ -655,7 +654,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         // The engine can start transporting on its own (a clip launch), so consult ITS state too — the
         // local flag alone would misread a clip-launched playback as "not transporting" and hard-reset.
         const view = this.#readState()
-        const wasTransporting = this.#isTransporting()
+        const wasTransporting = this.#transporting || view.getUint8(16) === 1
         const wasRecording = view.getUint8(17) === 1 || view.getUint8(18) === 1
         this.#transporting = false
         this.#engine.pause()
@@ -673,12 +672,10 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
     }
 
     #readState(): DataView {
-        const offset = this.#engine.engine_state_ptr()
-        const length = this.#engine.engine_state_len()
         const buffer = this.#memory.buffer
-        const view = this.#stateView
-        if (view.buffer !== buffer || view.byteOffset !== offset || view.byteLength !== length) {
-            this.#stateView = new DataView(buffer, offset, length)
+        // ENGINE_STATE is static for this instance, but growth detaches the old view.
+        if (this.#stateView.buffer !== buffer) {
+            this.#stateView = new DataView(buffer, this.#engine.engine_state_ptr(), this.#engine.engine_state_len())
         }
         return this.#stateView
     }
@@ -745,7 +742,9 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
                 keys.push(record.getUint16(32 + position * 2, true))
             }
             if (packageType === 1 && keysCount === 1 && keys[0] === 61001 && length === 2) {
-                this.#samplers.push(new Float32Array(this.#memory.buffer, pointer, length))
+                const sampler = new Float32Array(this.#memory.buffer, pointer, length)
+                sampler[1] = Number(this.#health.constrained)
+                this.#samplers.push(sampler)
                 continue
             }
             const address = Address.compose(uuid, ...keys)

@@ -24,6 +24,11 @@ export class TransportAnchorEdges {
 
     observe({frame, sampleRate, isPlaying, isRecording, position, jumps, pauseSample}: QuantumTransport)
         : ReadonlyArray<TransportAnchor> {
+        return this.observeBlock(frame, sampleRate, isPlaying, isRecording, position, jumps, pauseSample)
+    }
+
+    observeBlock(frame: number, sampleRate: number, isPlaying: boolean, isRecording: boolean, position: ppqn,
+                 jumps: ReadonlyArray<TransportJump>, pauseSample: int): ReadonlyArray<TransportAnchor> {
         if (jumps.length === 0 && pauseSample < 0 && isPlaying === this.#wasPlaying) {
             this.#wasRecording = isRecording
             this.#position = position

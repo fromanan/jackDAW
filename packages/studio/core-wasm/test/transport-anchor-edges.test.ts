@@ -1,7 +1,8 @@
 // The processor turns the post-render engine state plus the engine's jumps inside the quantum into
 // transport anchors in context time (see src/transport-anchor-edges.ts).
 import {describe, expect, it} from "vitest"
-import {QuantumTransport, TransportAnchorEdges} from "../src/transport-anchor-edges"
+import {Arrays} from "@opendaw/lib-std"
+import {QuantumTransport, TransportAnchorEdges, TransportJump} from "../src/transport-anchor-edges"
 
 const SAMPLE_RATE = 48_000
 const quantum = (frame: number, partial: Partial<QuantumTransport>): QuantumTransport => ({
@@ -15,6 +16,21 @@ describe("TransportAnchorEdges", () => {
         expect(edges.observe(quantum(128, {position: 7.5}))).toEqual([
             {kind: "start", contextTime: 256 / SAMPLE_RATE, position: 7.5, recording: false}])
         expect(edges.observe(quantum(256, {position: 15}))).toEqual([])
+    })
+
+    it("reuses the empty result and retains the last recording state across steady playback", () => {
+        const edges = new TransportAnchorEdges()
+        const jumps = Arrays.empty<TransportJump>()
+        const idle = edges.observeBlock(0, SAMPLE_RATE, false, false, 0, jumps, -1)
+        edges.observeBlock(128, SAMPLE_RATE, true, false, 1, jumps, -1)
+        for (let block = 2; block < 10002; block++) {
+            if (edges.observeBlock(block * 128, SAMPLE_RATE, true, true, block, jumps, -1) !== idle) {
+                throw new Error("Unexpected result allocation")
+            }
+        }
+        expect(edges.close(30).unwrap("stop after steady playback")).toEqual({
+            kind: "stop", contextTime: 30, position: 10001, recording: true
+        })
     })
 
     it("stamps a loop wrap at its sample inside the quantum", () => {
