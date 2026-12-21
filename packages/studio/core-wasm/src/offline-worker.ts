@@ -54,6 +54,8 @@ import {EngineExports, settleCompensation, takeNotices, takeReportMessage} from 
 import {createEngineMemory, ExtraDevice, loadEngineModules} from "./engine-modules"
 import {serializeUpdateTasks} from "./sync/serialize-update-tasks"
 import {WasmMidiDrain} from "./midi-drain"
+import {RenderPages} from "./RenderPages"
+import {RenderView} from "./RenderView"
 import {QuantumStepper} from "./quantum-stepper"
 import {SilenceTail} from "./silence-tail"
 import {FadeOut} from "./fade-out"
@@ -78,10 +80,11 @@ type EngineState = {
     readonly analyser: AudioAnalyser
     readonly peaks: PeakBroadcaster
     readonly broadcasts: ReadonlyArray<Terminable>
-    totalFrames: int
     running: boolean
     // frames still to drop from the start: the settled delay compensation latency (-1 until settled)
     latencyToTrim: int
+    readonly channels: Array<RenderView>
+    readonly analysis: Array<RenderView>
     readonly stepper: QuantumStepper
     position: ppqn // the transport the renderer requested, restored after settling
     playing: boolean
@@ -113,27 +116,20 @@ const renderQuantum = (engineState: EngineState, out: Float32Array[]): void => {
     takeReportMessage(engine, memory).ifSome(message => {throw new Error(`engine: ${message}`)})
     takeNotices(engine, memory).forEach(notice => console.warn("engine notice", notice))
     midi.drain(engine, memory, 0)
-    if (stems > 0) {
-        // STEM export: each stem's tap lands planar in the stem staging (stem i -> channels 2i / 2i+1).
-        const stagingPtr = engine.stem_output_ptr()
-        const staging = new Float32Array(memory.buffer, stagingPtr, stems * 2 * RenderQuantum)
-        for (let channel = 0; channel < out.length && channel < stems * 2; channel++) {
-            out[channel].set(staging.subarray(channel * RenderQuantum, (channel + 1) * RenderQuantum))
-        }
-        return
+    const pointer = stems > 0 ? engine.stem_output_ptr() : engine.output_ptr()
+    const buffer = memory.buffer
+    const count = Math.min(out.length, stems > 0 ? stems * 2 : 2)
+    const stride = RenderQuantum * Float32Array.BYTES_PER_ELEMENT
+    for (let channel = 0; channel < count; channel++) {
+        out[channel].set(engineState.channels[channel].get(buffer, pointer + channel * stride, RenderQuantum))
     }
-    const pointer = engine.output_ptr()
-    const buffer = memory.buffer // read AFTER every pointer call: a growing call detaches the old buffer
-    out[0].set(new Float32Array(buffer, pointer, RenderQuantum))
-    if (out.length > 1) {
-        out[1].set(new Float32Array(buffer, pointer + RenderQuantum * Float32Array.BYTES_PER_ELEMENT, RenderQuantum))
-    }
+    if (stems > 0) {return}
     // Feed the master analyser + peak meter and flush the live stream every quantum, exactly like the realtime
     // processor, so an offline live-stream consumer (the video export's shadertoy) receives PEAKS (`iPeaks`,
     // zero without this and shaders scaling by it render black), SPECTRUM and WAVEFORM.
     const analysisPointer = engine.analysis_ptr()
-    const analysisLeft = new Float32Array(buffer, analysisPointer, RenderQuantum)
-    const analysisRight = new Float32Array(buffer, analysisPointer + RenderQuantum * Float32Array.BYTES_PER_ELEMENT, RenderQuantum)
+    const analysisLeft = engineState.analysis[0].get(memory.buffer, analysisPointer, RenderQuantum)
+    const analysisRight = engineState.analysis[1].get(memory.buffer, analysisPointer + stride, RenderQuantum)
     analyser.process(analysisLeft, analysisRight, 0, RenderQuantum)
     peaks.process(analysisLeft, analysisRight, 0, RenderQuantum)
     broadcaster.flush()
@@ -373,9 +369,10 @@ Communicator.executor<OfflineEngineProtocol>(
                 sampleRate: config.sampleRate,
                 numberOfChannels,
                 stems: stemPairs,
-                totalFrames: 0,
                 running: false,
                 latencyToTrim: -1,
+                channels: Arrays.create(() => new RenderView(), numberOfChannels),
+                analysis: [new RenderView(), new RenderView()],
                 stepper: new QuantumStepper(numberOfChannels),
                 position: 0,
                 playing: false
@@ -408,46 +405,36 @@ Communicator.executor<OfflineEngineProtocol>(
                 Math.ceil((silenceDurationSeconds ?? 10) * engine.sampleRate),
                 Math.ceil((minDurationSeconds ?? 0) * engine.sampleRate), engine.sampleRate / 4)
             const maxFrames = isDefined(maxDurationSeconds) ? Math.ceil(maxDurationSeconds * engine.sampleRate) : Infinity
-            const {numberOfChannels} = state.unwrap("state.render")
-            const chunks: Float32Array[][] = Arrays.create(() => [], numberOfChannels)
+            const {numberOfChannels} = engine
+            const pages = new RenderPages(numberOfChannels)
+            const outputChannels = Arrays.create(() => new Float32Array(RenderQuantum), numberOfChannels)
             let lastYield = 0
             engine.running = true
             await Wait.timeSpan(TimeSpan.seconds(0))
             settle(engine)
             let endedInSilence = false
-            while (engine.running && engine.totalFrames < maxFrames) {
-                const outputChannels: Float32Array[] = Arrays.create(() => new Float32Array(RenderQuantum), numberOfChannels)
+            while (engine.running && pages.length < maxFrames) {
                 renderQuantum(engine, outputChannels)
                 const start = trimStart(engine)
                 if (start === RenderQuantum) {continue}
-                const kept = start === 0 ? outputChannels : outputChannels.map(channel => channel.subarray(start))
+                const end = Math.min(RenderQuantum, start + maxFrames - pages.length)
+                const kept = start === 0 && end === RenderQuantum
+                    ? outputChannels
+                    : outputChannels.map(channel => channel.subarray(start, end))
                 if (!tail.accept(kept)) {
                     endedInSilence = true
                     break
                 }
-                for (let channel = 0; channel < numberOfChannels; channel++) {
-                    chunks[channel].push(kept[channel].slice())
-                }
-                engine.totalFrames += kept[0].length
+                pages.append(kept)
                 engine.stateSender.tryWrite()
-                if (engine.totalFrames - lastYield >= engine.sampleRate) {
-                    lastYield = engine.totalFrames
+                if (pages.length - lastYield >= engine.sampleRate) {
+                    lastYield = pages.length
                     await new Promise(resolve => setTimeout(resolve, 0))
                 }
             }
             const framesToKeep = tail.framesToKeep
-            const reachedLimit = engine.running && !endedInSilence && engine.totalFrames >= maxFrames
-            const output = Arrays.create(channelIndex => {
-                const total = new Float32Array(framesToKeep)
-                let offset = 0
-                for (const chunk of chunks[channelIndex]) {
-                    if (offset >= framesToKeep) {break}
-                    const toCopy = Math.min(chunk.length, framesToKeep - offset)
-                    total.set(chunk.subarray(0, toCopy), offset)
-                    offset += toCopy
-                }
-                return total
-            }, numberOfChannels)
+            const reachedLimit = engine.running && !endedInSilence && pages.length >= maxFrames
+            const output = pages.finish(framesToKeep)
             if (reachedLimit) {FadeOut.apply(output, engine.sampleRate)}
             return output
         },

@@ -17,14 +17,16 @@ export class SilenceTail {
     }
 
     accept(channels: ReadonlyArray<Float32Array>): boolean {
-        let maxSample = 0
-        for (const channel of channels) {
+        let audible = false
+        scan: for (const channel of channels) {
             for (const sample of channel) {
-                const absoluteValue = Math.abs(sample)
-                if (absoluteValue > maxSample) {maxSample = absoluteValue}
+                if (Math.abs(sample) > this.#threshold) {
+                    audible = true
+                    break scan
+                }
             }
         }
-        if (maxSample > this.#threshold) {
+        if (audible) {
             this.#hasHadAudio = true
             this.#silentFrames = 0
         } else if (this.#hasHadAudio) {

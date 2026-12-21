@@ -20,7 +20,8 @@ export class QuantumStepper {
             if (this.#read === RenderQuantum) {this.#read = render(this.#quantum)}
             const toCopy = Math.min(numSamples - offset, RenderQuantum - this.#read)
             for (let channel = 0; channel < this.#numberOfChannels; channel++) {
-                result[channel].set(this.#quantum[channel].subarray(this.#read, this.#read + toCopy), offset)
+                const source = this.#quantum[channel]
+                result[channel].set(toCopy === RenderQuantum ? source : source.subarray(this.#read, this.#read + toCopy), offset)
             }
             this.#read += toCopy
             offset += toCopy
