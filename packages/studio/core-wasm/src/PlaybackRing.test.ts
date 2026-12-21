@@ -82,3 +82,40 @@ it("publishes frame and consumed block count as one snapshot", () => {
     writer.push(audio, audio)
     expect(writer.nextFrame).toBe(expected + PlaybackRing.frames)
 })
+
+it("returns the atomic wake promise and never parks with a refill batch already available", async () => {
+    const buffer = new SharedArrayBuffer(PlaybackRing.bytes)
+    const writer = new PlaybackRing(buffer)
+    const reader = new PlaybackRing(buffer)
+    const audio = new Float32Array(PlaybackRing.frames)
+    expect(writer.waitForSpace()).toBe("refill")
+    for (let index = 0; index < PlaybackRing.capacity; index++) {writer.push(audio, audio)}
+    const wake = writer.waitForSpace()
+    expect(wake).not.toBe("refill")
+    for (let index = 0; index < PlaybackRing.wakeInterval; index++) {
+        reader.pull(audio, audio, index * PlaybackRing.frames)
+    }
+    expect(await wake).toBe("ok")
+    expect(writer.depth).toBe(PlaybackRing.capacity - PlaybackRing.wakeInterval)
+    expect(writer.waitForSpace()).toBe("refill")
+})
+
+it("retains a partial refill across a long underrun without counting extra gaps", () => {
+    const ring = new PlaybackRing(new SharedArrayBuffer(PlaybackRing.bytes))
+    const left = new Float32Array(PlaybackRing.frames)
+    const right = new Float32Array(PlaybackRing.frames)
+    const threshold = PlaybackRing.capacity / 2
+    for (let block = 0; block < threshold; block++) {ring.push(left.fill(1), right.fill(-1))}
+    for (let block = 0; block <= threshold; block++) {ring.pull(left, right, block * PlaybackRing.frames)}
+    for (let block = 1; block < threshold; block++) {
+        ring.push(left.fill(block), right.fill(-block))
+        ring.pull(left, right, (threshold + block) * PlaybackRing.frames)
+        expect(left[127]).toBe(0)
+        expect(ring.depth).toBe(block)
+    }
+    ring.push(left.fill(threshold), right.fill(-threshold))
+    ring.pull(left, right, threshold * 2 * PlaybackRing.frames)
+    expect(left[0]).toBeCloseTo(1 / PlaybackRing.frames)
+    expect(right[127]).toBe(-1)
+    expect(ring.gaps).toBe(1)
+})

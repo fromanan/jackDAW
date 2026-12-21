@@ -373,6 +373,10 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         if (!this.#valid) {return false} // will not revive
         this.#quantumFrame = this.#quantumClock.advance(currentFrame)
         if (Atomics.load(this.#controlFlags, 0) === 1) {
+            if (typeof registerProcessor !== "function") {
+                outputs[0][0].fill(0)
+                outputs[0][1].fill(0)
+            }
             this.#stateSender.tryWrite() // keep the UI in sync (stopped transport) while asleep, no DSP
             return true
         }
@@ -807,20 +811,27 @@ if (typeof registerProcessor === "function") {
         const right = new Float32Array(RenderQuantum)
         const inputs: Array<Array<Float32Array>> = [[]]
         const outputs = [[left, right]]
+        const resume = new MessageChannel()
+        const yieldToMessages = () => new Promise<void>(resolve => {
+            resume.port1.onmessage = () => resolve()
+            resume.port2.postMessage(null)
+        })
         const pump = async () => {
             for (;;) {
                 for (let block = 0; block < PlaybackRing.capacity && ring.depth < PlaybackRing.capacity; block++) {
                     clock.currentFrame = ring.nextFrame
                     clock.currentTime = clock.currentFrame / rate
-                    left.fill(0)
-                    right.fill(0)
                     if (!processor.process(inputs, outputs)) {return}
                     ring.push(left, right)
                 }
-                await ring.waitForSpace()
+                const wait = ring.waitForSpace()
+                await (wait === "refill" ? yieldToMessages() : wait)
             }
         }
-        pump().catch(error => {setTimeout(() => {throw error}, 0)})
+        pump().finally(() => {
+            resume.port1.close()
+            resume.port2.close()
+        }).catch(error => {setTimeout(() => {throw error}, 0)})
     }
 }
 

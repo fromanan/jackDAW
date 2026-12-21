@@ -1,6 +1,7 @@
 export class PlaybackRing {
     static readonly frames = 128
     static readonly capacity = 32
+    static readonly wakeInterval = 4
     static readonly bytes = 64 + PlaybackRing.capacity * PlaybackRing.frames * 8
     readonly #state: Int32Array<SharedArrayBuffer>
     readonly #slots: Array<Float32Array>
@@ -88,15 +89,14 @@ export class PlaybackRing {
         this.#lastRight = right[127]
         this.#publishClock(frame + PlaybackRing.frames, read + 1)
         Atomics.store(state, 1, read + 1)
-        if ((read & 3) === 3) {Atomics.notify(state, 1, 1)}
+        if (((read + 1) & (PlaybackRing.wakeInterval - 1)) === 0) {Atomics.notify(state, 1, 1)}
     }
 
-    async waitForSpace(): Promise<void> {
+    waitForSpace(): Promise<string> | "refill" {
         const read = Atomics.load(this.#state, 1)
-        if (this.depth < PlaybackRing.capacity - 4) {
-            await new Promise<void>(resolve => setTimeout(resolve, 0))
-            return
-        }
-        await Atomics.waitAsync(this.#state, 1, read).value
+        const depth = (Atomics.load(this.#state, 0) - read) >>> 0
+        if (depth <= PlaybackRing.capacity - PlaybackRing.wakeInterval) {return "refill"}
+        const wait = Atomics.waitAsync(this.#state, 1, read)
+        return wait.async ? wait.value : "refill"
     }
 }
