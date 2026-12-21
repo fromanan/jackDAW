@@ -21,13 +21,17 @@ export namespace OfflineStudio {
             return [{tag: "script", injectTo: "head-prepend", children: `{const runningBase = ""; ${source}}`}]
         },
         configureServer(server) {
-            const version = randomUUID()
+            const prepared = process.env.JACKDAW_OFFLINE_VERSION || ""
+            if (prepared !== "" && !/^[a-f0-9-]{36}$/.test(prepared)) {throw new Error("Invalid offline version")}
+            const version = prepared || randomUUID()
             const base = `/__jackdaw/${version}/`
             const directory = resolve(root, "../../../node_modules/.vite/opendaw-studio-bundled", version)
             const files = new Map<string, string>()
             const build = async () => {
-                await promisify(execFile)(process.execPath, ["dev/BundledStudio.mjs", "--offline", version],
-                    {cwd: root, windowsHide: true, maxBuffer: 8 << 20})
+                if (prepared === "") {
+                    await promisify(execFile)(process.execPath, ["dev/BundledStudio.mjs", "--offline", version],
+                        {cwd: root, windowsHide: true, maxBuffer: 8 << 20})
+                }
                 const entries = await readdir(directory, {recursive: true, withFileTypes: true})
                 for (const entry of entries.filter(entry => entry.isFile())) {
                     const file = resolve(entry.parentPath, entry.name)
@@ -54,6 +58,7 @@ export namespace OfflineStudio {
                 server.httpServer?.once("listening", () => void prepare().catch(() => console.warn("Keeping previous snapshot")))
             }
             server.httpServer?.once("close", () => {
+                if (prepared !== "") {return}
                 const clean = () => rm(directory, {recursive: true, force: true}).catch(console.error)
                 state.pending?.then(clean, clean)
             })

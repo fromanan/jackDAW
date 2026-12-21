@@ -6,6 +6,8 @@ Work and commit directly on `develop` in the existing checkout. Do not create ta
 
 Pull requests are reviewed against these rules. Check every new or touched file before opening one.
 
+For Docker work, keep builds and automated tests out of the live `jackdaw` service. Queue a build with `docker compose -f .docker/jackdaw/compose.yaml exec -T builder rebuild`. Run tests with `docker compose -f .docker/jackdaw/compose.yaml run --rm -T tests <command>` after source sync. The test service copies the builder's synced tree into its own disposable filesystem. See `.docker/jackdaw/README.md` for examples.
+
 ## Code Style
 
 ### Comments and layout

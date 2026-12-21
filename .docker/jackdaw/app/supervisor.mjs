@@ -1,6 +1,8 @@
 import {execFile, spawn} from "node:child_process"
 import {promisify} from "node:util"
 import {releases} from "./releases.mjs"
+import {scanSchedule} from "./idle.mjs"
+import {publisher} from "./publisher.mjs"
 import {createHash, randomUUID} from "node:crypto"
 import {
     closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
@@ -63,7 +65,8 @@ const killGroup = (child, signal = "SIGTERM") => {
     }
 }
 
-const serving = releases({work: WORK, port: PORT, playback: PLAYBACK, log, killGroup, save, protectedPlayback})
+const separate = process.env.JACKDAW_ROLE === "builder"
+const serving = (separate ? publisher : releases)({work: WORK, port: PORT, playback: PLAYBACK, log, killGroup, save, protectedPlayback})
 const onSignal = () => {
     runtime.stopping = true
     killGroup(runtime.child)
@@ -74,10 +77,10 @@ process.on("SIGTERM", onSignal)
 process.on("SIGINT", onSignal)
 
 // Runs one step into the build log; returns its exit code.
-const step = (label, command, args, append = true) => new Promise(resolve => {
+const step = (label, command, args, append = true, cwd = SRC) => new Promise(resolve => {
     const fd = openSync(BUILD_LOG, append ? "a" : "w")
     writeFileSync(fd, `[${eastern()}] ${label}: ${command} ${args.join(" ")}\n`)
-    const child = spawn("nice", ["-n", "10", command, ...args], {cwd: SRC, detached: true, stdio: ["ignore", fd, fd]})
+    const child = spawn("nice", ["-n", "10", command, ...args], {cwd, detached: true, stdio: ["ignore", fd, fd]})
     runtime.child = child
     child.on("exit", (code, signal) => {
         runtime.child = null
@@ -190,11 +193,25 @@ const update = async kind => {
         const code = await buildDependencies(!installing)
         if (code !== 0 || runtime.stopping) {return code || 1}
     }
-    const slot = state.slot === "blue" ? "green" : "blue"
+    const active = separate ? await serving.current() : state.slot
+    if (runtime.stopping) {return 1}
+    const slot = active === "blue" ? "green" : "blue"
     save({phase: "publishing"})
     const copied = await step("snapshot", "rsync", ["-a", "--delete-excluded", "--exclude=/crates/target/",
         "--exclude=.turbo/", "--exclude=.vite/", "./", join(WORK, slot) + "/"])
     if (copied !== 0 || runtime.stopping) {return copied || 1}
+    if (separate) {
+        const version = randomUUID()
+        const directory = join(WORK, slot)
+        const bundled = await step("offline", process.execPath, ["dev/BundledStudio.mjs", "--offline", version],
+            true, join(directory, "packages/app/studio"))
+        if (bundled !== 0 || runtime.stopping) {return bundled || 1}
+        const output = join(directory, "node_modules/.vite/opendaw-studio-bundled", version)
+        if (!existsSync(join(output, "index.html")) || !existsSync(join(output, "wasm-engine/wasm/engine.wasm"))) {
+            throw new Error("Incomplete offline bundle")
+        }
+        writeFileSync(join(directory, ".offline-version"), version)
+    }
     if (await serving.promote(slot)) {return 0}
     log("Candidate failed readiness checks")
     return 1
@@ -222,14 +239,17 @@ const main = async () => {
     mkdirSync(CONTROL, {recursive: true})
     mkdirSync(join(WORK, "cargo-registry"), {recursive: true})
     save({})
-    if (["blue", "green"].includes(state.slot)) {
+    if (separate) {await serving.current()}
+    else if (["blue", "green"].includes(state.slot)) {
         if (!await serving.promote(state.slot)) {log("Saved release failed readiness checks")}
     }
     save({phase: "syncing"})
     const pending = new Set()
     const startup = {pending: true}
+    const scans = scanSchedule(SYNC_SECONDS, () => existsSync(REQUEST))
     while (!runtime.stopping) {
-        if (!startup.pending || state.phase === "failed" || protectedPlayback()) {await waitTick()}
+        if (protectedPlayback() || state.phase === "failed") {await waitTick()}
+        else {await scans.wait(waitTick, () => runtime.stopping)}
         if (runtime.stopping) {break}
         if (protectedPlayback()) {continue}
         const changed = await sync().catch(error => {
@@ -240,6 +260,7 @@ const main = async () => {
         if (!changed || runtime.stopping) {continue}
         const request = takeRequest()
         changed.forEach(path => pending.add(path))
+        scans.observe(startup.pending || Boolean(request) || pending.size > 0)
         if (startup.pending || request) {
             startup.pending = false
             await refresh(classify([...pending]) === "install" ? "install" : "build", request)

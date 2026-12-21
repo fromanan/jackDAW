@@ -3,6 +3,7 @@ import {spawn} from "node:child_process"
 import {once} from "node:events"
 import {setTimeout as delay} from "node:timers/promises"
 import {join} from "node:path"
+import {existsSync, readFileSync} from "node:fs"
 
 const probe = async (port, path, type) => {
     const response = await fetch(`http://127.0.0.1:${port}${path}`, {signal: AbortSignal.timeout(10000)})
@@ -49,10 +50,13 @@ export const releases = ({work, port, playback, log, killGroup, save, protectedP
     }
     const promote = async slot => {
         const internal = slot === "blue" ? 18082 : 18083
+        const marker = join(work, slot, ".offline-version")
+        const version = existsSync(marker) ? readFileSync(marker, "utf8").trim() : ""
+        if (version && !/^[a-f0-9-]{36}$/.test(version)) {throw new Error("Invalid offline version")}
         const child = spawn("npm", ["run", "dev", "--workspace", "@opendaw/app-studio", "--",
             "--host", "127.0.0.1", "--port", String(internal), "--strictPort"], {
             cwd: join(work, slot), detached: true, stdio: "inherit",
-            env: {...process.env, JACKDAW_PLAYBACK_LEASE: playback}
+            env: {...process.env, JACKDAW_PLAYBACK_LEASE: playback, JACKDAW_OFFLINE_VERSION: version}
         })
         const target = {child, slot, port: internal, requests: new Set(), exited: false}
         state.candidate = target
@@ -69,6 +73,7 @@ export const releases = ({work, port, playback, log, killGroup, save, protectedP
         const ready = async () => await probe(internal, "/", "text/html")
             && await probe(internal, "/src/main.ts", "javascript")
             && await probe(internal, "/wasm-engine/wasm/engine.wasm", "application/wasm")
+            && (!version || await probe(internal, `/__jackdaw/${version}/index.html`, "text/html"))
         while (!state.closed && !target.exited && Date.now() < deadline) {
             if (await ready().catch(error => {
                 if (error.cause?.code !== "ECONNREFUSED") {

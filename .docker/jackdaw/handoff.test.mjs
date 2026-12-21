@@ -12,6 +12,16 @@ const write = (path, value) => writeFileSync(checkout + "/" + path, value)
 write("package.json", "{}")
 write("package-lock.json", "{}")
 write("packages/app/studio/version", "first")
+const split = process.argv.includes("--split")
+mkdirSync(checkout + "/packages/app/studio/dev")
+write("packages/app/studio/dev/BundledStudio.mjs", `
+import {mkdirSync, writeFileSync} from "node:fs"
+if (process.env.JACKDAW_ROLE !== "builder") {throw new Error("Unexpected build in live service")}
+const out = "../../../node_modules/.vite/opendaw-studio-bundled/" + process.argv[3]
+mkdirSync(out + "/wasm-engine/wasm", {recursive: true})
+writeFileSync(out + "/index.html", "bundle")
+writeFileSync(out + "/wasm-engine/wasm/engine.wasm", "engine")
+`)
 writeFileSync(root + "/npx", '#!/bin/sh\nsleep 2\ntest ! -f packages/broken\n', {mode: 0o755})
 writeFileSync(root + "/npm", `#!/bin/sh
 if [ "$1" = ci ]; then mkdir -p node_modules; exit 0; fi
@@ -27,11 +37,12 @@ createServer((req, res) => {
         res.setHeader("Content-Type", "application/wasm")
         return res.end(Buffer.from(version() === "bad" ? "deadbeef" : "0061736d01000000", "hex"))
     }
-    res.setHeader("Content-Type", req.url === "/" ? "text/html" : "text/javascript")
+    res.setHeader("Content-Type", req.url === "/" || req.url.endsWith("/index.html") ? "text/html" : "text/javascript")
     res.end(version())
 }).listen(Number(process.argv[2]), "127.0.0.1")
 `)
-const start = () => spawn(process.execPath, ["/app/supervisor.mjs"], {stdio: "inherit", env: {
+const start = (script = "supervisor") => spawn(process.execPath, ["/app/" + script + ".mjs"], {stdio: "inherit", env: {
+    JACKDAW_ROLE: split && script === "supervisor" ? "builder" : "live",
     ...process.env, JACKDAW_WORK: work, JACKDAW_CHECKOUT: checkout, JACKDAW_SYNC_SECONDS: "1", PATH: root + ":" + process.env.PATH
 }})
 const state = () => JSON.parse(readFileSync(work + "/control/state.json"))
@@ -47,6 +58,7 @@ const stop = async child => {
     child.kill()
     await once(child, "exit")
 }
+const live = split ? start("runtime") : null
 const initial = start()
 await until(async () => await page().catch(() => "") === "first")
 write("packages/broken", "1")
@@ -56,6 +68,7 @@ assert.equal(await page(), "first")
 await until(() => state().phase === "failed")
 assert.equal(await page(), "first")
 await stop(initial)
+if (live) {assert.equal(await page(), "first")}
 const restarted = start()
 await until(async () => await page().catch(() => "") === "first")
 await until(() => state().phase === "failed")
@@ -78,4 +91,5 @@ for (const directory of ["src", "blue", "green"]) {
     assert.equal(await response.text(), "/@fs/work/blue/packages/worker.js?v=2")
 }
 await stop(restarted)
+if (live) {await stop(live)}
 console.log("Release handoff passed")

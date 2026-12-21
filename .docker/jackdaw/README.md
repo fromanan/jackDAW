@@ -15,8 +15,10 @@ Run from this folder (Docker Desktop must be running):
 docker compose up -d --build                # start, or update after the image changes
 docker compose logs -f                      # sync, install, build and Vite output
 docker compose exec jackdaw jackdaw-status  # phase, Vite, last sync, last build
-docker compose exec jackdaw rebuild         # sync, rebuild the dependencies, restart Vite, and wait
-docker compose exec jackdaw rebuild --no-wait
+docker compose exec builder rebuild         # sync, build, publish and wait
+docker compose exec builder rebuild --no-wait
+docker compose run --rm -T tests            # isolated offline recovery tests
+docker compose run --rm -T tests npm run test -w @opendaw/lib-std
 docker compose restart                      # restart; the startup steps run again (cached)
 docker compose down                         # stop; the volume is kept
 ```
@@ -27,7 +29,13 @@ Settings (put them in a `.env` file beside `compose.yaml`, or set them in the sh
 |---|---|---|
 | `JACKDAW_CHECKOUT` | `C:/Users/fromanan/Dev/Source/Media/OpenDaw` | checkout to serve |
 | `JACKDAW_HOST_PORT` | `8082` | host port, bound to 127.0.0.1 |
-| `JACKDAW_SYNC_SECONDS` | `2` | how often the checkout is synced |
+| `JACKDAW_SYNC_SECONDS` | `2` | active scan delay, doubling up to 60 seconds when quiet |
+
+## Service boundaries
+
+The live `jackdaw` service runs the HTTP router and Vite on port 8082. Its build tree and checkout are unavailable. The `builder` service owns checkout scans, installs, dependency builds and offline packaging. It requests promotion through a Unix socket on the shared volume. The live router records its active slot separately from builder progress and starts the last working slot on restart.
+
+Run automated checks in the `tests` service after the builder finishes syncing the changes under test. Each invocation copies a read-only mount of the Linux source tree including dependencies to a private writable directory. Only that source subdirectory is mounted. Test outputs disappear with the container. Avoid copying during an install or build if the test requires a consistent set of compiled files.
 
 ## How it works
 
@@ -54,9 +62,9 @@ the package builds. `app/supervisor.mjs` runs as the non-root `node` user:
    package the studio depends on, including the Rust/WASM engine and devices
    (`build-wasm.sh`). Turbo's cache, `crates/target` and the cargo registry stay
    in the volume, so later builds only redo what changed.
-4. **Publish.** After a successful dependency build, rsync copies the runtime
-   into the idle directory (`/work/blue` or `/work/green`). Each copy has its
-   own dependencies and Vite cache. Vite starts on a private loopback port.
+4. **Publish.** After a successful dependency build, the builder copies the runtime
+   into the idle directory (`/work/blue` or `/work/green`) and creates the offline
+   bundle there. The live service reads the prepared bundle and starts Vite on a private loopback port.
    Jackdaw checks the HTML, transformed entry module and engine WASM before
    routing new requests on port 8082 to that copy. Existing requests have
    up to 30 seconds to finish. Active playback defers the switch.
@@ -106,8 +114,7 @@ out on registry reads through Docker Desktop's network.
 - The first start in a new volume installs every package and builds all Rust
   crates, which takes about 10 minutes. `docker compose down -v` discards the
   volume and forces that again.
-- An edit takes 10 to 15 s to reach the container: each sync stats every file
-  over the Docker Desktop mount, which takes about 5 s.
+- Quiet scans can be a minute apart. Docker Desktop mount speed, build time and active playback can delay publication.
 - Without `certs/` the studio serves plain HTTP. `localhost` is a secure
   context, so cross-origin isolation and the audio worklets work; other
   machines cannot reach it because the port is bound to 127.0.0.1.
