@@ -54,17 +54,19 @@ the package builds. `app/supervisor.mjs` runs as the non-root `node` user:
    package the studio depends on, including the Rust/WASM engine and devices
    (`build-wasm.sh`). Turbo's cache, `crates/target` and the cargo registry stay
    in the volume, so later builds only redo what changed.
-4. **Serve.** `npm run dev --workspace @opendaw/app-studio -- --host 0.0.0.0
-   --port 8082 --strictPort`, the `run-server.bat` command with a container
-   host. A Vite exit restarts it after 3 seconds.
-5. **Follow edits.** The sync repeats every `JACKDAW_SYNC_SECONDS`. Once a
-   sync finds no further changes, the batch is handled once:
-   - only `packages/app/studio/` changed: nothing to do, Vite's watcher picks
-     it up and the studio's scoped dev updates apply as on Windows;
-   - anything else changed (another package, `crates/`): the dependencies
-     rebuild with turbo while Vite keeps serving;
-   - a `package.json` or `package-lock.json` changed: Vite stops, `npm ci`
-     runs, the dependencies rebuild and Vite starts again.
+4. **Publish.** After a successful dependency build, rsync copies the runtime
+   into the idle directory (`/work/blue` or `/work/green`). Each copy has its
+   own dependencies and Vite cache. Vite starts on a private loopback port.
+   Jackdaw checks the HTML, transformed entry module and engine WASM before
+   routing new requests on port 8082 to that copy. Existing requests have
+   up to 30 seconds to finish. Active playback defers the switch.
+5. **Follow edits.** After a quiet sync, Studio edits publish a fresh copy.
+   Dependency edits rebuild first. Manifest edits also run npm ci. A failed
+   update leaves the current version online. Use `rebuild` to retry manually.
+   Refresh the browser to load a newly published version.
+6. **Restore.** Startup checks the saved copy before syncing or building.
+   On the first launch without a saved copy, HTTP returns 503 until the first
+   successful publish. Recreating the container briefly interrupts connections.
 
 The build log is `/work/control/last-build.log`; the state is
 `/work/control/state.json`. The healthcheck asks Vite for `/` and allows

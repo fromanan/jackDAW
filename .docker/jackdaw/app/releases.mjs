@@ -1,0 +1,107 @@
+import {createServer, request} from "node:http"
+import {spawn} from "node:child_process"
+import {once} from "node:events"
+import {setTimeout as delay} from "node:timers/promises"
+import {join} from "node:path"
+
+const probe = async (port, path, type) => {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, {signal: AbortSignal.timeout(10000)})
+    const bytes = await response.arrayBuffer()
+    const valid = response.ok && response.headers.get("content-type")?.includes(type)
+        && (type === "application/wasm" ? WebAssembly.validate(bytes) : bytes.byteLength > 0)
+    if (!valid) {throw new Error(`Invalid ${type} response for ${path} (HTTP ${response.status})`)}
+    return true
+}
+
+export const releases = ({work, port, playback, log, killGroup, save, protectedPlayback}) => {
+    const state = {active: null, candidate: null, closed: false}
+    const server = createServer((incoming, outgoing) => {
+        const target = state.active
+        if (!target) {return outgoing.writeHead(503, {"Retry-After": "3"}).end("Starting Jackdaw")}
+        const path = incoming.url.replace(/^\/@fs\/work\/(?:src|blue|green)\//, `/@fs/work/${target.slot}/`)
+        const upstream = request({
+            host: "127.0.0.1", port: target.port, path, method: incoming.method, headers: incoming.headers
+        }, response => {
+            outgoing.writeHead(response.statusCode, response.headers)
+            response.on("error", error => outgoing.destroy(error)).pipe(outgoing)
+        })
+        target.requests.add(upstream)
+        outgoing.on("close", () => {
+            target.requests.delete(upstream)
+            upstream.destroy()
+        })
+        upstream.on("error", error => {
+            if (outgoing.destroyed) {return}
+            log(error.message)
+            if (outgoing.headersSent) {outgoing.destroy(error)}
+            else {outgoing.writeHead(502).end()}
+        })
+        incoming.pipe(upstream)
+    })
+    server.listen(Number(port), "0.0.0.0")
+    const stop = async target => {
+        if (!target || target.exited) {return}
+        const exited = once(target.child, "exit")
+        killGroup(target.child)
+        const timer = setTimeout(() => killGroup(target.child, "SIGKILL"), 5000)
+        await exited
+        clearTimeout(timer)
+    }
+    const promote = async slot => {
+        const internal = slot === "blue" ? 18082 : 18083
+        const child = spawn("npm", ["run", "dev", "--workspace", "@opendaw/app-studio", "--",
+            "--host", "127.0.0.1", "--port", String(internal), "--strictPort"], {
+            cwd: join(work, slot), detached: true, stdio: "inherit",
+            env: {...process.env, JACKDAW_PLAYBACK_LEASE: playback}
+        })
+        const target = {child, slot, port: internal, requests: new Set(), exited: false}
+        state.candidate = target
+        child.once("exit", code => {
+            target.exited = true
+            if (state.active !== target || state.closed) {return}
+            state.active = null
+            save({vite: "restarting"})
+            log(`Active Vite exited (${code})`)
+            process.exitCode = 1
+            process.kill(process.pid, "SIGTERM")
+        })
+        const deadline = Date.now() + 90000
+        const ready = async () => await probe(internal, "/", "text/html")
+            && await probe(internal, "/src/main.ts", "javascript")
+            && await probe(internal, "/wasm-engine/wasm/engine.wasm", "application/wasm")
+        while (!state.closed && !target.exited && Date.now() < deadline) {
+            if (await ready().catch(error => {
+                if (error.cause?.code !== "ECONNREFUSED") {
+                    log(error.message)
+                    target.failed = true
+                }
+                return false
+            })) {
+                while (!state.closed && !target.exited && protectedPlayback()) {await delay(500)}
+                if (state.closed || target.exited) {break}
+                const previous = state.active
+                save({slot, vite: "running"})
+                state.active = target
+                state.candidate = null
+                log(`Serving ${slot} on ${port}`)
+                const drain = Date.now() + 30000
+                while (!state.closed && previous?.requests.size && Date.now() < drain) {await delay(100)}
+                await stop(previous)
+                return true
+            }
+            if (target.failed) {break}
+            await delay(500)
+        }
+        await stop(target)
+        state.candidate = null
+        return false
+    }
+    const close = () => {
+        state.closed = true
+        server.close()
+        server.closeAllConnections()
+        killGroup(state.candidate?.child)
+        killGroup(state.active?.child)
+    }
+    return {promote, close}
+}
