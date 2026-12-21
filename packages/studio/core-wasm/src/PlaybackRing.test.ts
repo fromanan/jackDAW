@@ -61,6 +61,38 @@ it("expands during a build and drains the reserve in order after publication", (
     expect(reader.gaps).toBe(0)
 })
 
+it.each([false, true])("parks through surplus reserve until refilling is useful, re-expand %s", async expand => {
+    const buffer = new SharedArrayBuffer(RenderHealth.playbackBytes)
+    const health = new RenderHealth()
+    health.attachPlayback(buffer)
+    health.buildReserve = true
+    const writer = new PlaybackRing(buffer)
+    const reader = new PlaybackRing(buffer)
+    const audio = new Float32Array(PlaybackRing.frames)
+    reader.pull(audio, audio, 0)
+    const capacity = writer.target
+    for (let block = 0; block < capacity; block++) {writer.push(audio, audio)}
+    const wake = writer.waitForSpace()
+    expect(wake).not.toBe("refill")
+    health.buildReserve = false
+    const notify = vi.spyOn(Atomics, "notify")
+    try {
+        const surplus = capacity - (expand ? 128 : PlaybackRing.capacity)
+        for (let block = 1; block <= surplus; block++) {reader.pull(audio, audio, block * PlaybackRing.frames)}
+        expect(notify).not.toHaveBeenCalled()
+        if (expand) {health.buildReserve = true}
+        for (let block = 1; block <= PlaybackRing.wakeInterval; block++) {
+            reader.pull(audio, audio, (surplus + block) * PlaybackRing.frames)
+        }
+        expect(notify).toHaveBeenCalledTimes(1)
+    } finally {
+        notify.mockRestore()
+    }
+    expect(await wake).toBe("ok")
+    expect(writer.waitForSpace()).toBe("refill")
+    expect(reader.gaps).toBe(0)
+})
+
 it("keeps stereo ordered through wraparound and rejects overflow", () => {
     const buffer = new SharedArrayBuffer(PlaybackRing.bytes)
     const writer = new PlaybackRing(buffer)

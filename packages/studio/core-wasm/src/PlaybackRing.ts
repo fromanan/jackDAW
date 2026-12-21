@@ -149,7 +149,9 @@ export class PlaybackRing {
         this.#lastRight = right[127]
         this.#publishClock(frame + PlaybackRing.frames, read + 1)
         Atomics.store(state, 1, read + 1)
-        if (((read + 1) & (PlaybackRing.wakeInterval - 1)) === 0) {Atomics.notify(state, 1, 1)}
+        if (((read + 1) & (PlaybackRing.wakeInterval - 1)) !== 0) {return}
+        // Skip empty refill turns while excess reserve drains.
+        if (depth <= PlaybackRing.capacity || depth <= this.target) {Atomics.notify(state, 1, 1)}
     }
 
     #fadeOut(left: Float32Array, right: Float32Array): void {
