@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "jackdaw-native-audio"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+asio = ["cpal/asio"]
+
+[dependencies]
+engine = { path = "../engine" }
+cpal = "=0.17.3"
