@@ -4,11 +4,13 @@ import workersUrl from "@opendaw/studio-core/workers-main.js?worker&url"
 import workletsUrl from "@opendaw/studio-core/processors.js?url"
 import wasmProcessorUrl from "@opendaw/studio-core-wasm/wasm-processor.js?url"
 import wasmOfflineWorkerUrl from "@opendaw/studio-core-wasm/wasm-offline-worker.js?worker&url"
+import {AgentLaunch} from "@/script/AgentLaunch"
 import {boot} from "@/boot"
 import {initializeColors} from "@opendaw/studio-enums"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 import {Browser, Html} from "@opendaw/lib-dom"
 
+AgentLaunch.capture()
 initializeColors(document.documentElement)
 DisplayPaint.initialize(document.documentElement)
 const mobileContest = /^\/contests\/([^/]+)\/?$/.exec(location.pathname)

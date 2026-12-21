@@ -28,10 +28,10 @@ test("cold discovery, competing clients and Studio reconnect", {timeout: 15000},
     const primary = start()
     const catalog = (await primary("tools/list")).tools
     assert.deepEqual(catalog.map(tool => tool.name), ["get_api", "run_script", "begin_task", "end_task", "get_context",
-        "agent_status", "refresh_studio"])
+        "open_studio", "agent_status", "refresh_studio"])
     const secondary = start()
     const read = client => client("tools/call", {name: "get_context"})
-    assert.match((await read(secondary)).content[0].text, /No studio/)
+    assert.match((await read(secondary)).content[0].text, /No Studio/)
     const status = async () => JSON.parse((await secondary("tools/call", {name: "agent_status"})).content[0].text)
     const refresh = () => secondary("tools/call", {name: "refresh_studio"})
     assert.equal((await status()).connected, false)
@@ -49,7 +49,18 @@ test("cold discovery, competing clients and Studio reconnect", {timeout: 15000},
         await once(socket, "pong")
         return socket
     }
+    const open = () => secondary("tools/call", {name: "open_studio"})
+    assert.equal((await open()).isError, true)
+    const invalid = new WebSocket(`ws://127.0.0.1:${port}/launch`, {origin: "http://127.0.0.1:8082"})
+    const replies = []
+    invalid.on("message", data => replies.push(String(data)))
+    await once(invalid, "open")
+    invalid.send("unrequested")
+    await once(invalid, "close")
+    assert.deepEqual(replies, [])
+    assert.equal((await status()).connected, false)
     const first = await connect()
+    assert.match((await open()).content[0].text, /Already connected/)
     assert.equal((await read(secondary)).content[0].text, "get_context")
     const before = await status()
     assert.equal(before.connected, true)

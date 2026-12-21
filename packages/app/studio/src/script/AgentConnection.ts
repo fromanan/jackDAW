@@ -21,6 +21,7 @@ import {StudioService} from "@/service/StudioService"
 import {StudioScriptHost} from "@/script/StudioScriptHost"
 import {AgentTask} from "@/script/AgentTask"
 import {AgentTaskDialog} from "@/script/AgentTaskDialog"
+import {AgentLaunch} from "./AgentLaunch"
 import {AgentResume} from "./AgentResume"
 import {AgentTexts} from "@/script/AgentTexts"
 
@@ -111,7 +112,13 @@ export class AgentConnection {
         if (stored.status === "success" && isAgentToken(stored.value) && stored.value.expires > Date.now()) {
             this.#token.wrap(stored.value)
         }
-        if (AgentResume.consume()) {this.connect("local", true)}
+        if (AgentResume.consume()) {
+            this.connect("local", true)
+        } else {
+            AgentLaunch.claim(AgentConnection.LocalUrl, () => {
+                if (this.#state.getValue() === "off") {this.connect("local", true)}
+            })
+        }
     }
 
     get state(): ObservableValue<AgentConnectionState> {return this.#state}

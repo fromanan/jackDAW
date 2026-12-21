@@ -17,3 +17,9 @@ Acceptance covers a disconnected server probe, two clients, a refused refresh wi
 Studio can normalize /create to / before AgentConnection starts. Treat those routes as one workspace during reload, reject other navigation and keep Disconnect authoritative. Install a loopback development service worker only after local opt-in. Failed navigation waits for the revision endpoint. A separate entry script error handler covers a server disappearing after HTML arrives and before Studio boots. No script edit is replayed.
 
 Test with an isolated temporary browser profile, a loopback fault proxy and a separate Codex relay. Start with opt-in once. Create an unsaved instrument and note, issue refresh_studio, interrupt the document request, restore service and verify a new connection ID, the project and the note. Repeat a normal refresh and remove the instrument by identity. Also interrupt the entry module, clear consent, reload and confirm it stays off. Simulate a generation change after downtime without requesting refresh to exercise the automatic update path.
+
+## Closed browser recovery
+
+Use one locally enabled open_studio tool. The listener serializes launches, reuses an attached Studio, waits for the development entry module, and starts an isolated background Edge profile. Validate a short-lived ticket once at the relay before entering the normal opted-in local connection path. Keep normal browser tabs and remote relay settings unchanged.
+
+Acceptance uses a fresh Codex client with no Studio socket. Open, poll for a connection, read the dashboard, and verify a repeated request reuses it. Close only the empty test instance. Confirm disconnection, issue two launch requests, verify one new browser and a new connection ID, and read the empty dashboard again. Check a disabled launch and peer forwarding with node --test scripts/mcp/relay.test.mjs.
