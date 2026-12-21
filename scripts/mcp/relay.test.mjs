@@ -29,8 +29,11 @@ test("cold discovery, competing clients and Studio reconnect", {timeout: 90000},
     const primary = start()
     const catalog = (await primary("tools/list")).tools
     assert.deepEqual(catalog.map(tool => tool.name), ["get_api", "run_script", "begin_task", "end_task", "get_context",
-        "list_projects", "open_project", "save_project", "open_studio", "agent_status", "refresh_studio"])
+        "render_mixdown", "read_export", "import_wav", "library_status", "create_project", "close_project", "list_projects", "open_project", "save_project",
+        "ensure_studio", "open_studio", "agent_status", "refresh_studio"])
     const secondary = start()
+    assert.equal((await secondary("tools/call", {name: "import_wav", arguments: {name: "test", base64: "AA=="}})).isError, true)
+    assert.equal((await secondary("tools/call", {name: "read_export", arguments: {id: "wrong", offset: 0}})).isError, true)
     const read = client => client("tools/call", {name: "get_context"})
     assert.match((await read(secondary)).content[0].text, /No Studio/)
     const status = async () => JSON.parse((await secondary("tools/call", {name: "agent_status"})).content[0].text)
@@ -63,6 +66,11 @@ test("cold discovery, competing clients and Studio reconnect", {timeout: 90000},
     const first = await connect()
     assert.match((await open()).content[0].text, /Already connected/)
     assert.equal((await read(secondary)).content[0].text, "get_context")
+    assert.match((await read(primary)).content[0].text, /Another MCP client/)
+    assert.equal((await status()).taskActive, true)
+    assert.equal((await secondary("tools/call", {name: "end_task"})).content[0].text, "end_task")
+    assert.equal((await read(primary)).content[0].text, "get_context")
+    assert.equal((await primary("tools/call", {name: "end_task"})).content[0].text, "end_task")
     const before = await status()
     assert.equal(before.connected, true)
     assert.equal((await refresh()).isError, true)

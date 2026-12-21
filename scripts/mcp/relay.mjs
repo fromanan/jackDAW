@@ -63,12 +63,26 @@ const catalog = [
     ]
 
 const controls = [
+    {name: "render_mixdown", description: "Render the current project as stereo WAV. Returns a transfer ID for read_export in this client. No browser file dialog. Maximum 48 MiB.",
+        inputSchema: {type: "object", properties: {sampleRate: {type: "integer", enum: [44100, 48000]}}}},
+    {name: "read_export", description: "Read a base64 WAV chunk at a byte offset before end_task. Continue with nextOffset until done.",
+        inputSchema: {type: "object", properties: {id: {type: "string"}, offset: {type: "integer", minimum: 0}}, required: ["id", "offset"]}},
+    {name: "import_wav", description: "Import supplied base64 PCM WAV bytes as a new Tape track. Position in PPQN. Max 16 MiB. Check context first and save the project separately.",
+        inputSchema: {type: "object", properties: {name: {type: "string"}, base64: {type: "string"}, position: {type: "integer", minimum: 0}}, required: ["name", "base64"]}},
+    {name: "library_status", description: "Inspect source browser library IDs, project counts, last sync, failures, missing media and pending delivery.",
+        inputSchema: {type: "object", properties: {}}},
+    {name: "create_project", description: "Create an unpublished draft on the empty dashboard. Use save_project with id and target library to publish.",
+        inputSchema: {type: "object", properties: {name: {type: "string"}}, required: ["name"]}},
+    {name: "close_project", description: "Close an agent project by ID. Refuses unsaved changes. Only discard an unpublished draft when explicitly intended.",
+        inputSchema: {type: "object", properties: {id: {type: "string"}, discardDraft: {type: "boolean"}}, required: ["id"]}},
     {name: "list_projects", description: "List locally shared saved project names, IDs and revisions.",
         inputSchema: {type: "object", properties: {}}},
     {name: "open_project", description: "Open the exact saved name for editing. Supply id for duplicates. Check get_context. Save explicitly with save_project after run_script. Browser-only media may be unavailable.",
         inputSchema: {type: "object", properties: {name: {type: "string"}, id: {type: "string"}}, required: ["name"]}},
     {name: "save_project", description: "Commit edits to the revision opened by open_project. Requires that project's id. Changes sync on next source browser startup. Never replay an uncertain save.",
-        inputSchema: {type: "object", properties: {id: {type: "string"}}, required: ["id"]}},
+        inputSchema: {type: "object", properties: {id: {type: "string"}, library: {type: "string", description: "Required only for a new draft. Use library_status."}}, required: ["id"]}},
+    {name: "ensure_studio", description: "Start or reuse Studio, wait for readiness, and return diagnostics. Never replays edits. If still waiting, check agent_status.",
+        inputSchema: {type: "object", properties: {}}},
     {name: "open_studio", description: "Reuse the connected Studio or start a separate background Jackdaw workspace on this enabled PC. Poll agent_status, then check get_context before editing. Never assumes a project.",
         inputSchema: {type: "object", properties: {}, additionalProperties: false}},
     {name: "agent_status", description: "Check relay, local development server and Studio connection without opening a task.",
@@ -80,10 +94,17 @@ const revision = () => fetch("http://127.0.0.1:8082/__opendaw-dev-revision", {
         signal: AbortSignal.timeout(2000), redirect: "error"
     }).then(response => response.ok ? response.json() : {http: response.status}).then(value =>
         ({http: value.http, generation: value.generation, revision: value.revision})).catch(() => "unavailable")
+const health = () => fetch("http://127.0.0.1:8082/__jackdaw-health", {
+    headers: {"X-Jackdaw-Health": "1"}, signal: AbortSignal.timeout(2500), redirect: "error"
+}).then(response => response.ok ? response.json() : {http: response.status})
+    .then(({phase, lastExit, vite, lastSucceeded, libraryEnabled, http}) =>
+        ({phase, lastExit, vite, lastSucceeded, libraryEnabled, http})).catch(() => "unavailable")
 const status = async () => {
-    const development = await revision()
+    const [development, server] = await Promise.all([revision(), health()])
     const snapshot = {port, development, launch: launch.state, launchEnabled: enabled(), connected: agent !== null, connectionId: agent?.id,
-        automation: agent?.automation === true, refreshSupported: agent?.refresh === true, pending: pending.size}
+        automation: agent?.automation === true, refreshSupported: agent?.refresh === true, pending: pending.size,
+        server, taskActive: locked(), relayVersion: 2,
+        ready: agent !== null && typeof development.generation === "string" && server.vite === "running"}
     return {content: [{type: "text", text: JSON.stringify(snapshot)}], isError: false}
 }
 const notConnected = "No Studio connected. Use open_studio for the separate background workspace or Connect Agent in the intended tab."
@@ -92,6 +113,9 @@ let agent = null
 let initialized = false
 let nextId = 0
 const pending = new Map()
+const clientId = randomUUID()
+const lease = {client: null, expires: 0}
+const locked = () => lease.client !== null && (pending.size > 0 || Date.now() < lease.expires)
 const send = message => process.stdout.write(`${JSON.stringify(message)}\n`)
 const toolsChanged = () => {if (initialized) {send({jsonrpc: "2.0", method: "notifications/tools/list_changed"})}}
 const directory = join(homedir(), ".mythic", "opendaw-local")
@@ -183,7 +207,7 @@ const forward = params => new Promise(resolve => {
             peer.terminate()
             return
         }
-        peer.send(JSON.stringify(params))
+        peer.send(JSON.stringify({...params, clientId}))
         peer.once("message", data => {
             resolve(JSON.parse(String(data)))
             peer.close()
@@ -225,7 +249,8 @@ const listen = () => {
         if (request.url === "/client") {
             socket.send(secret.slice(36))
             socket.once("message", async data => {
-                const result = await callTool(JSON.parse(String(data)))
+                const request = JSON.parse(String(data))
+                const result = await callTool(request, request.clientId ?? "legacy")
                 if (socket.readyState === WebSocket.OPEN) {socket.send(JSON.stringify(result))}
             })
             return
@@ -254,6 +279,7 @@ const listen = () => {
             studio = null
             if (launch.worker) {expireBrowser()}
             agent = null
+            lease.client = null
             pending.forEach(resolve => resolve({text: "The studio disconnected.", isError: true}))
             pending.clear()
             toolsChanged()
@@ -262,10 +288,28 @@ const listen = () => {
     })
 }
 listen()
-const callTool = params => {
+const callTool = async (params, client = clientId) => {
     if (params.name === "open_studio") {return openStudio()}
     if (params.name === "agent_status") {return status()}
-    return sendTool(params)
+    if (params.name === "ensure_studio") {
+        const started = openStudio()
+        if (started.isError) {return started}
+        const until = Date.now() + 20000
+        while (agent === null && Date.now() < until && !["failed", "unavailable"].includes(launch.state)) {
+            await delay(250)
+        }
+        return status()
+    }
+    if (locked() && lease.client !== client) {return unavailable("Another MCP client owns this Studio task. Wait for end_task.")}
+    if (pending.size > 0) {return unavailable("Studio operation in progress. Check state before retrying.")}
+    if (agent !== null && !["refresh_studio", "end_task"].includes(params.name)) {
+        lease.client = client
+        lease.expires = Date.now() + 120000
+    }
+    const result = await sendTool(params)
+    if (params.name === "end_task" && !result.isError) {lease.client = null}
+    else if (lease.client === client) {lease.expires = Date.now() + 120000}
+    return result
 }
 const sendTool = ({name, arguments: args}) => new Promise(resolve => {
     if (name === "refresh_studio" && (!agent?.automation || !agent?.refresh || pending.size > 0)) {
@@ -280,6 +324,82 @@ const sendTool = ({name, arguments: args}) => new Promise(resolve => {
     pending.set(id, resolve)
     studio.send(JSON.stringify({id, kind: "tool", name, arguments: args ?? {}}))
 }).then(({text, isError}) => ({content: [{type: "text", text}], isError}))
+let exported = null
+const dispatch = async params => {
+    const tagged = {...params, arguments: {...params.arguments, _jackdawClient: clientId}}
+    if (owner) {return callTool(tagged)}
+    if (params.name === "ensure_studio") {
+        const started = await forward({name: "open_studio"})
+        if (started.isError) {return started}
+        const until = Date.now() + 20000
+        while (Date.now() < until) {
+            const result = await dispatch({name: "agent_status"})
+            if (result.isError || JSON.parse(result.content[0].text).connected) {return result}
+            await delay(1000)
+        }
+        return dispatch({name: "agent_status"})
+    }
+    const result = await forward(tagged)
+    if (params.name !== "agent_status" || result.isError) {return result}
+    const snapshot = JSON.parse(result.content[0].text)
+    if (snapshot.relayVersion) {return result}
+    const server = await health()
+    return success(JSON.stringify({...snapshot, relayVersion: 1, clientVersion: 2, server,
+        ready: snapshot.connected && typeof snapshot.development?.generation === "string" && server.vite === "running"}))
+}
+const invoke = async params => {
+    const args = params.arguments ?? {}
+    if (params.name === "end_task") {exported = null}
+    if (params.name === "read_export") {
+        const {id, offset} = args
+        if (!exported || exported.id !== id || Date.now() > exported.expires) {return unavailable("No matching export.")}
+        if (!Number.isSafeInteger(offset) || offset < 0 || offset >= exported.bytes.length) {return unavailable("Invalid byte offset.")}
+        const chunk = exported.bytes.subarray(offset, offset + 12288)
+        const nextOffset = offset + chunk.length
+        return success(JSON.stringify({id, base64: chunk.toString("base64"), nextOffset, done: nextOffset === exported.bytes.length}))
+    }
+    if (params.name === "render_mixdown") {
+        const rate = args.sampleRate ?? 48000
+        if (![44100, 48000].includes(rate)) {return unavailable("Unsupported sample rate.")}
+        const code = `const project = await openDAW.getProject()
+const audio = await project.mixdown({sampleRate:${rate}})
+if (audio.numberOfFrames * audio.frames.length * 4 + 44 > 50331648) throw Error("Mixdown exceeds 48 MiB")
+const bytes = new Uint8Array(WavFile.encodeFloats(audio))
+const chunks = []
+for (let offset = 0; offset < bytes.length; offset += 12288) chunks.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + 12288))))
+return chunks.join("")`
+        const result = await dispatch({name: "run_script", arguments: {code}})
+        if (result.isError) {return result}
+        const bytes = Buffer.from(result.content[0].text, "base64")
+        if (bytes.toString("ascii", 0, 4) !== "RIFF" || bytes.readUInt32LE(4) + 8 !== bytes.length) {
+            return unavailable("Incomplete WAV returned by Studio.")
+        }
+        const id = randomUUID()
+        exported = {id, bytes, expires: Date.now() + 600000}
+        setTimeout(() => {if (exported?.id === id) {exported = null}}, 600000).unref()
+        return success(JSON.stringify({id, bytes: bytes.length, sampleRate: rate}))
+    }
+    if (params.name === "import_wav") {
+        const {base64, name, position = 0} = args
+        if (typeof name !== "string" || !name.trim() || name.length > 256 || !Number.isSafeInteger(position)
+            || position < 0 || typeof base64 !== "string" || base64.length > 22369624) {return unavailable("Invalid WAV arguments.")}
+        const bytes = Buffer.from(base64, "base64")
+        if (bytes.length < 44 || bytes.length > 16777216 || bytes.toString("base64") !== base64
+            || bytes.toString("ascii", 0, 4) !== "RIFF" || bytes.toString("ascii", 8, 12) !== "WAVE"
+            || bytes.readUInt32LE(4) + 8 !== bytes.length) {return unavailable("Invalid WAV payload.")}
+        const code = `const project = await openDAW.getProject()
+const bytes = Uint8Array.from(atob("${base64}"), character => character.charCodeAt(0))
+const audio = WavFile.decodeFloats(bytes.buffer)
+const label = ${JSON.stringify(name)}
+const sample = await openDAW.addSample(audio, label)
+const track = project.addInstrumentUnit("Tape", {label}).audioTracks[0]
+track.addRegion(sample, {position:${position}})
+project.openInStudio()
+return {uuid:sample.uuid, frames:audio.numberOfFrames}`
+        return dispatch({name: "run_script", arguments: {code}})
+    }
+    return dispatch(params)
+}
 const handle = async ({method, params}) => {
     switch (method) {
         case "initialize":
@@ -295,7 +415,7 @@ const handle = async ({method, params}) => {
         case "tools/list":
             return {tools: [...(agent?.tools ?? catalog), ...controls]}
         case "tools/call":
-            return owner ? callTool(params) : forward(params)
+            return invoke(params)
         default:
             throw {code: -32601, message: `Unknown method ${method}`}
     }
