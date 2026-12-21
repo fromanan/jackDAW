@@ -48,4 +48,60 @@ describe("offline Studio", () => {
         expect(entries.get("/__jackdaw/preferred")).toBe(second)
         expect(entries.has(second + "index.html")).toBe(true)
     })
+    it("keeps both snapshots when publication stops between pointer writes", async () => {
+        const {worker, entries} = setup()
+        entries.set("/__jackdaw/preferred", first)
+        await worker.prune({id: "tab"}, second)
+        expect(entries.get(first + "editor.js")).toBe("first editor")
+    })
+})
+
+const updater = readFileSync(new URL("../../dev/offline.js", import.meta.url), "utf8")
+const release = (digit: string) => {
+    const base = "/__jackdaw/" + digit.repeat(36) + "/"
+    return {base, paths: ["index.html", "editor.js", "wasm-engine/wasm/engine.wasm"].map(path => base + path)}
+}
+
+it("pins a late first load before publishing and retries a failed candidate without reloading", async () => {
+    const running = release("1")
+    const next = release("2")
+    const entries = new Map<string, Response>()
+    const attempts: Array<string> = []
+    const addAll = vi.fn(async (paths: Array<string>) => {
+        attempts.push(paths[0])
+        if (attempts.length === 2) {throw new Error("interrupted")}
+        for (const path of paths) {entries.set(path, new Response(path))}
+    })
+    const cache = {
+        match: async (key: string) => entries.get(key)?.clone(),
+        put: async (key: string, response: Response) => entries.set(key, response), addAll
+    }
+    const reload = vi.fn()
+    const window = new EventTarget()
+    const updates: Array<Promise<void>> = []
+    runInNewContext(updater, {
+        window, runningBase: running.base, location: {hostname: "localhost", origin, href: origin, pathname: "/", reload},
+        URL, Response, AbortSignal, console: {...console, warn: vi.fn()}, setTimeout: queueMicrotask, setInterval: vi.fn(),
+        navigator: {
+            onLine: true, serviceWorker: {register: vi.fn(), getRegistration: vi.fn()},
+            locks: {request: vi.fn((name, ...args) => {
+                const result = args.at(-1)({})
+                if (name === "jackdaw-update") {updates.push(result)}
+                return result
+            })}
+        },
+        caches: {open: async () => cache},
+        fetch: async (path: string) => Response.json(path === running.base + "manifest" ? running : next)
+    })
+    window.dispatchEvent(new Event("load"))
+    await Promise.resolve()
+    await expect(updates[0]).rejects.toThrow("interrupted")
+    expect(entries.has(running.base + "editor.js")).toBe(true)
+    expect(entries.has("/__jackdaw/preferred")).toBe(false)
+    window.dispatchEvent(new Event("online"))
+    await updates[1]
+    expect(await entries.get("/__jackdaw/preferred")?.text()).toBe(next.base)
+    expect(entries.has(running.base + "editor.js")).toBe(true)
+    expect(addAll).toHaveBeenCalledTimes(3)
+    expect(reload).not.toHaveBeenCalled()
 })

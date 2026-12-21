@@ -1,7 +1,7 @@
 import {execFile} from "node:child_process"
 import {randomUUID} from "node:crypto"
 import {createReadStream, readFileSync} from "node:fs"
-import {readdir, rm} from "node:fs/promises"
+import {readdir, readFile, rm} from "node:fs/promises"
 import {extname, resolve} from "node:path"
 import {promisify} from "node:util"
 import type {Plugin} from "vite"
@@ -26,22 +26,36 @@ export namespace OfflineStudio {
             const version = prepared || randomUUID()
             const base = `/__jackdaw/${version}/`
             const directory = resolve(root, "../../../node_modules/.vite/opendaw-studio-bundled", version)
-            const files = new Map<string, string>()
+            const releases = new Map<string, Map<string, string>>()
+            const index = async (folder: string, prefix: string) => {
+                const files = new Map<string, string>()
+                const entries = await readdir(folder, {recursive: true, withFileTypes: true})
+                for (const entry of entries.filter(entry => entry.isFile())) {
+                    const file = resolve(entry.parentPath, entry.name)
+                    const path = file.slice(folder.length + 1).split(/[\\/]/).map(encodeURIComponent).join("/")
+                    files.set(prefix + path, file)
+                }
+                if (!files.has(prefix + "index.html") || !files.has(prefix + "wasm-engine/wasm/engine.wasm")) {
+                    throw new Error("Incomplete offline Studio build")
+                }
+                releases.set(prefix, files)
+                return JSON.stringify({base: prefix, paths: Array.from(files.keys())})
+            }
+            const previous = async () => {
+                const slot = resolve(root, "../../..")
+                if (prepared === "" || !/^\/work\/(blue|green)$/.test(slot)) {return}
+                const other = slot === "/work/blue" ? "/work/green" : "/work/blue"
+                const prior = (await readFile(resolve(other, ".offline-version"), "utf8")).trim()
+                if (!/^[a-f0-9-]{36}$/.test(prior) || prior === version) {return}
+                await index(resolve(other, "node_modules/.vite/opendaw-studio-bundled", prior), `/__jackdaw/${prior}/`)
+            }
             const build = async () => {
                 if (prepared === "") {
                     await promisify(execFile)(process.execPath, ["dev/BundledStudio.mjs", "--offline", version],
                         {cwd: root, windowsHide: true, maxBuffer: 8 << 20})
                 }
-                const entries = await readdir(directory, {recursive: true, withFileTypes: true})
-                for (const entry of entries.filter(entry => entry.isFile())) {
-                    const file = resolve(entry.parentPath, entry.name)
-                    const path = file.slice(directory.length + 1).split(/[\\/]/).map(encodeURIComponent).join("/")
-                    files.set(base + path, file)
-                }
-                if (!files.has(base + "index.html") || !files.has(base + "wasm-engine/wasm/engine.wasm")) {
-                    throw new Error("Incomplete offline Studio build")
-                }
-                return JSON.stringify({base, paths: Array.from(files.keys())})
+                await previous().catch(error => console.warn("Previous Studio snapshot unavailable", error.message))
+                return index(directory, base)
             }
             const state: {pending?: Promise<string>, ready?: string} = {}
             const prepare = () => state.pending ??= build().then(body => {
@@ -49,7 +63,7 @@ export namespace OfflineStudio {
                 return body
             }).catch(error => {
                 delete state.pending
-                files.clear()
+                releases.clear()
                 console.error("Offline build failed", error.message)
                 throw error
             })
@@ -76,7 +90,14 @@ export namespace OfflineStudio {
                         () => response.writeHead(503).end())
                     return
                 }
-                const file = files.get(workspace ? base + "index.html" : path)
+                const prefix = workspace ? base : path.slice(0, path.indexOf("/", "/__jackdaw/".length) + 1)
+                const files = releases.get(prefix)
+                if (files && path === prefix + "manifest" && request.headers["x-jackdaw"] === "offline") {
+                    response.writeHead(200, {"Content-Type": "application/json"})
+                        .end(JSON.stringify({base: prefix, paths: Array.from(files.keys())}))
+                    return
+                }
+                const file = files?.get(workspace ? base + "index.html" : path)
                 if (typeof file !== "string") {return response.writeHead(404).end()}
                 response.setHeader("Content-Type", types.get(extname(file)) ?? "application/octet-stream")
                 createReadStream(file).on("error", error => response.destroy(error)).pipe(response)

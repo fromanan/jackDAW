@@ -19,7 +19,7 @@ const prune = async (source, running) => navigator.locks.request("jackdaw-offlin
     if (windows.some(client => client.id !== source.id)) {return}
     const cache = await caches.open("jackdaw-offline")
     const base = await currentBase(cache)
-    if (!base || base !== running) {return}
+    if (!base || base !== running || base !== await (await cache.match("/__jackdaw/preferred"))?.text()) {return}
     const stale = (await cache.keys()).filter(request => {
         const path = new URL(request.url).pathname
         return path !== "/__jackdaw/current" && path !== "/__jackdaw/preferred" && !path.startsWith(base)
