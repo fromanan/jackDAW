@@ -40,6 +40,13 @@ component
       row-gap: 1em
       font-size: clamp(0.875rem, 1.6vh, 1rem)
 
+      @media (min-width: 1040px)
+        flex-direction: row
+        justify-content: space-between
+        column-gap: 2em
+        padding-block: 0.75em
+        border-bottom: 1px solid var(--studio-edge)
+
       > .hero
         display: grid
         grid-template-columns: auto auto
@@ -71,7 +78,7 @@ component
       max-height: $main-max-height
       margin-top: 0.75em
       display: grid
-      grid-template-columns: repeat(2, minmax(14.5rem, 1fr)) repeat(3, minmax($col-min, 1fr))
+      grid-template-columns: repeat(2, minmax(14.5rem, 1.65fr)) repeat(3, minmax($col-min, 1fr))
       column-gap: $col-gap
 
       // zero height keeps the project list out of the row measurement, so the rail alone defines the
@@ -100,6 +107,10 @@ component
           flex-direction: column
           row-gap: 1.5em
           min-width: 0
+
+      @media (min-width: 1151px)
+        > .panel
+          padding: clamp(1em, 1.5vw, 1.75em)
 
       @media (max-width: 1150px)
         grid-template-columns: 1fr

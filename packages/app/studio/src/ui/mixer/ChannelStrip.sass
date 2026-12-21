@@ -7,8 +7,9 @@ $EDIT_WASH_END: audio-unit.$EDIT_WASH_REST
 $EDIT_WASH_LENGTH: 16px
 
 component
-  min-width: 74px
-  max-width: 74px
+  width: var(--strip-width, 74px)
+  min-width: var(--strip-width, 74px)
+  grid-template-columns: minmax(0, 1fr)
   display: grid
   grid-template-rows: subgrid
   grid-row: span 9
@@ -78,7 +79,7 @@ component
     grid-template-rows: 1fr auto
 
   > h5
-    font-size: 0.5625em
+    font-size: var(--strip-label, 0.5625em)
     padding: 0 0.5em
     line-height: 200%
     overflow: hidden

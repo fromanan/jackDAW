@@ -1,13 +1,38 @@
 @use "@/colors"
 
 component
-  height: 2.5em
+  min-height: 2.5em
   padding: 0.25em 0.5em
   column-gap: clamp(0.375em, 1vw, 1em)
   display: flex
   place-items: center
   background: linear-gradient(var(--studio-surface), var(--color-panel-background-dark))
   box-shadow: inset 0 -1px var(--studio-edge)
+
+  > .utilities, > .transport-cluster
+    display: flex
+    align-items: center
+    gap: 4px
+
+  > .transport-cluster
+    margin-inline-start: auto
+    gap: 0.5em
+
+  > .spacer
+    margin-inline-start: auto
+
+  @media (min-width: 1400px) and (min-height: 800px)
+    min-height: 3.25em
+    padding-inline: 1em
+
+    > .transport-cluster
+      gap: 0.875em
+
+    .panel-selector
+      padding: 4px
+
+  @media (max-width: 1150px)
+    column-gap: 0.375em
 
   > :first-child h5
     font-weight: 500
@@ -40,6 +65,7 @@ component
       height: calc(100% + 8px)
 
   hr
+    margin: 0
     min-width: 1px
     height: 50%
     border: none

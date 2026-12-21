@@ -132,7 +132,7 @@ export const DefaultWorkspace = Object.freeze({
                     name: "Mixer",
                     icon: IconSymbol.Mixing,
                     panelType: PanelType.Mixer,
-                    constrains: {type: "flex", minSize: 20, maxSize: 480, flex: 0.25},
+                    constrains: {type: "flex", minSize: 20, maxSize: 640, flex: 0.4},
                     minimized: true
                 })
             ],

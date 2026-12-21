@@ -7,6 +7,7 @@ component
   display: flex
   flex-direction: column
   row-gap: 1px
+  container-type: inline-size
 
   > div.channel-strips-wrapper
     display: flex
@@ -27,6 +28,17 @@ component
       row-gap: var(--mixer-row-gap)
       column-gap: 8px
 
+      @container (min-width: 600px)
+        --strip-width: clamp(94px, 9cqw, 148px)
+        --strip-label: 11px
+        padding-inline: clamp(12px, 1.5cqw, 28px)
+        column-gap: clamp(8px, 0.8cqw, 16px)
+
+      @media (min-height: 950px)
+        @container (min-width: 600px)
+          --strip-cell: 20px
+          --mixer-row-gap: 6px
+
       > [data-unit]
         grid-row: 2 / 11
 
@@ -41,7 +53,7 @@ component
         box-shadow: var(--studio-frame)
 
         h5
-          font-size: 0.5625em
+          font-size: var(--strip-label, 0.5625em)
           display: flex
           margin-top: 0.375em
           justify-content: right

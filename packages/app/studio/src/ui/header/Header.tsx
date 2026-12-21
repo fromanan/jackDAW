@@ -100,7 +100,7 @@ export const Header = ({lifecycle, service}: Construct) => {
                 <h5>{Branding.ProjectName}</h5>
             </MenuButton>
             <hr/>
-            <div style={{display: "flex", alignItems: "center", columnGap: "4px"}}>
+            <div className="utilities">
                 {manuals}
                 {spotlight}
             </div>
@@ -110,26 +110,24 @@ export const Header = ({lifecycle, service}: Construct) => {
                 <UndoRedoButtons lifecycle={lifecycle} service={service}/>
                 <hr/>
             </Group>
-            <div style={{display: "flex", columnGap: "4px"}}
+            <div className="utilities"
                  onInit={element => TourAnchors.register(lifecycle, element, "midi")}>
                 <MidiButton lifecycle={lifecycle} service={service}/>
                 <CaptureMidiButton lifecycle={lifecycle} service={service}/>
             </div>
-            <hr/>
-            {transport}
-            <hr/>
-            {timecodes}
+            <div className="transport-cluster">
+                {transport}
+                {timecodes}
+            </div>
             <BaseFrequencyControl lifecycle={lifecycle} service={service}/>
             <hr/>
             <MetronomeControl lifecycle={lifecycle}
                               service={service}
                               preferences={preferences}/>
-            <hr/>
-            <div style={{flex: "1 0 0"}}/>
             {
                 location.origin.includes("dev.opendaw.studio")
                 && (<h5 style={{color: Colors.cream.toString()}}>DEV VERSION</h5>)}
-            <div style={{flex: "2 0 0"}}/>
+            <div className="spacer"/>
             <HorizontalPeakMeter lifecycle={lifecycle} peaksInDb={peaksInDb} width="4em"/>
             <hr/>
             <div className="panel-selector" onInit={element => TourAnchors.register(lifecycle, element, "screens")}>

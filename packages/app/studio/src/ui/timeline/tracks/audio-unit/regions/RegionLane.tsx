@@ -20,10 +20,13 @@ export const RegionLane = ({lifecycle, trackManager, range, adapter}: Construct)
     let updated = false
     let visible = false
     const canvas: HTMLCanvasElement = <canvas/>
-    const element: Element = (<div className={className}>{canvas}</div>)
+    const automation = document.createElementNS("http://www.w3.org/2000/svg", "svg")
+    automation.setAttribute("aria-hidden", "true")
+    automation.setAttribute("preserveAspectRatio", "none")
+    const element: Element = (<div className={className}>{canvas}{automation}</div>)
     const painter = lifecycle.own(new CanvasPainter(canvas, ({context}) => {
         if (visible) {
-            RegionRenderer.render(context, trackManager, range, adapter.listIndex)
+            RegionRenderer.render(context, automation, trackManager, range, adapter.listIndex)
             updated = true
         }
     }))

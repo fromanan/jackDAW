@@ -326,12 +326,12 @@ export const DevicePanel = ({lifecycle, service}: Construct) => {
     )
     const element: HTMLElement = (
         <div className={className} data-device-panel>
+            {channelStripContainer}
             <div className="devices">
                 {devices}
                 <Scroller lifecycle={lifecycle} model={scrollModel} floating={true}
                           orientation={Orientation.horizontal}/>
             </div>
-            {channelStripContainer}
             <ShadertoyPreview lifecycle={lifecycle} service={service}/>
         </div>
     )

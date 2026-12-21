@@ -2,7 +2,7 @@
 @use "@/colors"
 
 component
-  --mixer-device-cell-height: 14px
+  --mixer-device-cell-height: var(--strip-cell, 14px)
   --mixer-device-padding: 1px
   --mixer-device-inner-radius: calc(0.25em - var(--mixer-device-padding))
   @include mixins.width-available

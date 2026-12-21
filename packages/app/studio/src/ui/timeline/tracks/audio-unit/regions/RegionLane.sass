@@ -26,7 +26,11 @@ component
       position: absolute
       background-color: var(--color-red)
 
-  > canvas
+  > svg
+    pointer-events: none
+    overflow: hidden
+
+  > canvas, > svg
     top: 0
     left: 0
     width: 100%

@@ -1,3 +1,4 @@
+import {AutomationPreview} from "./AutomationPreview"
 import {int, isInstanceOf, Iterables, Option, unitValue} from "@opendaw/lib-std"
 import {LoopableRegion, ValueEvent} from "@opendaw/lib-dsp"
 import {AudioRegionBoxAdapter, NoteRegionBoxAdapter, ValueRegionBoxAdapter} from "@opendaw/studio-adapters"
@@ -27,11 +28,14 @@ export namespace RegionRenderer {
     export const setAudioRenderStrategy = (strategy: AudioRenderer.Strategy): void => {audioRenderStrategy = strategy}
 
     export const render = (context: CanvasRenderingContext2D,
+                           automation: SVGSVGElement,
                            tracks: TracksManager,
                            range: TimelineRange,
                            index: int): void => {
         const canvas = context.canvas
         const {width, height} = canvas
+        automation.replaceChildren()
+        automation.setAttribute("viewBox", `0 0 ${width} ${height}`)
         const {fontFamily} = getComputedStyle(canvas)
 
         // subtract one pixel to avoid making special cases for a possible outline
@@ -137,16 +141,19 @@ export namespace RegionRenderer {
                                 AudioFadingRenderer.render(context, range, region.fading, bound, position, complete, labelBackground)
                             }),
                         visitValueRegionBoxAdapter: (region: ValueRegionBoxAdapter): void => {
-                            const top = bound.top * dpr
-                            const bottom = bound.bottom * dpr
+                            const top = bound.top * dpr + dpr
+                            const bottom = height - (selected ? 2 : 1) * dpr
+                            if (bottom <= top) {return}
+                            const preview = AutomationPreview.create(automation, x0Int, xnInt, height, contentColor)
                             const valueToY = (value: unitValue): number => bottom + value * (top - bottom)
                             const events = region.events.unwrap("events")
                             contentLoops.forEach(pass => {
                                 const adapters = ValueEvent.iterateWindow(events,
                                     pass.resultStart - pass.rawStart, pass.resultEnd - pass.rawStart)
-                                context.beginPath()
-                                ValueStreamRenderer.render(context, range, adapters, valueToY, contentColor, 0.2, 0.0, pass)
-                                context.stroke()
+                                const path = AutomationPreview.path()
+                                if (ValueStreamRenderer.trace(path, range, adapters, valueToY, pass)) {
+                                    path.appendTo(preview, height)
+                                }
                             })
                         }
                     })

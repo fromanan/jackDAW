@@ -14,19 +14,37 @@ export namespace ValueStreamRenderer {
                            contentColor: string,
                            alphaFill: unitValue,
                            anchor: unitValue,
-                           {resultStart, resultEnd, rawStart: delta}: LoopableRegion.LoopCycle) => {
-        const {done, value} = generator.next()
-        if (done) {return}
-
-        const unitToX = (unit: number): number => range.unitToX(unit + delta) * devicePixelRatio
-
+                           pass: LoopableRegion.LoopCycle) => {
         const path = new Path2D()
+        if (!trace(path, range, generator, valueToY, pass)) {return}
+        const xMin = range.unitToX(pass.resultStart) * devicePixelRatio
+        const xMax = range.unitToX(pass.resultEnd) * devicePixelRatio
+        const yMin = valueToY(anchor) + devicePixelRatio
+        const style = contentColor
+        context.fillStyle = style
+        context.strokeStyle = style
+        context.beginPath()
+        context.stroke(path)
+        path.lineTo(xMax, yMin)
+        path.lineTo(xMin, yMin)
+        path.closePath()
+        context.globalAlpha = alphaFill
+        context.fill(path)
+        context.globalAlpha = 1.00
+    }
 
+    export const trace = (path: Pick<Path2D, "moveTo" | "lineTo">,
+                          range: TimelineRange,
+                          generator: IterableIterator<ValueEvent>,
+                          valueToY: Func<unitValue, number>,
+                          {resultStart, resultEnd, rawStart: delta}: LoopableRegion.LoopCycle): boolean => {
+        const {done, value} = generator.next()
+        if (done) {return false}
+        const unitToX = (unit: number): number => range.unitToX(unit + delta) * devicePixelRatio
         const windowMin = resultStart - delta
         const windowMax = resultEnd - delta
         const xMin = unitToX(windowMin)
         const xMax = unitToX(windowMax)
-
         let notMoved: boolean = true // makes sure we start with a moveTo command
         let prev: ValueEvent = asDefined(value)
         for (const next of generator) {
@@ -94,17 +112,6 @@ export namespace ValueStreamRenderer {
             // hold value to the window max
             path.lineTo(xMax, valueToY(prev.value))
         }
-        const yMin = valueToY(anchor) + devicePixelRatio
-        const style = contentColor
-        context.fillStyle = style
-        context.strokeStyle = style
-        context.beginPath()
-        context.stroke(path)
-        path.lineTo(xMax, yMin)
-        path.lineTo(xMin, yMin)
-        path.closePath()
-        context.globalAlpha = alphaFill
-        context.fill(path)
-        context.globalAlpha = 1.00
+        return true
     }
 }
