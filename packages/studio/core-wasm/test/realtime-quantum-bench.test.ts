@@ -1,4 +1,6 @@
-import {expect, it} from "vitest"
+import {expect, it, onTestFinished} from "vitest"
+import {performance, PerformanceEntry, PerformanceObserver} from "node:perf_hooks"
+import {setImmediate} from "node:timers/promises"
 import {isDefined, UUID} from "@opendaw/lib-std"
 import {RenderQuantum} from "@opendaw/lib-dsp"
 import {ProjectSkeleton, TrackType} from "@opendaw/studio-adapters"
@@ -82,13 +84,17 @@ it("measures warm release WASM render deadlines with simultaneous stereo resampl
         const allocations = engine.heap_total_allocations?.()
         const allocatedBytes = engine.heap_total_allocated_bytes?.()
         const times = new Float64Array(BLOCKS)
+        const starts = new Float64Array(BLOCKS)
+        const collections: Array<PerformanceEntry> = []
+        const observer = new PerformanceObserver(list => collections.push(...list.getEntries()))
         let output = new Float32Array(memory.buffer, engine.output_ptr(), RenderQuantum * 2)
         let exceeded = 0
         let weakestChannelEnergy = Infinity
-        for (let block = 0; block < BLOCKS; block++) {
+        const render = (block: number) => {
             const start = performance.now()
             engine.render()
             const elapsed = (performance.now() - start) * 1000
+            starts[block] = start
             times[block] = elapsed
             if (elapsed > BUDGET_US) {exceeded++}
             const offset = engine.output_ptr()
@@ -105,16 +111,38 @@ it("measures warm release WASM render deadlines with simultaneous stereo resampl
                 weakestChannelEnergy = Math.min(weakestChannelEnergy, energy)
             }
         }
+        onTestFinished(() => observer.disconnect())
+        observer.observe({entryTypes: ["gc"]})
+        for (let block = 0; block < BLOCKS; block++) {render(block)}
         const after = memory.buffer.byteLength
         const liveAfter = engine.heap_used() >>> 0
         const allocationCount = isDefined(allocations) ? Number(engine.heap_total_allocations() - allocations) : "unavailable"
         const bytes = isDefined(allocatedBytes) ? Number(engine.heap_total_allocated_bytes() - allocatedBytes) : "unavailable"
+        await setImmediate()
+        await setImmediate()
+        collections.push(...observer.takeRecords())
+        observer.disconnect()
+        const end = (block: number) => starts[block] + times[block] / 1000
+        const gc = collections.filter(entry => entry.startTime < end(BLOCKS - 1) &&
+            entry.startTime + entry.duration > starts[0])
+        let gcOverlaps = 0
+        let outsideExceeded = 0
+        let maxOutsideUs = 0
+        for (let block = 0; block < BLOCKS; block++) {
+            if (times[block] > BUDGET_US && gc.some(entry => entry.startTime < end(block) &&
+                entry.startTime + entry.duration > starts[block])) {gcOverlaps++}
+            if (block === 0) {continue}
+            const outsideUs = (starts[block] - end(block - 1)) * 1000
+            if (outsideUs > BUDGET_US) {outsideExceeded++}
+            maxOutsideUs = Math.max(maxOutsideUs, outsideUs)
+        }
         times.sort()
         const percentile = (fraction: number) => Number(times[Math.ceil(fraction * BLOCKS) - 1].toFixed(2))
         process.stdout.write(JSON.stringify({
             tracks: TRACKS, sampleRate: RATE, quantum: RenderQuantum, warmup: WARMUP, blocks: BLOCKS,
             renderUs: {p50: percentile(0.5), p95: percentile(0.95), p99: percentile(0.99), max: percentile(1)},
             budgetUs: BUDGET_US, exceeded, memoryBytes: {beforeWarmup, before, after}, weakestChannelEnergy,
+            nodeGc: {events: gc.length, overrunsOverlappingGc: gcOverlaps}, outsideExceeded, maxOutsideUs,
             heap: {liveBefore, liveAfter, allocationCount, bytes}
         }) + "\n")
         expect(weakestChannelEnergy).toBeGreaterThan(0)

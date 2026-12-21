@@ -21,3 +21,15 @@ Rebuilt engine observations on the shared workstation, using the release engine 
 All three linear memory snapshots remained 42,008,576 bytes in each run. The instrumented run measured zero new engine heap allocations and zero allocated bytes during the measured blocks. Live heap remained 24,231,734 bytes. The remaining timing outliers in this run cannot be attributed to new Talc allocations. The workload does not cover cold starts, edits, page faults, script/plugin heaps, JS allocation or device callback scheduling. The spread is too large to infer a change in latency between builds.
 
 A second instrumented run with the zero-allocation assertion enabled also passed. It measured 92.9, 316.7 and 1,798 microseconds at p50, p95 and p99, a maximum of 45,893.7 microseconds, and 22 overruns. Live heap stayed at 24,232,050 bytes with zero new allocations or allocated bytes. Linear memory remained at 42,008,576 bytes.
+
+## Separating render time from pauses
+
+Record starts and durations in preallocated arrays using the Node performance timeline. Observe GC entries, let observer notifications drain after the memory snapshots and count each slow render overlapping any collection once. Also measure intervals between calls. These include validation and scheduling delays. Neither metric measures thread CPU time.
+
+Two runs against the rebuilt release engine on the shared workstation saw 3 and 21 over-budget renders out of 3,000 each. Their p99 values were 797.4 and 1,996.5 microseconds and their maxima were 10.21 and 18.79 ms. Neither run recorded a GC event in the measured interval or any new engine allocations. Between renders, one and three intervals respectively exceeded budget, reaching 7.21 and 12.45 ms. Delays also occurred outside DSP. These runs cannot assign a cause to individual stalls.
+
+## Browser delivery control
+
+Run an isolated Edge AudioContext at 48 kHz with a real-time AudioWorklet pulling 3,000 stereo quanta from PlaybackRing. Feed constant nonzero samples from a dedicated worker, check the last sample after priming, then mute both channels before output. Trace Web Audio and V8 GC on the worklet and worker. This exercises ring delivery separately from the engine, plugins and physical output.
+
+With a producer filling up to eight blocks per turn, no gaps or post-start silent blocks were observed. The 3,000 V8 worklet calls took at most 343 microseconds. As a positive control, use the 32-block refill limit and message-channel yield, then stall the producer for 120 ms near the midpoint. One gap and 13 blocks ending in silence were observed. Neither trace showed a major or minor GC on those two threads. Repeat with a representative plugin session before drawing conclusions about browser GC under load.
