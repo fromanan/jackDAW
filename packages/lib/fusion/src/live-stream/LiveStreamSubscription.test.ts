@@ -41,6 +41,47 @@ describe("LiveStream subscription edge", () => {
         for (const packet of received) {expect(packet).toEqual([-120, -120, -120, -120, -120])}
     })
 
+    it("skips unflagged payload writes while keeping callbacks, lengths and following fields aligned", async () => {
+        const {broadcaster, receiver} = setup()
+        const updates: Array<boolean> = []
+        const integers = Int32Array.of(111, 222)
+        const bytes = Int8Array.of(1, 2, 3)
+        broadcaster.broadcastIntegers(address, integers, active => updates.push(active))
+        broadcaster.broadcastByteArray(address, bytes, active => updates.push(active))
+        broadcaster.broadcastInteger(address, () => 17)
+        broadcaster.flush()
+        await settle()
+        receiver.dispatch()
+        updates.length = 0
+        const floatsWritten = vi.spyOn(ByteArrayOutput.prototype, "writeFloat")
+        const integersWritten = vi.spyOn(ByteArrayOutput.prototype, "writeInt")
+        const bytesWritten = vi.spyOn(ByteArrayOutput.prototype, "writeBytes")
+        try {
+            broadcaster.flush()
+            expect(updates).toEqual([false, false])
+            expect(floatsWritten).not.toHaveBeenCalled()
+            expect(bytesWritten).not.toHaveBeenCalled()
+            expect(integersWritten.mock.calls.slice(2, -1)).toEqual([[5], [2], [3], [17]])
+        } finally {
+            floatsWritten.mockRestore()
+            integersWritten.mockRestore()
+            bytesWritten.mockRestore()
+        }
+        const received: Array<number> = []
+        receiver.subscribeFloats(address, values => received.push(values[4]))
+        receiver.subscribeIntegers(address, values => received.push(values[1]))
+        receiver.subscribeByteArray(address, values => received.push(values[2]))
+        receiver.subscribeInteger(address, value => received.push(value))
+        receiver.dispatch()
+        expect(received).toEqual([17])
+        integers[1] = 42
+        bytes[2] = -3
+        broadcaster.flush()
+        receiver.dispatch()
+        expect(received).toEqual([17, -120, 42, -3, 17])
+        expect(updates).toEqual([false, false, true, true])
+    })
+
     it("a re-subscriber never gets the values left over from before it subscribed", async () => {
         const {broadcaster, receiver, values} = setup()
         broadcaster.flush()

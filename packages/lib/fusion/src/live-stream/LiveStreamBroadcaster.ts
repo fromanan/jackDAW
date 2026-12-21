@@ -119,6 +119,10 @@ export class LiveStreamBroadcaster {
             put(output: ByteArrayOutput, hasSubscribers: boolean): void {
                 before?.(hasSubscribers)
                 output.writeInt(values.length)
+                if (!hasSubscribers) {
+                    output.position += values.byteLength
+                    return
+                }
                 for (let index = 0; index < values.length; index++) {output.writeFloat(values[index])}
             }
         })
@@ -132,6 +136,10 @@ export class LiveStreamBroadcaster {
             put(output: ByteArrayOutput, hasSubscribers: boolean): void {
                 update(hasSubscribers)
                 output.writeInt(values.length)
+                if (!hasSubscribers) {
+                    output.position += values.byteLength
+                    return
+                }
                 for (let index = 0; index < values.length; index++) {output.writeInt(values[index])}
             }
         })
@@ -145,6 +153,10 @@ export class LiveStreamBroadcaster {
             put(output: ByteArrayOutput, hasSubscribers: boolean): void {
                 update(hasSubscribers)
                 output.writeInt(values.byteLength)
+                if (!hasSubscribers) {
+                    output.position += values.byteLength
+                    return
+                }
                 output.writeBytes(values)
             }
         })
