@@ -13,3 +13,19 @@ A cache reduction previously kept low slot numbers even when the most recently p
 The regression test shrinks eight slots to six with the two hottest pages at the end. Check both channels, the pinned first and last pages, an outstanding request and eviction of cold pages.
 
 For a Studio stress check, drop eight distinct 60-second stereo PCM16 WAVs at 48 kHz at the same start position. Play them together. Seek 16 times across the timeline per phase, first normally, then above 70% heap usage in a disposable browser, then after releasing pressure. Check the transport, page requests, mixer level, engine memory and change in the dropout counter. A flat counter alone cannot rule out a silent sample miss.
+
+## Streaming during transport jumps
+
+An initial Studio capture with precise browser profiling enabled exposed 60 silent runs of at least 32 frames. Some began exactly on 16,384-frame page boundaries during steady playback. The longest gap was 16,257 frames at 48 kHz.
+
+Warm four opening pages and the end page. Rank the playing page and its successor above speculative reads that arrive after the request clock advances. Equal priority previously allowed an incoming page to evict audio still in use. At eight or more slots, request a second page ahead. Before a playing WASM transport jumps, request the destination and a full page of source frames ahead across all overlapping streamed timeline regions. Keep playing the old mix until the pages are ready, then use the existing jump crossfade. The latest seek replaces earlier requests. Pause, stop and recording cancel pending jumps. After roughly 200 ms of rendered audio the transport proceeds even on slow storage, so a late page can still cause a miss.
+
+Use the eight-track stress check above. Give each file a different sine frequency on the left and deterministic low-level random PCM on the right. Capture both channels at the running EngineWorklet output in timestamped blocks. Check for missing blocks, non-finite samples, sustained silence and large steps on the tone channel. Locate source offsets from the right channel and compare both channels with the summed PCM, including the 240-frame crossfade at 48 kHz. Repeat the same ruler clicks across all three phases and compare destinations. This measures digital engine output before the audio device.
+
+During playback with active streams, keep the buffered queue across a seek. Discarding it faded out and re-primed the consumer before the engine could crossfade, leaving short silent gaps. The retained queue adds up to 32 blocks (85.3 ms at 48 kHz). Stopped seeks, hard stops and projects without streams keep the existing discard policy.
+
+For acceptance, disable precise coverage collection because it stalls the browser main thread. Leave Studio's audio routing unchanged. Use 120 BPM and a minimum interval of 90 ms between clicks. Check the following zero-based beat offsets on each pass, multiplying by 24,000 to obtain the expected sample frames.
+
+`30, 4, 33, 12, 25, 1, 36, 18, 3, 24, 8, 32, 5, 27, 2, 18`
+
+Reject any missing seek, discontinuous capture timestamp, or channel deviation above 0.000001 from the reference mix after applying master gain, the initial 128-frame ramp and seek crossfades. One intermediate build lost just one of eight tracks for 384 frames. Neither peak levels nor a silence detector caught it.

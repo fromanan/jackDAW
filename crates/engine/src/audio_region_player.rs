@@ -822,6 +822,23 @@ fn release_jumped_out(visited: &[Uuid], block: &Block, output: &mut AudioBuffer,
     }
 }
 
+#[cfg(target_family = "wasm")]
+pub(crate) fn prepare_seek(region: &AudioRegion, position: f64, tempo_map: &TempoMap) -> bool {
+    if region.mute {return true;}
+    let Some(sample) = crate::resolve_sample(region.file) else {return true};
+    let abi::SampleView::Stream {left, ..} = sample.view() else {return true};
+    let complete = region.position + region.duration;
+    let Some(cycle) = locate_loops(region.position, complete, region.loop_offset, region.loop_duration,
+        position, position + 1.0).next() else {return true};
+    let seconds = if region.warp.is_empty() {
+        tempo_map.interval_to_seconds(cycle.raw_start, cycle.result_start)
+    } else {
+        warp_seconds(&region.warp, cycle.result_start - cycle.raw_start, cycle.result_start_value as f64)
+    };
+    let frame = ((seconds + region.waveform_offset) * sample.sample_rate as f64) as usize;
+    left.prepare_range(frame.saturating_sub(2), frame.saturating_add(abi::stream::PAGE))
+}
+
 /// Render one region's contribution for one block, summing into `output` (the testable core — takes the source
 /// planes as slices, so a test feeds synthetic frames without the shared-memory `SampleRef`). Returns a fade-out
 /// TAIL when the region's content ENDS within this block with no authored fade-out: the native fade happens by

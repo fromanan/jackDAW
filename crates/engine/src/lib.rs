@@ -1660,6 +1660,7 @@ struct Engine {
     is_recording: bool,
     is_counting_in: bool,
     paused_locate: bool,
+    pending_seek: Option<(f64, usize)>,
     // a faded STOP (`stop_faded`): the next quantum fades the mix out, then every plugin resets
     stop_fading: bool,
     recording_start: f64,
@@ -1787,6 +1788,7 @@ impl Engine {
             is_recording: false,
             is_counting_in: false,
             paused_locate: false,
+            pending_seek: None,
             stop_fading: false,
             recording_start: 0.0,
             recording_denominator: 4,
@@ -2062,6 +2064,16 @@ impl Engine {
             Some((loop_from, loop_to))
         } else {None};
         self.refresh_tempo_map();
+        #[cfg(target_family = "wasm")]
+        if let Some((position, remaining)) = self.pending_seek.take() {
+            if self.transport.is_playing() && !self.is_recording && !self.is_counting_in {
+                if remaining == 0 || self.seek_ready(position) {
+                    self.apply_position(position);
+                } else {
+                    self.pending_seek = Some((position, remaining.saturating_sub(engine_env::RENDER_QUANTUM)));
+                }
+            }
+        }
         // The count-in flip (TS `renderer.setCallback(recordingStartTime, ...)`): once the playhead reaches
         // the recording start, counting-in becomes recording and the metronome returns to its preference.
         // Quantum-granular (TS splits the block at the exact position; one quantum ≈ 2.7 ms).
@@ -2274,6 +2286,7 @@ impl Engine {
     /// transport from `recording_start - countInBars` with the metronome forced on (the flip to recording
     /// happens in `render` when the playhead reaches the start); else record immediately from here.
     fn prepare_recording_state(&mut self, count_in: bool, count_in_bars: f64) {
+        self.pending_seek = None;
         if self.is_recording || self.is_counting_in {
             return;
         }
@@ -2321,6 +2334,7 @@ impl Engine {
     /// PAUSE: freeze the transport where it is, keeping all plugin / buffer state, so PLAY resumes seamlessly.
     /// Ends any recording / count-in (TS `TimeInfo.pause` clears both flags).
     fn pause(&mut self) {
+        self.pending_seek = None;
         self.is_recording = false;
         self.is_counting_in = false;
         self.apply_metronome();
@@ -2350,6 +2364,7 @@ impl Engine {
     }
 
     fn halt(&mut self) {
+        self.pending_seek = None;
         self.is_recording = false;
         self.is_counting_in = false;
         self.apply_metronome();
@@ -2379,6 +2394,33 @@ impl Engine {
         if self.is_recording {
             return; // TS `#setPosition` ignores seeks while recording
         }
+        #[cfg(target_family = "wasm")]
+        {
+            self.pending_seek = None;
+            let ready = self.seek_ready(position);
+            if !ready && self.transport.is_playing() && !self.is_counting_in {
+                self.pending_seek = Some((position, (self.sample_rate * 0.2) as usize));
+                return;
+            }
+        }
+        self.apply_position(position);
+    }
+
+    #[cfg(target_family = "wasm")]
+    fn seek_ready(&self, position: f64) -> bool {
+        let tempo_map = self.tempo_map.borrow();
+        let mut ready = true;
+        for unit in &self.audio_units {
+            for track in unit.audio_track_sets.borrow().iter() {
+                for region in track.borrow().regions.iterate_range(position, position + 1.0) {
+                    ready &= audio_region_player::prepare_seek(region, position, &tempo_map);
+                }
+            }
+        }
+        ready
+    }
+
+    fn apply_position(&mut self, position: f64) {
         self.transport.seek(position);
         self.paused_locate = !self.transport.is_playing();
         self.schedule_midi_transport(midi_output::position_message(position)) // TS schedules SongPosition

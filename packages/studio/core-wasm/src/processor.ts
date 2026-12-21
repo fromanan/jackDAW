@@ -44,6 +44,7 @@ import {
     WclapStatus
 } from "@opendaw/studio-adapters"
 import {HRClock} from "../../core-processors/src/HRClock"
+import {SampleStreamReader} from "./SampleStreamReader"
 import {EngineExports, FieldKind, readSignalGraph, takeNotices, takeReportMessage} from "./engine-exports"
 import {WasmMidiDrain} from "./midi-drain"
 import {RecordingStartEdge} from "./recording-start-edge"
@@ -253,7 +254,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
                 setPosition: (position: number): void => this.#guarded(() => {
                     this.#playbackTimestamp = position
                     engine.set_position(position)
-                    this.#buffered?.discard()
+                    if (!this.#isTransporting() || !SampleStreamReader.hasStreams(engine)) {this.#buffered?.discard()}
                 }),
                 prepareRecordingState: (countIn: boolean, generation: int): void => this.#guarded(() => {
                     this.#transporting = true

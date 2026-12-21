@@ -23,6 +23,22 @@ impl<'a> StreamPlane<'a> {
         Self {words, frames: sample.frame_count as usize, channels: sample.channel_count as usize, channel: channel as usize}
     }
 
+    pub fn prepare_range(&self, first: usize, last: usize) -> bool {
+        if first >= self.frames {return true;}
+        let table = HEADER + self.words[1].get() as usize;
+        let mut ready = true;
+        for page in first / PAGE..=last.min(self.frames - 1) / PAGE {
+            let slot = self.words[table + page].get();
+            if slot == 0 || slot == u32::MAX {
+                self.request(page);
+                ready = false;
+            } else {
+                self.words[HEADER + slot as usize - 1].set(self.words[2].get().saturating_add(2));
+            }
+        }
+        ready
+    }
+
     #[inline]
     fn request(&self, page: usize) {
         let table = HEADER + self.words[1].get() as usize;
@@ -51,10 +67,13 @@ impl Plane for StreamPlane<'_> {
             return 0.0;
         }
         let slot = slot as usize - 1;
-        let stamp = self.words[2].get();
+        // The pump advances once before replies arrive. Rank current and next above those replies.
+        let stamp = self.words[2].get().saturating_add(3);
         if self.words[HEADER + slot].get() != stamp {
             self.words[HEADER + slot].set(stamp);
-            self.request(page + 1);
+            let next = (page + 1) * PAGE;
+            self.prepare_range(next, next);
+            if self.words[1].get() >= 8 {self.request(page + 2);}
             if page > 0 {self.request(page - 1);}
         }
         let data = table + self.frames.div_ceil(PAGE);
@@ -66,6 +85,42 @@ impl Plane for StreamPlane<'_> {
 mod tests {
     use super::*;
     extern crate alloc;
+
+    #[test]
+    fn seek_requests_both_pages_without_counting_misses() {
+        let words = alloc::vec![Cell::new(0); HEADER + 8 + 4];
+        words[1].set(8);
+        words[2].set(12);
+        let plane = StreamPlane {words: &words, frames: 4 * PAGE, channels: 1, channel: 0};
+        assert!(!plane.prepare_range(PAGE - 1, PAGE + 128));
+        assert!(!plane.prepare_range(PAGE - 1, PAGE + 128));
+        assert_eq!(words[3].get(), 2);
+        assert_eq!(words[5].get(), 0);
+        words[HEADER + 8].set(1);
+        words[HEADER + 9].set(2);
+        assert!(plane.prepare_range(PAGE - 1, PAGE + 128));
+        assert_eq!(words[HEADER + 1].get(), 14);
+        assert!(plane.prepare_range(4 * PAGE, usize::MAX));
+    }
+
+    #[test]
+    fn playback_keeps_the_next_page_hot_across_pumps() {
+        let words = alloc::vec![Cell::new(0); HEADER + 8 + 4 + 2 * PAGE];
+        words[1].set(8);
+        words[2].set(10);
+        words[HEADER + 8].set(1);
+        words[HEADER + 9].set(2);
+        let plane = StreamPlane {words: &words, frames: 4 * PAGE, channels: 1, channel: 0};
+        plane.at(PAGE - 2048);
+        assert_eq!(words[HEADER].get(), 13);
+        assert_eq!(words[HEADER + 1].get(), 12);
+        words[2].set(11);
+        plane.at(PAGE - 1536);
+        assert_eq!(words[HEADER].get(), 14);
+        assert_eq!(words[HEADER + 1].get(), 13);
+        assert_eq!(words[3].get(), 1);
+        assert_eq!(words[6].get(), 2);
+    }
 
     #[test]
     fn stereo_pages_and_deduplicated_misses() {

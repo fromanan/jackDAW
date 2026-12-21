@@ -17,6 +17,7 @@ it("pumps requests across memory growth and releases a stale handle", async () =
     const samples = new Float32Array(16384).fill(0.25)
     SampleStreamReader.attach(engine, memory, 7, {format: "stream", numberOfChannels: 1, numberOfFrames: 163840,
         sampleRate: 44100, slots: 6, port: port2, pages: [{index: 0, samples}]}, vi.fn())
+    expect(SampleStreamReader.hasStreams(engine)).toBe(true)
     expect(words()[28]).toBe(1)
     memory.grow(1)
     words()[3] = 1
@@ -30,6 +31,7 @@ it("pumps requests across memory growth and releases a stale handle", async () =
     pointer.value = 0
     pump()
     await vi.waitFor(() => expect(received).toEqual([3, -1]))
+    expect(SampleStreamReader.hasStreams(engine)).toBe(false)
     port1.close()
 })
 

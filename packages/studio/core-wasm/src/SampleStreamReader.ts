@@ -18,6 +18,10 @@ type StreamEngine = Pick<EngineExports, "render"> & Partial<PageApi>
 export class SampleStreamReader {
     static readonly #active = new WeakMap<StreamEngine, Set<SampleStreamReader>>()
 
+    static hasStreams(engine: StreamEngine): boolean {
+        return (this.#active.get(engine)?.size ?? 0) > 0
+    }
+
     static attach(engine: StreamEngine, memory: WebAssembly.Memory, handle: number,
                   source: SampleStream, report: Procedure<string>): void {
         const {sample_stream_open, sample_stream_pointer, sample_stream_resize, sample_stream_promote} = engine

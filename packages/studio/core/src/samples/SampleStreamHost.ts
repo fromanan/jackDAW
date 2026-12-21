@@ -35,7 +35,7 @@ export class SampleStreamHost implements Terminable {
         if (source.isEmpty()) {return SampleLoader.stored(loader)}
         const file = source.unwrap("page source")
         const last = Math.ceil(file.info.numberOfFrames / SamplePageFile.Frames) - 1
-        const pages = await Promise.all([file.page(0), file.page(1), file.page(last)])
+        const pages = await Promise.all([0, 1, 2, 3, last].map(index => file.page(index)))
         if (this.#closed) {throw new DOMException("Engine closed", "AbortError")}
         const {port1, port2} = new MessageChannel()
         this.#ports.add(port1)
