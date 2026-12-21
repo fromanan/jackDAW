@@ -27,10 +27,18 @@ const setup = () => {
 }
 
 describe("offline Studio", () => {
-    it("opens the preferred snapshot without waiting for Docker", async () => {
+    it("checks the server even when a preferred snapshot exists", async () => {
         const {worker, fetch} = setup()
-        expect(await (await worker.navigate(new Request(origin + "/create"))).text()).toBe("second page")
-        expect(fetch).not.toHaveBeenCalled()
+        expect(await (await worker.navigate(new Request(origin + "/create"))).text()).toBe("live")
+        expect(fetch).toHaveBeenCalledWith(expect.any(Request), expect.objectContaining({cache: "no-store"}))
+    })
+    it("recovers from a failed navigation or unavailable release", async () => {
+        const {worker, fetch} = setup()
+        fetch.mockRejectedValueOnce(new TypeError("disconnected"))
+        fetch.mockResolvedValueOnce(new Response("restarting", {status: 503}))
+        for (const path of ["/", "/create"]) {
+            expect(await (await worker.navigate(new Request(origin + path))).text()).toBe("second page")
+        }
     })
     it("keeps the explicit development and automation routes live", async () => {
         const {worker, fetch} = setup()
@@ -100,8 +108,13 @@ it("pins a late first load before publishing and retries a failed candidate with
     expect(entries.has("/__jackdaw/preferred")).toBe(false)
     window.dispatchEvent(new Event("online"))
     await updates[1]
-    expect(await entries.get("/__jackdaw/preferred")?.text()).toBe(next.base)
+    expect(await entries.get("/__jackdaw/preferred")?.clone().text()).toBe(next.base)
     expect(entries.has(running.base + "editor.js")).toBe(true)
+    expect(addAll).toHaveBeenCalledTimes(3)
+    entries.set("/__jackdaw/current", new Response(running.base))
+    window.dispatchEvent(new Event("focus"))
+    await updates[2]
+    expect(await entries.get("/__jackdaw/current")?.text()).toBe(next.base)
     expect(addAll).toHaveBeenCalledTimes(3)
     expect(reload).not.toHaveBeenCalled()
 })

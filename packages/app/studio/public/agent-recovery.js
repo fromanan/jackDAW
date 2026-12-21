@@ -43,13 +43,10 @@ const publicAsset = async request => {
     return cached || response || Response.error()
 }
 const navigate = async request => {
-    const url = new URL(request.url)
-    if (url.hostname === "localhost" && !url.searchParams.has("dev")) {
-        const cached = await snapshot("/__jackdaw/preferred").catch(error => console.warn("Cache unavailable", error))
-        if (cached?.ok) {return cached}
-    }
-    const response = await fetch(request, {signal: AbortSignal.timeout(5000)}).catch(() => false)
-    return response && response.status < 500 ? response : snapshot()
+    const response = await fetch(request, {cache: "no-store", signal: AbortSignal.timeout(5000)}).catch(() => false)
+    if (response && response.status < 500) {return response}
+    const preferred = await snapshot("/__jackdaw/preferred")
+    return preferred.ok ? preferred : snapshot()
 }
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()))
 self.addEventListener("message", event => {

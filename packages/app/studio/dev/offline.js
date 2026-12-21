@@ -29,7 +29,7 @@
                 await cache.addAll(running.paths)
             }
             const installed = await cache.match(base + "index.html")
-            if (active === base && installed) {return}
+            if (active === base && installed && await (await cache.match("/__jackdaw/current"))?.text() === base) {return}
             if (!installed) {await cache.addAll(paths)}
             await cache.put("/__jackdaw/current", new Response(base))
             await cache.put("/__jackdaw/preferred", new Response(base))
@@ -66,6 +66,7 @@
             if (runningBase) {navigator.serviceWorker.controller?.postMessage({type: "jackdaw-prune", running: runningBase})}
             update()
             window.addEventListener("online", update)
+            window.addEventListener("focus", update)
             setInterval(update, 60000)
         }
         const inspect = entries => {
