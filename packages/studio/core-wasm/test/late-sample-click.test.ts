@@ -1,9 +1,3 @@
-// Reproduces the "play starts with a click" report at its root: an audio region at position 0 whose sample is
-// NOT ready when play starts (the browser decodes samples asynchronously, so the first blocks render silence).
-// When the sample lands mid-playback, `audio_region_player.rs` seats a fresh native cursor at the CURRENT
-// transport position (mid-waveform, line 212) at full gain, with the start-edge declick inapplicable (it only
-// fires for waveform_offset > 0 near the region start) -> a jump from silence to a mid-waveform sample = a click.
-// Baseline (sample ready BEFORE play) reads from frame 0 (~0) -> smooth. The delta between the two is the bug.
 import {describe, expect, it} from "vitest"
 import {UUID} from "@opendaw/lib-std"
 import {AudioFileBox, AudioRegionBox, AudioUnitBox, TapeDeviceBox, TrackBox, ValueEventCollectionBox} from "@opendaw/studio-boxes"
@@ -65,7 +59,7 @@ describe("late sample click", () => {
     const QUANTA = 24
     const DELAY_BLOCKS = 5 // the sample only becomes ready after this many blocks of play
 
-    const run = async (readyBeforePlay: boolean): Promise<Float32Array> => {
+    const run = async (readyBeforePlay: boolean) => {
         const source = buildProject()
         const {engine, memory, drainSamples} = await loadFullEngine()
         const sync = connectSyncToEngine(engine, memory, source)
@@ -81,28 +75,21 @@ describe("late sample click", () => {
             const outputPtr = engine.output_ptr()
             output.set(new Float32Array(memory.buffer, outputPtr, len), q * len)
         }
-        return output
+        return {output, len}
     }
 
-    it("a sample ready BEFORE play reads from frame 0 -> smooth onset (no click)", async () => {
-        const {engine} = await loadFullEngine()
-        const len = engine.output_len() >>> 0
-        const output = await run(true)
-        const {jump, at} = maxLeftJump(output, len, QUANTA)
-        console.log("BASELINE (ready before play) max L jump", jump.toFixed(5), "@sample", at)
-        expect(jump).toBeLessThan(0.05) // smooth
-    }, 60000)
-
-    it("a sample ready AFTER play seats mid-waveform at full gain -> a click at the arrival block", async () => {
-        const {engine} = await loadFullEngine()
-        const len = engine.output_len() >>> 0
-        const half = len >>> 1
-        const output = await run(false)
-        const {jump, at} = maxLeftJump(output, len, QUANTA)
-        console.log("LATE (ready after", DELAY_BLOCKS, "blocks) max L jump", jump.toFixed(5),
-            "@sample", at, "(block", Math.floor(at / half), ")")
-        // The bug: a hard step from silence to a mid-waveform sample lands right at the arrival block.
-        expect(jump).toBeGreaterThan(0.05)
-        expect(Math.floor(at / half)).toBe(DELAY_BLOCKS)
+    it("declicks late arrival without delaying the source or muting the rest of playback", async () => {
+        const {output: baseline, len} = await run(true)
+        const {output} = await run(false)
+        expect(maxLeftJump(baseline, len, QUANTA).jump).toBeLessThan(0.05)
+        expect(maxLeftJump(output, len, QUANTA).jump).toBeLessThan(0.05)
+        const arrival = DELAY_BLOCKS * len
+        expect(output.subarray(0, arrival).every(value => Math.abs(value) < 1e-6)).toBe(true)
+        expect(output.subarray(arrival, arrival + len).some(value => Math.abs(value) > 0.001)).toBe(true)
+        const steady = (DELAY_BLOCKS + 8) * len
+        expect(baseline.subarray(steady).some(value => Math.abs(value) > 0.05)).toBe(true)
+        for (let index = steady; index < output.length; index++) {
+            expect(output[index]).toBeCloseTo(baseline[index], 4)
+        }
     }, 60000)
 })

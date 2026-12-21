@@ -133,13 +133,14 @@ struct NativeCursor {
     // The fade envelope at the last rendered sample, the start level of a transport-jump release.
     level: f32,
     // Remaining output samples of the fade-in after a transport jump into the middle of the region.
-    fade_in: f64
+    fade_in: f64,
+    awaiting_sample: bool
 }
 
 impl NativeCursor {
     fn new() -> Self {
         Self {read_frame: 0.0, next_pulse: f64::NAN, raw_start: f64::NAN, file: [0u8; 16], gain_db: 0.0, rate: 0.0,
-            ended: false, level: 1.0, fade_in: 0.0}
+            ended: false, level: 1.0, fade_in: 0.0, awaiting_sample: false}
     }
 }
 
@@ -427,7 +428,16 @@ fn play_region(region: &AudioRegion, from: f64, to: f64, block: &Block,
     if region.mute {
         return;
     }
-    let Some(sample) = crate::resolve_sample(region.file) else { return };
+    let Some(sample) = crate::resolve_sample(region.file) else {
+        if region.signalsmith.is_none() && (region.time_stretch.is_none() || region.transients.len() < 2) {
+            let mut cursor = NativeCursor::new();
+            cursor.awaiting_sample = true;
+            cursor.file = region.file;
+            upsert(native_cursors, region.region_uuid, cursor);
+            visited.push(region.region_uuid);
+        }
+        return;
+    };
     abi::with_planes!(sample, |left, right| {
         if let Some(config) = &region.signalsmith {
             let index = match signalsmith_players.iter().position(|(uuid, _)| *uuid == region.region_uuid) {
@@ -846,6 +856,12 @@ fn render_region<T: math::Plane + ?Sized>(output: &mut AudioBuffer, region: &Aud
     for cycle in locate_loops(region.position, complete, region.loop_offset, region.loop_duration, from, to) {
         let begin = sample_of(block, cycle.result_start, engine_rate);
         let end = sample_of(block, cycle.result_end, engine_rate);
+        if cursor.awaiting_sample && begin < end {
+            cursor.awaiting_sample = false;
+            if cursor.file == region.file && from > region.position && cycle.result_start - cycle.raw_start > 1e-6 {
+                cursor.fade_in = jump_window;
+            }
+        }
         // The play STRATEGY decides the source read start (frames) + the per-sample advance:
         //  - native (no play-mode): the source plays at native real-time speed. The read FREE-RUNS — it continues
         //    from where the previous block left off (locked to the output clock, so a tempo ramp can't make the
