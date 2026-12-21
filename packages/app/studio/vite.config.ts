@@ -18,6 +18,7 @@ import {DevEvents} from "./dev/DevEvents"
 import {HotModules} from "./dev/HotModules"
 import {DevChanges} from "./dev/DevChanges"
 import {OfflineStudio} from "./dev/OfflineStudio"
+import {WorkspaceModules} from "./dev/WorkspaceModules"
 
 export default defineConfig(config => {
     const {command} = config
@@ -31,6 +32,8 @@ export default defineConfig(config => {
     const state = {revision: 0, shared: 0}
     const hotModules = HotModules.create(__dirname)
     const changes = DevChanges.create()
+    const local = command === "serve" && !config.isPreview && profile.name === "local"
+    const workspace = WorkspaceModules.create(changes.observe)
     const events: {close?: Exec} = {}
     const refresh = new Map<string, DevUpdateProtocol.Refresh>()
     const scoped = new Map<DevUpdateProtocol.Scope, number>()
@@ -62,6 +65,11 @@ export default defineConfig(config => {
             }
         },
         optimizeDeps: {
+            ...(local && {
+                noDiscovery: true,
+                include: ["@msgpack/msgpack", "@opendaw/nam-wasm", "d3-force", "dropbox", "force-graph",
+                    "jszip", "mediabunny", "spessasynth_core", "y-protocols/awareness", "y-websocket", "yjs", "zod"]
+            }),
             exclude: ["@ffmpeg/ffmpeg", "@ffmpeg/util", "monaco-editor", "onnxruntime-web",
                 "@opendaw/studio-icons", "@opendaw/studio-markdown", "@opendaw/studio-scrollbars"]
         },
@@ -128,6 +136,7 @@ export default defineConfig(config => {
             }
         },
         plugins: [
+            local && workspace.plugin,
             diagnostics.plugin,
             OfflineStudio.create(__dirname),
             AgentLibraryServer.plugin,
@@ -200,6 +209,7 @@ export default defineConfig(config => {
                     const channel = DevEvents.install(server)
                     events.close = channel.close
                     const publish = (file: string): void => {
+                        workspace.invalidate(server, file)
                         queueMicrotask(channel.publish)
                         const path = `/${relative(__dirname, file).split(sep).join("/")}`
                         const owner = owners.get(path)

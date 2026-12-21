@@ -14,15 +14,58 @@ const probe = async (port, path, type) => {
     return true
 }
 
+const startupLimit = 120000
+
+export const startupWindow = (now = Date.now) => {
+    const pending = new Map()
+    const busy = () => {
+        const time = now()
+        pending.forEach((deadline, key) => {
+            if (deadline <= time) {pending.delete(key)}
+        })
+        return pending.size > 0
+    }
+    const track = (incoming, outgoing) => {
+        if (incoming.method === "POST" && incoming.headers["sec-fetch-site"] === "same-origin") {
+            const match = /^\/__jackdaw-boot\?(\d+)&(?:ready|failed|script|left|isolated-error)&/.exec(incoming.url)
+            if (match) {
+                outgoing.once("finish", () => {
+                    if (outgoing.statusCode === 204) {pending.delete(match[1])}
+                })
+            }
+        }
+        if (incoming.method !== "GET" || incoming.headers["sec-fetch-dest"] !== "document") {return}
+        busy()
+        if (pending.size >= 256) {return}
+        const deadline = now() + startupLimit
+        const ticket = Symbol()
+        pending.set(ticket, deadline)
+        outgoing.once("close", () => pending.delete(ticket))
+        return response => {
+            pending.delete(ticket)
+            const id = /jackdaw;desc="(\d+)"/.exec(response.headers["server-timing"])
+            if (id && response.statusCode === 200 && response.headers["content-type"]?.includes("text/html")) {
+                pending.set(id[1], deadline)
+                outgoing.once("close", () => {
+                    if (!outgoing.writableFinished) {pending.delete(id[1])}
+                })
+            }
+        }
+    }
+    return {busy, track}
+}
+
 export const releases = ({work, port, playback, log, killGroup, save, protectedPlayback}) => {
     const state = {active: null, candidate: null, closed: false}
     const server = createServer((incoming, outgoing) => {
         const target = state.active
         if (!target) {return outgoing.writeHead(503, {"Retry-After": "3"}).end("Starting Jackdaw")}
+        const document = target.startups.track(incoming, outgoing)
         const path = incoming.url.replace(/^\/@fs\/work\/(?:src|blue|green)\//, `/@fs/work/${target.slot}/`)
         const upstream = request({
             host: "127.0.0.1", port: target.port, path, method: incoming.method, headers: incoming.headers
         }, response => {
+            document?.(response)
             outgoing.writeHead(response.statusCode, response.headers)
             response.on("error", error => outgoing.destroy(error)).pipe(outgoing)
         })
@@ -58,7 +101,7 @@ export const releases = ({work, port, playback, log, killGroup, save, protectedP
             cwd: join(work, slot), detached: true, stdio: "inherit",
             env: {...process.env, JACKDAW_PLAYBACK_LEASE: playback, JACKDAW_OFFLINE_VERSION: version}
         })
-        const target = {child, slot, port: internal, requests: new Set(), exited: false}
+        const target = {child, slot, port: internal, requests: new Set(), startups: startupWindow(), exited: false}
         state.candidate = target
         child.once("exit", code => {
             target.exited = true
@@ -82,7 +125,9 @@ export const releases = ({work, port, playback, log, killGroup, save, protectedP
                 }
                 return false
             })) {
-                while (!state.closed && !target.exited && protectedPlayback()) {await delay(500)}
+                const limit = Date.now() + startupLimit
+                while (!state.closed && !target.exited && (protectedPlayback() ||
+                    (Date.now() < limit && state.active?.startups.busy()))) {await delay(500)}
                 if (state.closed || target.exited) {break}
                 const previous = state.active
                 save({slot, vite: "running"})
