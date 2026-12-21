@@ -55,6 +55,8 @@ export type EngineExports = {
     output_len: () => number
     heap_used: () => number
     heap_claimed: () => number
+    heap_total_allocations?(): bigint
+    heap_total_allocated_bytes?(): bigint
     engine_state_ptr: () => number
     engine_state_len: () => number
     set_metronome_enabled: (enabled: number) => void

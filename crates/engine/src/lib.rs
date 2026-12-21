@@ -4207,6 +4207,16 @@ mod heap {
         TALC.0.counters().allocated_bytes
     }
 
+    #[no_mangle]
+    pub extern "C" fn heap_total_allocations() -> u64 {
+        TALC.0.counters().total_allocation_count
+    }
+
+    #[no_mangle]
+    pub extern "C" fn heap_total_allocated_bytes() -> u64 {
+        TALC.0.counters().total_allocated_bytes
+    }
+
     /// Total bytes the heap manages (live + free) — the claimed footprint.
     #[no_mangle]
     pub extern "C" fn heap_claimed() -> usize {
