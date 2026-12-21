@@ -227,7 +227,12 @@ export class OfflineEngineRenderer {
         const {promise: abortPromise, reject: rejectOnAbort} = Promise.withResolvers<never>()
         const onAbort = (): void => rejectOnAbort(Errors.AbortError)
         if (isDefined(abortSignal)) {abortSignal.addEventListener("abort", onAbort, {once: true})}
+        const onFailure = () => rejectOnAbort(new Error("Offline audio worker failed to load. Refresh Studio before rendering again."))
+        worker.addEventListener("error", onFailure)
+        worker.addEventListener("messageerror", onFailure)
         const result = await Promises.tryCatch(Promise.race([initialize(), abortPromise]))
+        worker.removeEventListener("error", onFailure)
+        worker.removeEventListener("messageerror", onFailure)
         if (isDefined(abortSignal)) {abortSignal.removeEventListener("abort", onAbort)}
         if (result.status === "rejected") {
             terminator.terminate()

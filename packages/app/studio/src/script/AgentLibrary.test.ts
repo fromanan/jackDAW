@@ -24,6 +24,23 @@ describe("saved project handoff", () => {
         const open = () => Protocol.entry.parse(run({type: "open", name: "Test"}))
         return {run, source, open, id, data}
     }
+    it("delivers an agent draft once to the registered source and preserves media", () => {
+        const {run, source, data} = fixture()
+        const library = source.library
+        const id = randomUUID()
+        const media = {files: {"test.wav": "a".repeat(64)}, missing: ["other.wav"]}
+        const create = {type: "create", library, id, data: {...data, media}} as const
+        expect(() => run(create)).toThrow("Unknown target")
+        run({type: "report", library, origin: "localhost", total: 1, failed: []})
+        expect(run({type: "libraries"})).toMatchObject([{library, total: 1}])
+        expect(run(create)).toMatchObject({id, delivery: true})
+        expect(() => run(create)).toThrow("already exists")
+        expect(() => run({...source, id})).toThrow("conflicts")
+        run({...source, id, data: create.data})
+        expect(run({type: "list"})).toContainEqual(expect.objectContaining({
+            id, pending: false, files: 1, missing: ["other.wav"]
+        }))
+    })
     it("round trips an agent save and rejects stale revisions", () => {
         const {run, source, open, id, data} = fixture()
         const changed = {...data, graph: "edited"}
@@ -34,6 +51,16 @@ describe("saved project handoff", () => {
         expect(run({...source, data: changed})).toEqual({})
         expect(open().base).toBeUndefined()
         expect(open().current).toEqual(changed)
+    })
+    it("upgrades graph-only snapshots and rejects a changed media base", () => {
+        const {run, source, open, id, data} = fixture()
+        const media = {files: {"audio.wav": "b".repeat(64)}, missing: []}
+        const enriched = {...data, media}
+        run({...source, data: enriched})
+        expect(open().current.media).toEqual(media)
+        run({type: "save", id, revision: open().revision, data: {...enriched, graph: "agent"}})
+        expect(() => run({...source, data: {...data, media: {files: {}, missing: ["audio.wav"]}}})).toThrow("Both copies")
+        expect(open().current.graph).toBe("agent")
     })
     it("refuses ambiguous names and preserves concurrent browser saves", () => {
         const {run, source, open, id, data} = fixture()

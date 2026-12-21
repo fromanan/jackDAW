@@ -29,3 +29,11 @@ Acceptance uses a fresh Codex client with no Studio socket. Open, poll for a con
 Mirror saved graphs into an opt-in local Docker volume by UUID. Compare revisions before accepting changes from either side and retain the preceding snapshot. Publish browser saves and reconcile on startup under the project write lock. Keep the dedicated agent profile separate.
 
 Exercise duplicate names and stale saves in tests. For the browser round trip, save a disposable project, close the source browser, open by name from a second profile via Codex, add a MIDI note and save. Restart the source profile and check the note identity, pitch, duration and cleared pending flag. Keep real projects read-only during verification.
+
+### Automation and recovery verification
+
+Extend the local library protocol with source reports, draft delivery, media checksums and optimistic acknowledgement. Keep relay task ownership separate across clients, including when a fresh client forwards through a legacy listener. Bound startup retries and reject worker startup failures so a render can return an error.
+
+The isolated Codex test used two temporary browser profiles with the source closed during edits. It saved three notes, a filter automation lane, a send, effects and a generated sample, then created a second named project. After source restart, verify both delivery flags clear, three media files present, no missing paths, original note pitches and durations, mix settings and nonzero render. Verify the WAV transfer header and last chunk, import a separate tiny WAV and confirm its new region. Reject a stale export after ending the task. Use no real music for the test.
+
+Run node --test scripts/mcp/relay.test.mjs and the Studio AgentLibrary and AgentResume Vitest suites. Verify the installed relay in a fresh registered Codex client. A locally running older listener may keep serving other sessions. A healthy transport alone does not prove a source library was visited or every plugin can run.

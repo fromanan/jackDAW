@@ -102,20 +102,31 @@
     </style>
     <script>
         document.currentScript.remove()
-        if (["localhost", "127.0.0.1"].includes(location.hostname)
-            && performance.getEntriesByType("navigation")[0]?.type === "reload"
-            && ["/", "/create"].includes(location.pathname)
-            && ["/", "/create"].includes(sessionStorage.getItem("opendaw.local-agent.resume"))) {
+        if (["localhost", "127.0.0.1"].includes(location.hostname) && ["/", "/create"].includes(location.pathname)
+            && ((performance.getEntriesByType("navigation")[0]?.type === "reload"
+                && ["/", "/create"].includes(sessionStorage.getItem("opendaw.local-agent.resume")))
+                || (location.origin === "http://127.0.0.1:8082" && navigator.userAgent.includes("HeadlessChrome")
+                    && /^#jackdaw-launch=[0-9a-f-]{36}$/.test(location.hash || sessionStorage.getItem("jackdaw.pending.launch"))))) {
+            let queued = false
             const retryBoot = () => {
-                if (!document.getElementById("preloader")) {return}
+                if (queued || !document.getElementById("preloader")) {return}
+                queued = true
                 const probe = async () => {
                     const ready = await fetch("/__opendaw-dev-revision", {cache: "no-store", signal: AbortSignal.timeout(4000)})
                         .then(response => response.ok && response.json()).then(snapshot => snapshot.generation).catch(() => false)
                     if (!document.getElementById("preloader")) {return}
-                    if (ready) {location.reload()} else {setTimeout(probe, 3000)}
+                    if (!ready) {setTimeout(probe, 3000); return}
+                    const key = "jackdaw.agent.bootRetries"
+                    const attempts = Number(sessionStorage.getItem(key) ?? 0)
+                    if (attempts >= 4) {return}
+                    sessionStorage.setItem(key, String(attempts + 1))
+                    location.reload()
                 }
                 setTimeout(probe, 5000)
             }
+            window.addEventListener("studio-boot-ready", () => sessionStorage.removeItem("jackdaw.agent.bootRetries"), {once: true})
+            window.addEventListener("studio-boot-failed", retryBoot, {once: true})
+            window.addEventListener("studio-boot-error", retryBoot, {once: true})
             window.addEventListener("error", event => {
                 if (event.target instanceof HTMLScriptElement && event.target.type === "module") {retryBoot()}
             }, true)

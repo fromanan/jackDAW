@@ -102,6 +102,7 @@ export class AgentConnection {
     #idle: Option<number> = Option.None
     #automation = false
     #running = 0
+    #client: Option<string> = Option.None
     #cancelled: boolean = false
     #apiParts: Option<Promise<ReadonlyArray<string>>> = Option.None
 
@@ -190,6 +191,14 @@ export class AgentConnection {
                 return
             }
             if (!isToolCall(request)) {return}
+            const tag = argumentOf(request.arguments, "_jackdawClient")
+            const client = typeof tag === "string" ? tag : "legacy"
+            if (this.#running > 0 || (this.#task.nonEmpty() && !this.#client.contains(client))) {
+                socket.send(JSON.stringify({type: "tool-result", id: request.id,
+                    ...failure("A different task or operation is active. Wait for it to finish.")}))
+                return
+            }
+            this.#client = Option.wrap(client)
             if (request.name !== "refresh_studio") {this.#running++}
             const result = await Promises.tryCatch(this.#callTool(request.name, request.arguments))
             if (request.name !== "refresh_studio") {this.#running--}
@@ -226,20 +235,31 @@ export class AgentConnection {
         if (name !== "begin_task" && name !== "end_task" && !this.#cancelled && this.#task.isEmpty()) {
             this.#beginTask(AgentConnection.ReadingTitle)
         }
-        if (["list_projects", "open_project", "save_project"].includes(name)) {
+        if (["library_status", "create_project", "close_project", "list_projects", "open_project", "save_project"].includes(name)) {
             if (!import.meta.env.DEV || this.#mode.getValue() !== "local" || this.#cancelled) {
                 return failure("Saved projects require an active local agent.")
             }
             if (this.#running > 1) {return failure("Wait for the other project operation to finish.")}
             this.#countCall()
             const {AgentLibrary} = await import("./AgentLibrary")
+            if (name === "library_status") {
+                return ok(JSON.stringify({background: AgentLibrary.background(),
+                    sources: await AgentLibrary.request({type: "libraries"}), projects: await AgentLibrary.list()}))
+            }
             if (name === "list_projects") {return ok(JSON.stringify(await AgentLibrary.list()))}
             const id = argumentOf(args, "id")
+            if (name === "close_project") {
+                return typeof id === "string" ? ok(this.#projects.close(id, argumentOf(args, "discardDraft") === true))
+                    : failure("Expected project ID.")
+            }
             if (name === "save_project") {
-                return typeof id === "string" ? ok(await this.#projects.save(id)) : failure("Expected project ID.")
+                const library = argumentOf(args, "library")
+                return typeof id === "string" ? ok(await this.#projects.save(id, typeof library === "string" ? library : undefined))
+                    : failure("Expected project ID.")
             }
             const title = argumentOf(args, "name")
             if (typeof title !== "string") {return failure("Expected exact project name.")}
+            if (name === "create_project") {return ok(this.#projects.create(title))}
             return ok(await this.#projects.open(title, typeof id === "string" ? id : undefined))
         }
         switch (name) {
