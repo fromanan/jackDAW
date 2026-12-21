@@ -39,6 +39,7 @@ export namespace BackgroundStartup {
     }
 
     const monitorBuild = async (service: StudioService): Promise<void> => {
+        if (location.origin === "http://localhost:8082" && !new URL(location.href).searchParams.has("dev")) {return}
         const {buildInfo} = service
         if (buildInfo.env === "production" && !Browser.isLocalHost()) {
             const {status, value: published, error} = await Promises.tryCatch(loadBuildInfo())

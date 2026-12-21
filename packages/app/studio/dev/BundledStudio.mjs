@@ -1,10 +1,14 @@
 import {mkdir, mkdtemp} from "node:fs/promises"
+import {readFileSync} from "node:fs"
 import {dirname, join, resolve} from "node:path"
 import {fileURLToPath} from "node:url"
 import {parseArgs} from "node:util"
 import {build, preview} from "vite"
 
-const {values} = parseArgs({options: {port: {type: "string"}}})
+const {values} = parseArgs({options: {port: {type: "string"}, offline: {type: "string"}}})
+if (typeof values.offline === "string" && !/^[a-f0-9-]{36}$/.test(values.offline)) {
+    throw new Error("Invalid offline build identifier")
+}
 const port = values.port === undefined ? undefined : Number(values.port)
 if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
     throw new Error("Expected a port between 1 and 65535.")
@@ -13,14 +17,24 @@ if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535))
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const cache = resolve(root, "../../../node_modules/.vite/opendaw-studio-bundled")
 await mkdir(cache, {recursive: true})
-const outDir = await mkdtemp(join(cache, "snapshot-"))
+const outDir = values.offline ? join(cache, values.offline) : await mkdtemp(join(cache, "snapshot-"))
 process.env.NODE_ENV = "production"
-const config = {root, mode: "production", base: "/"}
+const config = {root, mode: "production", base: values.offline ? `/__jackdaw/${values.offline}/` : "/"}
 await build({
     ...config,
     build: {outDir, emptyOutDir: false, sourcemap: false, reportCompressedSize: false},
     plugins: [{
         name: "studio-bundled-snapshot",
+        transformIndexHtml(html, context) {
+            if (!values.offline || context.path !== "/index.html") {return html}
+            return [{tag: "script", injectTo: "head-prepend", children: `{
+                const url = new URL(location.href)
+                url.searchParams.delete("jackdaw-offline")
+                history.replaceState(history.state, "", url)
+                const runningBase = ${JSON.stringify(config.base)}
+                ${readFileSync(join(root, "dev/offline.js"), "utf8")}
+            }`}]
+        },
         configResolved({plugins}) {
             for (const plugin of plugins) {
                 if (plugin.name === "generate-date-json") {plugin.buildStart = undefined}
@@ -29,5 +43,7 @@ await build({
         }
     }]
 })
-const server = await preview({...config, build: {outDir}, preview: {host: "localhost", port, strictPort: true}})
-server.printUrls()
+if (!values.offline) {
+    const server = await preview({...config, build: {outDir}, preview: {host: "localhost", port, strictPort: true}})
+    server.printUrls()
+}
