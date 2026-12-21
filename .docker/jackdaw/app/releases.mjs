@@ -5,9 +5,10 @@ import {setTimeout as delay} from "node:timers/promises"
 import {join} from "node:path"
 import {existsSync, readFileSync} from "node:fs"
 
-const probe = async (port, path, type) => {
+const probe = async (port, path, type, indexing = false) => {
     const response = await fetch(`http://127.0.0.1:${port}${path}`, {signal: AbortSignal.timeout(10000)})
     const bytes = await response.arrayBuffer()
+    if (indexing && response.status === 404) {return false}
     const valid = response.ok && response.headers.get("content-type")?.includes(type)
         && (type === "application/wasm" ? WebAssembly.validate(bytes) : bytes.byteLength > 0)
     if (!valid) {throw new Error(`Invalid ${type} response for ${path} (HTTP ${response.status})`)}
@@ -27,10 +28,20 @@ export const startupWindow = (now = Date.now) => {
     }
     const track = (incoming, outgoing) => {
         if (incoming.method === "POST" && incoming.headers["sec-fetch-site"] === "same-origin") {
-            const match = /^\/__jackdaw-boot\?(\d+)&(?:ready|failed|script|left|isolated-error)&/.exec(incoming.url)
+            const match = /^\/__jackdaw-boot\?(\d+)&(start|ready|failed|script|left|isolated-error)&/.exec(incoming.url)
             if (match) {
+                const [, page, event] = match
+                if (event === "start") {
+                    busy()
+                    if (pending.has(page) || pending.size >= 256) {return}
+                    pending.set(page, now() + startupLimit)
+                    outgoing.once("close", () => {
+                        if (!outgoing.writableFinished || outgoing.statusCode !== 204) {pending.delete(page)}
+                    })
+                    return
+                }
                 outgoing.once("finish", () => {
-                    if (outgoing.statusCode === 204) {pending.delete(match[1])}
+                    if (outgoing.statusCode === 204) {pending.delete(page)}
                 })
             }
         }
@@ -113,10 +124,10 @@ export const releases = ({work, port, playback, log, killGroup, save, protectedP
             process.kill(process.pid, "SIGTERM")
         })
         const deadline = Date.now() + 90000
-        const ready = async () => await probe(internal, "/", "text/html")
+        const ready = async () => (!version || await probe(internal, `/__jackdaw/${version}/index.html`, "text/html", true))
+            && await probe(internal, "/", "text/html")
             && await probe(internal, "/src/main.ts", "javascript")
             && await probe(internal, "/wasm-engine/wasm/engine.wasm", "application/wasm")
-            && (!version || await probe(internal, `/__jackdaw/${version}/index.html`, "text/html"))
         while (!state.closed && !target.exited && Date.now() < deadline) {
             if (await ready().catch(error => {
                 if (error.cause?.code !== "ECONNREFUSED") {
@@ -126,6 +137,7 @@ export const releases = ({work, port, playback, log, killGroup, save, protectedP
                 return false
             })) {
                 const limit = Date.now() + startupLimit
+                if (state.active?.startups.busy()) {log(`Waiting for Studio startup before serving ${slot}`)}
                 while (!state.closed && !target.exited && (protectedPlayback() ||
                     (Date.now() < limit && state.active?.startups.busy()))) {await delay(500)}
                 if (state.closed || target.exited) {break}
@@ -142,6 +154,7 @@ export const releases = ({work, port, playback, log, killGroup, save, protectedP
             if (target.failed) {break}
             await delay(500)
         }
+        if (!state.closed && !target.exited && !target.failed) {log(`Readiness timed out for ${slot} version ${version}`)}
         await stop(target)
         state.candidate = null
         return false

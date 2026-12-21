@@ -23,13 +23,22 @@ test("promotion waits for each validated terminal beacon", () => {
         const headers = {"sec-fetch-site": "same-origin"}
         window.track({method: "POST", headers, url: `/__jackdaw-boot?${id}&${event}&20&none`}, outgoing)
         outgoing.emit("finish")
+        outgoing.writableFinished = true
+        outgoing.emit("close")
     }
+    report(4, "start", 400)
     report(1, "ready")
     report(2, "module")
     report(2, "ready", 400)
     report(3, "left")
     assert.equal(window.busy(), true)
     report(2, "failed")
+    assert.equal(window.busy(), false)
+    open(window, 5)
+    report(6, "start")
+    report(5, "ready")
+    assert.equal(window.busy(), true)
+    report(6, "ready")
     assert.equal(window.busy(), false)
 })
 
