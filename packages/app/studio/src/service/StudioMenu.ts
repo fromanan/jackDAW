@@ -219,6 +219,8 @@ export const populateStudioMenu = (service: StudioService) => {
                         })))
                     }),
                     createDebugMenu(service),
+                    MenuItem.default({label: "Reload diagnostics...", hidden: !import.meta.env.DEV})
+                        .setTriggerProcedure(() => {void DevHot.diagnostics().catch(console.error)}),
                     ...DevHot.controls.map(([target, label]) => MenuItem.default({
                         label, hidden: !import.meta.env.DEV, selectable: DevReload.canRequest()
                     }).setTriggerProcedure(() => DevHot.request(target))),

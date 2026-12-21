@@ -175,7 +175,8 @@ const takeRequest = () => {
     return request.id ?? "unnamed"
 }
 
-const classify = paths => {
+const classify = changed => {
+    const paths = changed.filter(path => !/^(?:plans|docs|scripts\/mcp)\/|\.(?:test|spec)\.tsx?$|^README\.md$/.test(path))
     if (paths.some(path => path === "package-lock.json" || path.endsWith("package.json"))) {return "install"}
     if (paths.some(path => !path.startsWith("packages/app/studio/"))) {return "build"}
     return paths.length > 0 ? "studio" : "none"

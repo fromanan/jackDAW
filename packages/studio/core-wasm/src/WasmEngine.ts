@@ -4,7 +4,7 @@
 // construction, and wires the offline render variant. `ensureReady` compiles the modules + registers the
 // processor module once. The WASM engine is the DEFAULT; localStorage only records an explicit opt-out.
 // Every engine (re)boot re-reads it, so the existing restart machinery swaps engines without a page reload.
-import {Exec, MutableObservableOption, Terminable} from "@opendaw/lib-std"
+import {Exec, Provider, MutableObservableOption, Terminable} from "@opendaw/lib-std"
 import {Communicator, Messenger, Promises} from "@opendaw/lib-runtime"
 import {Synchronization, SyncSource, UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
@@ -37,16 +37,24 @@ export namespace WasmEngine {
     const history = new UpdateHistory()
     const processor = {name: WASM_ENGINE_PROCESSOR_NAME}
 
-    export const prepareReload = async (context: BaseAudioContext): Promise<Exec> => {
+    export const prepareReload = async (context: BaseAudioContext, changed: ReadonlySet<string> = new Set()): Promise<Provider<Exec>> => {
         const {wasmUrl, extraDevices, processorUrl} = config.unwrap("WasmEngine.install")
-        const name = "dev-" + crypto.randomUUID()
+        const previous = modules.unwrap("active modules")
+        const oldProcessor = {...processor}
+        const oldName = processor.name
+        const name = changed.size === 0 || changed.has("wasm-processor.js") ? "dev-" + crypto.randomUUID() : oldName
         const url = new URL(processorUrl, location.href)
         url.searchParams.set("opendawProcessor", name)
-        const compiled = await loadEngineModules(wasmUrl, extraDevices)
-        await context.audioWorklet.addModule(url.href)
+        const compiled = await loadEngineModules(wasmUrl, extraDevices,
+            changed.size === 0 ? undefined : {modules: previous, changed})
+        if (name !== oldName) {await context.audioWorklet.addModule(url.href)}
         return () => {
             processor.name = name
             modules.wrap(compiled)
+            return () => {
+                Object.assign(processor, oldProcessor)
+                modules.wrap(previous)
+            }
         }
     }
 
