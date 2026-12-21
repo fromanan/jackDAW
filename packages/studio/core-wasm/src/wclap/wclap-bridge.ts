@@ -429,9 +429,9 @@ export class WclapBridges {
         plugin.loading = true
         this.#host.sendStatus(plugin.uuid, {state: "loading", message: "", inputs: []})
         const load = this.#module(url)
-            .then(({module}) => this.#instantiate(plugin, module, generation))
+            .then(({module, bundle}) => this.#instantiate(plugin, module, bundle, generation))
             .then(loaded => {
-                if (plugin.generation !== generation) {return}
+                if (isNull(loaded) || plugin.generation !== generation) {return}
                 plugin.loaded = loaded
                 plugin.loading = false
                 this.#publishParams(plugin, loaded)
@@ -619,11 +619,12 @@ export class WclapBridges {
         }
     }
 
-    async #instantiate(plugin: Plugin, module: WebAssembly.Module, generation: number): Promise<Loaded> {
-        const bundle = (await this.#module(plugin.url)).bundle
+    async #instantiate(plugin: Plugin, module: WebAssembly.Module, bundle: WclapBundle, generation: number): Promise<Nullable<Loaded>> {
+        if (plugin.generation !== generation) {return null}
         const holder: { loaded: Nullable<Loaded> } = {loaded: null}
         const log = (line: string): void => {if (isNotNull(holder.loaded)) {this.#log(plugin, holder.loaded, line)}}
         const {memory, table, malloc, entry} = await this.#boot(module, bundle, plugin.clapId, log)
+        if (plugin.generation !== generation) {return null}
         const loaded = this.#emptyLoaded(memory, table, malloc)
         holder.loaded = loaded
         const host = this.#createHost(plugin, loaded)

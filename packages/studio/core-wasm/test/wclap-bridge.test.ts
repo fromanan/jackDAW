@@ -189,6 +189,22 @@ describe("wclap bridge", () => {
         expect(settled()).toBeLessThan(0.05)
     })
 
+    it("skips WASM instantiation when the final handle is released before compilation finishes", async () => {
+        const host = createHost(audioPortsBundle)
+        const instantiate = vi.spyOn(WebAssembly, "instantiate")
+        try {
+            const handle = load(host, "test.audio-ports.out1x1", "audio-ports")
+            host.imports.host_wclap_release(handle)
+            await Promise.all(host.loads)
+            expect(instantiate).not.toHaveBeenCalled()
+            const replacement = load(host, "test.audio-ports.out1x1", "audio-ports")
+            await ready(host, replacement)
+            expect(instantiate).toHaveBeenCalledTimes(1)
+        } finally {
+            instantiate.mockRestore()
+        }
+    })
+
     it("reuses automation slots across blocks and takes the last write per parameter", async () => {
         const host = createHost()
         const handle = load(host)
