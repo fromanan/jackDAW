@@ -101,6 +101,17 @@ export class RecordingSession {
         const project = this.#project
         const {captureDevices, engine} = project
         const terminator = new Terminator()
+        terminator.own(engine.acquireDirectPlayback())
+        const route = await engine.routing.ready().then(() => engine.worklet.mapOr(worklet =>
+            !worklet.renderHealth?.buffered, false), error => {
+            console.error("Recording could not switch to direct playback", error)
+            return false
+        })
+        if (!route || engine.transportLocked.getValue()) {
+            terminator.terminate()
+            this.#setRecording(false)
+            return Errors.warn("Recording requires a ready direct audio engine.")
+        }
         const captures = captureDevices.filterArmed()
         const layer = project.liveSync.map(sync => sync.createLayer("take"))
         const take = new TakeScope(project.editing, layer, () => layer.ifSome(layer => RoomTake.settle(project, layer)))

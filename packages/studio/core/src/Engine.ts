@@ -24,6 +24,7 @@ export interface TransportLock extends Terminable {
 }
 
 export interface Engine extends Terminable {
+    acquireDirectPlayback?(): Terminable
     play(): void
     stop(): void
     setPosition(position: ppqn): void

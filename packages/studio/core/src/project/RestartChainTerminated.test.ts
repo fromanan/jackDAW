@@ -27,7 +27,7 @@ const createSampleManager = () => ({
     record: () => {}, invalidate: () => {}, remove: () => {}, register: () => Terminable.Empty
 })
 
-const createFakeWorklet = () => {
+const createFakeWorklet = (routing = false, buffered = false) => {
     const listeners = new Map<string, Set<(event: unknown) => void>>()
     return {
         playbackTimestamp: new DefaultObservableValue(0),
@@ -44,7 +44,12 @@ const createFakeWorklet = () => {
         recordingStart: new MutableObservableOption(),
         subscribeTransportAnchors: () => Terminable.Empty,
         preferences: {update: () => {}, subscribeAll: () => Terminable.Empty},
-        context: {destination: {}},
+        renderHealth: {buffered},
+        setPosition(value: number) {this.position.setValue(value)},
+        play() {this.isPlaying.setValue(true)},
+        prepareRecordingState() {this.isRecording.setValue(true)},
+        stopRecording() {this.isRecording.setValue(false)},
+        context: {destination: {}, state: "running"},
         addEventListener: (type: string, listener: (event: unknown) => void) => {
             if (!listeners.has(type)) {listeners.set(type, new Set())}
             listeners.get(type)?.add(listener)
@@ -54,18 +59,18 @@ const createFakeWorklet = () => {
         },
         dispatch: (type: string, event: unknown) => listeners.get(type)?.forEach(listener => listener(event)),
         connect: () => {},
-        isReady: () => new Promise(() => {}),
+        isReady: () => routing ? Promise.resolve() : new Promise(() => {}),
         terminate: () => {}
     }
 }
 
 type FakeWorklet = ReturnType<typeof createFakeWorklet>
 
-const createEnv = (worklets: Array<FakeWorklet>): ProjectEnv => ({
+const createEnv = (worklets: Array<FakeWorklet>, routing = false): ProjectEnv => ({
     audioContext: undefined,
     audioWorklets: {
-        createEngine: () => {
-            const worklet = createFakeWorklet()
+        createEngine: ({project}: {project: import("./Project").Project}) => {
+            const worklet = createFakeWorklet(routing, project.engine.routing.select(routing))
             worklets.push(worklet)
             return worklet
         }
@@ -199,4 +204,32 @@ describe("Engine that cannot start (live errors 1240 to 1264, 1310 to 1315)", ()
         expect(worklets.length).toBe(2)
         project.terminate()
     })
+})
+
+it("switches for a take, keeps direct for a monitor and returns to buffering after stop", async () => {
+    const {Project} = await import("./Project")
+    const worklets: Array<FakeWorklet> = []
+    const project = Project.fromSkeleton(createEnv(worklets, true),
+        ProjectSkeleton.empty({createDefaultUser: true, createOutputMaximizer: false}))
+    project.startAudioWorklet({unload: async () => true, load: () => {}}, {})
+    expect(worklets[0].renderHealth.buffered).toBe(true)
+    worklets[0].position.setValue(1920)
+    await project.recordingSession.start(false)
+    expect(worklets).toHaveLength(2)
+    expect(worklets[1].renderHealth.buffered).toBe(false)
+    expect(worklets[1].isRecording.getValue()).toBe(true)
+    expect(worklets[1].position.getValue()).toBe(1920)
+    const monitor = project.engine.acquireDirectPlayback()
+    worklets[1].isPlaying.setValue(true)
+    project.stopRecording()
+    await project.engine.routing.ready()
+    expect(worklets).toHaveLength(2)
+    monitor.terminate()
+    await project.engine.routing.ready()
+    expect(worklets).toHaveLength(2)
+    worklets[1].isPlaying.setValue(false)
+    await project.engine.routing.ready()
+    expect(worklets).toHaveLength(3)
+    expect(worklets[2].renderHealth.buffered).toBe(true)
+    project.terminate()
 })

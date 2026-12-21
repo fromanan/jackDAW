@@ -1,5 +1,6 @@
 import {describe, expect, it} from "vitest"
 import {DefaultObservableValue, isDefined, Terminable} from "@opendaw/lib-std"
+import {PlaybackRouting} from "../PlaybackRouting"
 import type {Project} from "../project"
 
 if (!isDefined(Reflect.get(globalThis, "AudioWorkletNode"))) {
@@ -31,13 +32,19 @@ describe("RecordingSession with a failing capture", () => {
             prepareRecording: () => new Promise<void>((_, reject) => setTimeout(() => reject(reason), index * 10))
         }))
         const project = {
-            engine: {transportLocked: new DefaultObservableValue(false)},
+            engine: {
+                transportLocked: new DefaultObservableValue(false),
+                routing: new PlaybackRouting(),
+                acquireDirectPlayback() {return this.routing.acquire()},
+                worklet: Option.wrap({renderHealth: {buffered: false}})
+            },
             captureDevices: {filterArmed: () => captures},
             liveSync: Option.None,
             editing: {}
         }
         const session = new RecordingSession(project as unknown as Project)
         const outcome = await session.start(false).then(() => "started", reason => reason)
+        expect(project.engine.routing.direct).toBe(false)
         return {outcome, session}
     }
     // #579: an abort (reported already) must not hide another capture's refusal

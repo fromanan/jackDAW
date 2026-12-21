@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest"
-import {UUID} from "@opendaw/lib-std"
+import {Terminable, UUID} from "@opendaw/lib-std"
 import type {Engine} from "../../Engine"
 import {BrowserMonitor} from "./BrowserMonitor"
 
@@ -39,13 +39,18 @@ const setup = () => {
         createChannelMerger: () => createNode("merger")
     }
     const registered: Array<AudioNode> = []
+    const active = {count: 0}
     const engine = {
+        acquireDirectPlayback: () => {
+            active.count++
+            return Terminable.create(() => {active.count--})
+        },
         registerMonitoringSource: (_uuid: UUID.Bytes, node: AudioNode) => registered.push(node),
         unregisterMonitoringSource: () => {}
     }
     const monitor = new BrowserMonitor(context as unknown as AudioContext, engine as unknown as Engine, UUID.generate())
     const [input, left, right] = gains
-    return {monitor, input, left, right, registered}
+    return {monitor, input, left, right, registered, active}
 }
 
 describe("BrowserMonitor", () => {
@@ -67,7 +72,7 @@ describe("BrowserMonitor", () => {
     })
     // #578: direct monitoring hears the same mixdown as the take and effects monitoring
     it("feeds direct monitoring from the monitoring mixdown", () => {
-        const {monitor, input, registered} = setup()
+        const {monitor, input, registered, active} = setup()
         const sourceNode = createNode("source")
         const monitorMixdown = createNode("mixdown")
         monitor.bind({
@@ -75,11 +80,19 @@ describe("BrowserMonitor", () => {
             monitorMixdown: monitorMixdown as unknown as AudioNode,
             channelCount: 1
         })
+        expect(active.count).toBe(0)
         monitor.mode = "direct"
+        expect(active.count).toBe(1)
         expect(monitorMixdown.targets).toEqual([input])
         expect(sourceNode.targets).toEqual([])
         monitor.mode = "effects"
         expect(monitorMixdown.targets).toEqual([])
         expect(registered).toEqual([monitorMixdown])
+        expect(active.count).toBe(1)
+        monitor.mode = "off"
+        expect(active.count).toBe(0)
+        monitor.mode = "direct"
+        monitor.terminate()
+        expect(active.count).toBe(0)
     })
 })

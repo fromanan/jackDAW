@@ -1,4 +1,4 @@
-import {isDefined, Nullable, Option, RuntimeNotifier, UUID} from "@opendaw/lib-std"
+import {isDefined, Nullable, Option, RuntimeNotifier, Terminable, UUID} from "@opendaw/lib-std"
 import {dbToGain} from "@opendaw/lib-dsp"
 import type {Engine} from "../../Engine"
 import {MonitoringMode, MonitorPort} from "../MonitorPort"
@@ -21,6 +21,7 @@ export class BrowserMonitor implements MonitorPort {
     readonly #merger: ChannelMergerNode
     readonly #panNode: StereoPannerNode
 
+    #direct: Terminable = Terminable.Empty
     #mode: MonitoringMode = "off"
     #volumeDb: number = 0.0
     #pan: number = 0.0
@@ -132,6 +133,7 @@ export class BrowserMonitor implements MonitorPort {
     }
 
     terminate(): void {
+        this.unbind()
         if (isDefined(this.#audioElement)) {
             this.#audioElement.pause()
             this.#audioElement.srcObject = null
@@ -154,6 +156,7 @@ export class BrowserMonitor implements MonitorPort {
 
     #connect(): void {
         if (!isDefined(this.#chain)) {return}
+        if (this.#mode !== "off") {this.#direct = this.#engine.acquireDirectPlayback?.() ?? Terminable.Empty}
         const {monitorMixdown, channelCount} = this.#chain
         switch (this.#mode) {
             case "off":
@@ -170,6 +173,8 @@ export class BrowserMonitor implements MonitorPort {
     }
 
     #disconnect(): void {
+        this.#direct.terminate()
+        this.#direct = Terminable.Empty
         if (!isDefined(this.#chain)) {return}
         switch (this.#mode) {
             case "off":

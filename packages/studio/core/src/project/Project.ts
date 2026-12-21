@@ -376,13 +376,29 @@ export class Project implements BoxAdaptersContext, Terminable, TerminableOwner 
         const eventTypes = ["error", "processorerror", EngineFacade.RestartEvent]
         eventTypes.forEach(type => worklet.addEventListener(type, handler))
         lifecycle.own(Terminable.create(() => eventTypes.forEach(type => worklet.removeEventListener(type, handler))))
+        if (this.engine.routing.supported) {
+            lifecycle.own(this.engine.routing.bind(worklet.renderHealth.buffered, async () => {
+                if (this.#terminated || !this.engine.worklet.contains(worklet)) {return}
+                const playing = this.engine.isPlaying.getValue()
+                const position = this.engine.position.getValue()
+                await handler(new Event(EngineFacade.RestartEvent))
+                const next = this.engine.worklet.unwrap("playback route")
+                const ready = Promise.withResolvers<void>()
+                const timeout = setTimeout(() => ready.reject(new Error("Audio route did not become ready")), 15000)
+                next.isReady().then(ready.resolve, ready.reject)
+                await ready.promise.finally(() => clearTimeout(timeout))
+                if (this.#terminated || !this.engine.worklet.contains(next)) {return}
+                next.setPosition(position)
+                if (playing) {this.engine.play()}
+            }))
+        }
         worklet.connect(worklet.context.destination, 0)
         this.engine.setWorklet(worklet)
         worklet.isReady().then(() => {
             if (!this.engine.worklet.contains(worklet)) {return}
             ready = true
             this.audioUnitFreeze.replay(worklet)
-        })
+        }).catch(error => console.error("Audio engine initialization failed", error))
         return worklet
     }
 

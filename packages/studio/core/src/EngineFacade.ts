@@ -33,6 +33,7 @@ import {
     WclapPluginInfo,
     WclapStatus
 } from "@opendaw/studio-adapters"
+import {PlaybackRouting} from "./PlaybackRouting"
 import {AudioContexts} from "./AudioContexts"
 import {Engine, RecordingStart, RecordingStop, TransportLock} from "./Engine"
 import {EngineWorklet} from "./EngineWorklet"
@@ -41,6 +42,7 @@ import {Project} from "./project"
 import {Preferences} from "@opendaw/lib-fusion"
 
 export class EngineFacade implements Engine {
+    readonly routing = new PlaybackRouting()
     static readonly RestartEvent = "restart-audio-engine"
     readonly #terminator: Terminator = new Terminator()
     readonly #lifecycle: Terminator = this.#terminator.own(new Terminator())
@@ -70,7 +72,13 @@ export class EngineFacade implements Engine {
     constructor() {
         this.#preferencesFacade = Preferences.facade("engine-preferences", EngineSettingsSchema)
         this.#monitoringSources = UUID.newSet<MonitoringSource>(source => source.uuid)
+        const update = () => this.routing.busy(this.#isPlaying.getValue() || this.#isRecording.getValue()
+            || this.#isCountingIn.getValue() || this.#transportLocked.getValue())
+        this.#terminator.ownAll(this.#isPlaying.subscribe(update), this.#isRecording.subscribe(update),
+            this.#isCountingIn.subscribe(update), this.#transportLocked.subscribe(update))
     }
+
+    acquireDirectPlayback(): Terminable {return this.routing.acquire()}
 
     setWorklet(worklet: EngineWorklet) {
         this.#worklet = Option.wrap(worklet)
