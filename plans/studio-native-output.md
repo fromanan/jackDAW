@@ -31,3 +31,25 @@ Repeat the HyperX test above using the same packaged modules, project and contro
 | 40 | 39.66 | 15.66 | 35.61 / 31.02 | 0 / 0 |
 
 The queue mean measures time from the end of block rendering to consumption by CPAL. Adding the driver estimate gives a software estimate only. The muted test cannot detect hardware dropouts or measure physical output latency.
+
+## WASAPI Exclusive on Windows
+
+Build and pack the matching native host, start it with serve, stop Studio playback, then choose Audio Backend → WASAPI Exclusive and the physical output. Switch to Browser Audio to release it. This mode can interrupt other apps. It leaves Windows defaults unchanged. A busy endpoint, disabled exclusive access or unsupported stereo PCM16 format at the project rate can prevent startup. Shared WASAPI and ASIO remain separate choices.
+
+The 8, 20 and 40 ms Studio profiles request exclusive periods of 4, 5 and 6 ms. The endpoint minimum and alignment can increase these. The render thread opens the selected endpoint by ID and waits on its event. It primes with silence and submits full buffers. Before filling each buffer it predicts how many new 128-frame blocks the next buffer will need, allowing for the partially consumed block. The profiles add zero, one or two spare blocks. Recovery adds bounded headroom after starvation.
+
+Output details shows queue residence, mean offset of new blocks inside the device buffer, clock lead and the separately reported WASAPI stream latency. Estimate time from a completed DSP block to device playback by adding the first three. Stream latency overlaps clock lead. The estimate excludes control delivery, rendering, input, headset processing and acoustic delay. A clock gap means the device cursor passed the submitted frame count. A long interval exceeds 1.5 device periods. These counters cannot count physical dropouts.
+
+Test the minimum and aligned period calculations, block layouts and recovery with cargo test --locked --release --features asio. Verify that selecting the HyperX at 48 kHz, starting playback, editing volume and stopping advances the revision and rewinds the transport. Restore Browser Audio and verify the endpoint is released. Run the muted Radar and Apparat test for 200 edits per profile, separating the three-second warm-up from playback.
+
+### HyperX Cloud III at 48 kHz
+
+A trial at the 3 ms minimum had one queue underrun and two missed deadlines in 52.57 seconds under load. The fastest profile therefore requests 4 ms. The final host completed all 200 mixer edits on each run. Every profile reported zero queue underruns, missed deadlines, clock gaps and driver errors, including warm-up. The following interval counts exclude warm-up. The respective warm-up counts were 8, 1 and 1.
+
+| Profile ms | Frames | Seconds | Queue ms | Offset ms | Clock lead ms | Estimated ms | Long intervals |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 8 | 192 | 42.75 | 3.76 | 1.33 | 3.80 | 8.89 | 76 |
+| 20 | 240 | 30.10 | 7.42 | 2.33 | 4.91 | 14.67 | 0 |
+| 40 | 288 | 29.47 | 11.05 | 2.67 | 5.93 | 19.64 | 0 |
+
+These are means from a muted native host. The 8 ms profile has the lowest mean and more scheduling jitter. The 20 ms profile provides more headroom. A hardware loopback check is needed to establish physical latency.

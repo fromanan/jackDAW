@@ -1,3 +1,5 @@
+#[cfg(windows)]
+pub mod exclusive;
 use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
     FromSample, SampleFormat, SizedSample, StreamConfig,
@@ -15,6 +17,10 @@ pub const FRAMES: usize = 128;
 pub type Block = [f32; FRAMES * 2];
 #[derive(Default)]
 pub struct Stats {
+    pub stream_us: AtomicU64,
+    pub next_blocks: AtomicU64,
+    pub offset_frames: AtomicU64,
+    pub clock_gaps: AtomicU64,
     pub callbacks: AtomicU64,
     pub callback_frames: AtomicU64,
     pub frames: AtomicU64,
@@ -187,5 +193,40 @@ mod tests {
         adapter.fill(&mut out, 3);
         adapter.fill(&mut out, 3);
         assert_eq!(&out[93..99], &[0.25, 0.0, 0.0, 0.5, 0.0, 0.0]);
+    }
+}
+#[cfg(windows)]
+pub mod scheduling {
+    use std::ffi::c_void;
+    #[link(name = "avrt")]
+    extern "system" {
+        fn AvSetMmThreadCharacteristicsW(name: *const u16, index: *mut u32) -> *mut c_void;
+        fn AvRevertMmThreadCharacteristics(task: *mut c_void) -> i32;
+    }
+    pub struct AudioTask(*mut c_void);
+    impl AudioTask {
+        pub fn enter() -> Option<Self> {
+            let name: Vec<u16> = "Pro Audio\0".encode_utf16().collect();
+            let mut index = 0;
+            let task = unsafe { AvSetMmThreadCharacteristicsW(name.as_ptr(), &mut index) };
+            if task.is_null() {
+                eprintln!(
+                    "Audio scheduling unavailable: {}",
+                    std::io::Error::last_os_error()
+                );
+                return None;
+            }
+            Some(Self(task))
+        }
+    }
+    impl Drop for AudioTask {
+        fn drop(&mut self) {
+            if unsafe { AvRevertMmThreadCharacteristics(self.0) } == 0 {
+                eprintln!(
+                    "Audio scheduling cleanup failed: {}",
+                    std::io::Error::last_os_error()
+                );
+            }
+        }
     }
 }

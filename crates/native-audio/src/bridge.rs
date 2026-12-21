@@ -44,7 +44,7 @@ fn authorize(
 fn session(ws: &mut WebSocket<TcpStream>, mute: bool) -> Result<()> {
     let request = ws.read()?.into_text()?;
     let backend = match request.as_str() {
-        "WASAPI" => "wasapi",
+        "WASAPI" | "WASAPI Exclusive" => "wasapi",
         "ASIO" => "asio",
         _ => return Err("Unknown audio backend".into()),
     };
@@ -103,7 +103,7 @@ fn session(ws: &mut WebSocket<TcpStream>, mute: bool) -> Result<()> {
         plugin_host::spawn(rate, ms, packets, metrics.clone(), stats.clone())?;
     let meters = Arc::new([const { AtomicU64::new(0) }; 4]);
     let meter = meters.clone();
-    let _stream = start(device, rate, rate * ms / 1000, stats.clone(), move |out| {
+    let render = move |out: &mut jackdaw_native_audio::Block| {
         out.fill(0.0);
         if let Some((position, tempo, playing)) = player.pull(out) {
             meter[0].store(position.to_bits(), Relaxed);
@@ -116,7 +116,31 @@ fn session(ws: &mut WebSocket<TcpStream>, mute: bool) -> Result<()> {
                 out.fill(0.0)
             }
         }
-    })?;
+    };
+    let _stream: Box<dyn std::any::Any> = if request == "WASAPI Exclusive" {
+        #[cfg(windows)]
+        {
+            Box::new(jackdaw_native_audio::exclusive::start(
+                device.id()?.1,
+                rate,
+                ms,
+                stats.clone(),
+                render,
+            )?)
+        }
+        #[cfg(not(windows))]
+        {
+            return Err("WASAPI Exclusive requires Windows".into());
+        }
+    } else {
+        Box::new(start(
+            device,
+            rate,
+            rate * ms / 1000,
+            stats.clone(),
+            render,
+        )?)
+    };
     ws.send(Message::text(r#"{"type":"ready"}"#))?;
     let mut last = Instant::now();
     let mut previous = 0;
@@ -161,6 +185,7 @@ fn session(ws: &mut WebSocket<TcpStream>, mute: bool) -> Result<()> {
         let report = json!({"type":"stats","underruns":metrics.underruns.load(Relaxed),"blocks":metrics.blocks.load(Relaxed),"queueUs":metrics.dwell.load(Relaxed),"dspNs":metrics.render.load(Relaxed),"samples":metrics.samples.load(Relaxed),"revisions":metrics.revisions.load(Relaxed),"position":f64::from_bits(meters[0].load(Relaxed)),
             "playing":meters[1].load(Relaxed)!=0,"tempo":f32::from_bits(meters[2].load(Relaxed) as u32),
             "active":meters[3].load(Relaxed),"driverErrors":stats.errors.load(Relaxed),
+            "offsetFrames":stats.offset_frames.load(Relaxed),"periodFrames":stats.callback_frames.load(Relaxed),"streamUs":stats.stream_us.load(Relaxed),"clockGaps":stats.clock_gaps.load(Relaxed),
             "playbackUs":stats.playback_us.load(Relaxed),"timestamps":stats.timestamps.load(Relaxed),
             "late":stats.late.load(Relaxed),"intervals":stats.gaps.load(Relaxed),
             "callbacks":callbacks,"frames":stats.frames.load(Relaxed),"renderNs":stats.render_ns.load(Relaxed)});

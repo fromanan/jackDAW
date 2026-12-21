@@ -8,9 +8,10 @@ import {AudioHealth} from "./AudioHealth"
 import {NativeProject} from "@opendaw/studio-core-wasm"
 
 export namespace NativeOutput {
-    type Backend = "WASAPI" | "ASIO"
+    type Backend = "WASAPI" | "WASAPI Exclusive" | "ASIO"
     type Device = {label: string, rate: number}
     type Stats = {
+        periodFrames: number, offsetFrames: number, streamUs: number, clockGaps: number,
         blocks: number, dspNs: number, queueUs: number, samples: number, revisions: number, underruns: number
         type: "stats", position: number, playing: boolean, tempo: number, late: number, intervals: number,
         driverErrors: number, playbackUs: number, timestamps: number, active: number, renderNs: number, callbacks: number
@@ -75,7 +76,10 @@ export namespace NativeOutput {
                         .filter(choice => reply.devices[choice.value].rate === audioContext.sampleRate)
                     if (choices.length === 0) {return fail("No stereo outputs match the Studio sample rate.")}
                     const selected = await Dialogs.select({headline: backend + " output", choices, okText: "Connect",
-                        message: "Choose a project output. Only devices matching the current sample rate are shown."})
+                        message: backend === "WASAPI Exclusive"
+                            ? "Takes exclusive control of this output until disconnected. Other apps may go silent. " +
+                            "The 8, 20 and 40 ms profiles request 4, 5 and 6 ms respectively, subject to driver limits."
+                            : "Choose a project output. Only devices matching the current sample rate are shown."})
                     if (state.session !== session) {return}
                     if (selected.isEmpty()) {return browser()}
                     const index = selected.unwrap("output device")
@@ -123,7 +127,12 @@ export namespace NativeOutput {
                 route.transport?.update(reply.position, reply.playing, reply.tempo)
                 const delay = reply.timestamps > 0 ? (reply.playbackUs / reply.timestamps / 1000).toFixed(2) + " ms" : "N/A"
                 const render = reply.renderNs / Math.max(1, reply.callbacks) / 1e6
-                state.details = state.details.split("\n")[0] + "\nDriver estimate " + delay +
+                const offset = reply.offsetFrames * 1000 / Math.max(1, reply.blocks) / audioContext.sampleRate
+                const timing = backend === "WASAPI Exclusive"
+                    ? "Endpoint clock lead " + delay + " · Stream latency " + (reply.streamUs / 1000).toFixed(2) +
+                    " ms · Clock gaps " + reply.clockGaps + "\nMean block offset " + offset.toFixed(2) + " ms"
+                    : "Driver estimate " + delay
+                state.details = state.details.split("\n")[0] + "\n" + timing + " · " + (reply.periodFrames ?? "N/A") + " frames" +
                     " · Mean render " + render.toFixed(3) + " ms\nDriver errors " + reply.driverErrors +
                     " · Late callbacks " + reply.late + " · Long intervals " + reply.intervals +
                     "\nQueue " + (reply.queueUs / Math.max(1, reply.blocks) / 1000).toFixed(2) + " ms · Underruns " + reply.underruns +
@@ -142,6 +151,8 @@ export namespace NativeOutput {
             parent.addMenuItem(
                 MenuItem.default({selectable, label: label("Browser Audio")}).setTriggerProcedure(browser),
                 MenuItem.default({selectable, label: label("WASAPI")}).setTriggerProcedure(() => connect("WASAPI")),
+                MenuItem.default({selectable, label: label("WASAPI Exclusive")})
+                    .setTriggerProcedure(() => connect("WASAPI Exclusive")),
                 MenuItem.default({selectable, label: label("ASIO")}).setTriggerProcedure(() => connect("ASIO")),
                 MenuItem.default({label: "Output details...", separatorBefore: true}).setTriggerProcedure(() =>
                     Dialogs.info({headline: state.label, message: state.details || "Project audio uses the browser output."})))

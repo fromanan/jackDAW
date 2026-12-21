@@ -51,8 +51,25 @@ fn target_blocks(frames: usize, ms: u32, underruns: u64, capacity: usize) -> usi
     };
     (frames.div_ceil(FRAMES) + reserve + underruns.min(4) as usize).clamp(2, capacity)
 }
+fn exclusive_target(next: usize, ms: u32, underruns: u64, capacity: usize) -> usize {
+    let reserve = match ms {
+        8 => 0,
+        20 => 1,
+        _ => 2,
+    };
+    (next + reserve + underruns.min(4) as usize).clamp(1, capacity)
+}
 impl Worker {
     fn target(&self) -> usize {
+        let next = self.stats.next_blocks.load(Relaxed);
+        if next > 0 {
+            return exclusive_target(
+                next as usize,
+                self.ms,
+                self.metrics.underruns.load(Relaxed),
+                self.queue.capacity(),
+            );
+        }
         target_blocks(
             self.stats.callback_frames.load(Relaxed) as usize,
             self.ms,
@@ -181,7 +198,7 @@ fn run(
     let function =
         v8::Local::<v8::Function>::try_from(value).map_err(|_| "Missing DSP function")?;
     #[cfg(windows)]
-    let _priority = scheduling::AudioTask::enter();
+    let _priority = jackdaw_native_audio::scheduling::AudioTask::enter();
     let mut startup = std::iter::once(fs::read(dir.join("runtime.bin"))?).chain(packets);
     let mut primed = false;
     let mut warm = 0;
@@ -265,45 +282,15 @@ fn run(
     Ok(())
 }
 
-#[cfg(windows)]
-mod scheduling {
-    use std::ffi::c_void;
-    #[link(name = "avrt")]
-    extern "system" {
-        fn AvSetMmThreadCharacteristicsW(name: *const u16, index: *mut u32) -> *mut c_void;
-        fn AvRevertMmThreadCharacteristics(task: *mut c_void) -> i32;
-    }
-    pub struct AudioTask(*mut c_void);
-    impl AudioTask {
-        pub fn enter() -> Option<Self> {
-            let name: Vec<u16> = "Pro Audio\0".encode_utf16().collect();
-            let mut index = 0;
-            let task = unsafe { AvSetMmThreadCharacteristicsW(name.as_ptr(), &mut index) };
-            if task.is_null() {
-                eprintln!(
-                    "Audio scheduling unavailable: {}",
-                    std::io::Error::last_os_error()
-                );
-                return None;
-            }
-            Some(Self(task))
-        }
-    }
-    impl Drop for AudioTask {
-        fn drop(&mut self) {
-            if unsafe { AvRevertMmThreadCharacteristics(self.0) } == 0 {
-                eprintln!(
-                    "Audio scheduling cleanup failed: {}",
-                    std::io::Error::last_os_error()
-                );
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::target_blocks;
+    use super::{exclusive_target, target_blocks};
+    #[test]
+    fn exclusive_reserve_increases_after_starvation() {
+        assert_eq!(exclusive_target(1, 8, 0, 16), 1);
+        assert_eq!(exclusive_target(1, 8, 1, 16), 2);
+        assert_eq!(exclusive_target(2, 20, 0, 16), 3);
+    }
     #[test]
     fn startup_and_recovery_are_bounded() {
         assert_eq!(target_blocks(0, 8, 0, 16), 16);

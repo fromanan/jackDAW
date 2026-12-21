@@ -913,6 +913,7 @@ dependencies = [
  "tungstenite",
  "v8",
  "wasmtime",
+ "windows",
 ]
 
 [[package]]
