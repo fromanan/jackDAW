@@ -1,3 +1,4 @@
+import {ProjectPosition} from "@/service/ProjectPosition"
 import css from "./ContentEditor.sass?inline"
 import {Lifecycle, Option, Terminator, ValueMapping} from "@opendaw/lib-std"
 import {createElement, Frag, replaceChildren} from "@opendaw/lib-jsx"
@@ -209,12 +210,11 @@ export const ContentEditor = ({lifecycle, service}: Construct) => {
                 updateEditor.request()
             })))
             range.width = contentEditor.clientWidth
-            if (keepRange) {
-                keepRange = false
-                return
-            }
-            owner.ifSome(reader =>
-                range.zoomRange(reader.offset, reader.offset + reader.loopDuration + PPQN.Bar, 16))
+            owner.ifSome(reader => {
+                if (!keepRange) {range.zoomRange(reader.offset, reader.offset + reader.loopDuration + PPQN.Bar, 16)}
+                ProjectPosition.bindEditor(runtime, service.profile, range)
+            })
+            keepRange = false
         },
         none: () => {
             owner = Option.None

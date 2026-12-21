@@ -23,3 +23,15 @@ it("rejects inverted intervals and malformed box IDs", () => {
     vi.stubGlobal("localStorage", {getItem: () => JSON.stringify({...state, start: 0, tracks: ["invalid"]})})
     expect(ProjectPosition.read("a").success).toBe(false)
 })
+
+it("reads transport and note view state without requiring it on older records", () => {
+    const state = {
+        start: 0, end: 9600, top: 0, host: null, tracks: [], devices: [],
+        playhead: 3840, loop: {from: 960, to: 4800, enabled: true, modified: "version"},
+        clip: UUID.toString(UUID.generate()), editor: {start: 960, end: 2880}, pitch: {height: 14, top: 710}
+    }
+    vi.stubGlobal("localStorage", {getItem: () => JSON.stringify(state)})
+    expect(ProjectPosition.read("project").data).toEqual(state)
+    state.loop.to = 10
+    expect(ProjectPosition.read("project").data?.loop).toBeUndefined()
+})

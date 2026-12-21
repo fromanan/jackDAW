@@ -1,3 +1,4 @@
+import {ProjectPosition} from "@/service/ProjectPosition"
 import css from "./NoteEditor.sass?inline"
 import {Html, ShortcutManager} from "@opendaw/lib-dom"
 import {
@@ -57,11 +58,11 @@ followKey.subscribe(owner => {
     to.setBits(from.bits)
 })
 const tab = new DefaultObservableValue<NoteEditorTab>("basic")
-const pitchPositioner = new PitchPositioner()
 
 export const NoteEditor =
     ({lifecycle, service, menu: {editMenu, viewMenu}, range, snapping, reader}: Construct) => {
-        const {project} = service
+        const {project, profile} = service
+        const pitchPositioner = lifecycle.own(new PitchPositioner())
         const {captureDevices, editing, engine, boxGraph, boxAdapters} = project
         const resolveCapture = (): CaptureMidi => {
             const track = reader.trackBoxAdapter.unwrap("No CaptureMidi available: event owner has no track")
@@ -193,6 +194,8 @@ export const NoteEditor =
                 let init = true
                 let centerNote: int = 60
                 return () => {
+                    if (pitchHeader.clientHeight === 0) {return}
+                    const initial = init
                     if (init) {
                         init = false
                         const {content} = reader
@@ -205,7 +208,10 @@ export const NoteEditor =
                         centerNote = pitchPositioner.centerNote
                     }
                     pitchPositioner.height = pitchHeader.clientHeight
-                    pitchPositioner.centerNote = centerNote
+                    if (!initial || !ProjectPosition.restorePitch(profile, pitchPositioner)) {
+                        pitchPositioner.centerNote = centerNote
+                    }
+                    if (initial) {ProjectPosition.bindPitch(lifecycle, profile, pitchPositioner)}
                 }
             })()))
         const element: HTMLElement = (

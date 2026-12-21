@@ -759,9 +759,11 @@ ${String(detail)}`,
                     }
                 }
                 this.engine.releaseWorklet()
+                range.maxUnits = timelineBox.durationInPulses.getValue() + PPQN.Bar
+                lifeTime.own(project)
+                ProjectPosition.install(lifeTime, profile, range)
                 let skipInitialEditor = WorkspacePreferences.collapsed(PanelType.ContentEditor, false)
                 lifeTime.ownAll(
-                    project,
                     snapping.registerSignatureTrackAdapter(project.timelineBoxAdapter.signatureTrack),
                     TrackGrouping.deselectHiddenTracks(project),
                     userEditingManager.timeline.catchupAndSubscribe(option => {
@@ -773,7 +775,6 @@ ${String(detail)}`,
                     }),
                     timelineBox.durationInPulses.catchupAndSubscribe(owner => range.maxUnits = owner.getValue() + PPQN.Bar)
                 )
-                ProjectPosition.install(lifeTime, profile, range)
                 this.#navigation.onProjectOpened()
                 Promise.all([this.audioModulesReady, this.#projectProfileService.whenAssetsPrepared(profile)]).then(([result]) => {
                     if (!this.#projectProfileService.getValue().contains(profile)) {return}
@@ -781,6 +782,7 @@ ${String(detail)}`,
                     const started = tryCatch(() => project.startAudioWorklet(restart, {}))
                     if (started.status === "failure") {return this.#showAudioEngineFailure("startup", started.error)}
                     this.engine.setWorklet(started.value)
+                    ProjectPosition.attachTransport(lifeTime, profile)
                     markReady(started.value)
                     ArmedCaptures.restore(project)
                     return MidiAccessOnLoad.check(project)

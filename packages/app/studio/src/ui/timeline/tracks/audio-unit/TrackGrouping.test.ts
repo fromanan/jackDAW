@@ -8,6 +8,8 @@ import {ShortcutStorage, ShortcutStore} from "@/service/ShortcutStorage"
 import {GlobalShortcutsFactory} from "@/ui/shortcuts/GlobalShortcuts"
 import {TrackGrouping} from "./TrackGrouping"
 
+vi.mock("@/ui/components/ScrollModel", () => import("../../../../../../../studio/scrollbars/src/ScrollModel"))
+
 vi.hoisted(() => {
     if (Reflect.get(globalThis, "AudioWorkletNode") === undefined) {Reflect.set(globalThis, "AudioWorkletNode", class {})}
 })
@@ -46,6 +48,24 @@ describe("track selection", () => {
         const device = project.boxAdapters.adapterFor(instrument.instrumentBox, Devices.isAny)
         const profile = new ProjectProfile(UUID.generate(), project, ProjectMeta.init("First"), Option.None, true)
         const other = new ProjectProfile(UUID.generate(), await setup(), ProjectMeta.init("Other"), Option.None, true)
+        const {PitchPositioner} = await import("@/ui/timeline/editors/notes/pitch/PitchPositioner")
+        const {NoteClipBox, NoteEventCollectionBox, TrackBox} = await import("@opendaw/studio-boxes")
+        const {TrackType} = await import("@opendaw/studio-adapters")
+        const clip = project.editing.modify(() => {
+            const track = TrackBox.create(project.boxGraph, UUID.generate(), box => {
+                box.type.setValue(TrackType.Notes)
+                box.tracks.refer(first.tracks)
+                box.target.refer(first)
+                box.index.setValue(1)
+            })
+            const events = NoteEventCollectionBox.create(project.boxGraph, UUID.generate())
+            return NoteClipBox.create(project.boxGraph, UUID.generate(), box => {
+                box.clips.refer(track.clips)
+                box.events.refer(events.owners)
+                box.index.setValue(0)
+                box.duration.setValue(960)
+            })
+        }).unwrap("clip")
         const values = new Map<string, string>()
         vi.stubGlobal("localStorage", {
             getItem: (key: string) => values.get(key),
@@ -64,7 +84,32 @@ describe("track selection", () => {
         project.audioUnitSelection.deselectAll()
         project.audioUnitSelection.select(first)
         project.deviceSelection.select(device)
+        project.userEditingManager.timeline.edit(clip)
+        const {loopArea} = project.timelineBox
+        project.editing.modify(() => {
+            loopArea.from.setValue(100)
+            loopArea.to.setValue(800)
+            loopArea.enabled.setValue(true)
+        })
+        const editor = new TimelineRange()
+        editor.maxUnits = 10000
+        ProjectPosition.bindEditor(life, profile, editor)
+        editor.showUnitInterval(100, 450)
+        const pitch = new PitchPositioner()
+        pitch.height = 200
+        ProjectPosition.bindPitch(life, profile, pitch)
+        pitch.noteHeight = 14
+        pitch.position = 710
         life.terminate()
+        const key = "jackdaw.position.v1." + UUID.toString(profile.uuid)
+        const saved = ProjectPosition.read(key)
+        expect(saved.success).toBe(true)
+        values.set(key, JSON.stringify({...saved.data, playhead: 392}))
+        project.userEditingManager.timeline.clear()
+        project.editing.modify(() => loopArea.enabled.setValue(false))
+        editor.showUnitInterval(0, 1000)
+        pitch.position = 0
+        pitch.noteHeight = 8
         ProjectPosition.install(life, other, range)
         range.showUnitInterval(0, 5000)
         ProjectPosition.setScroll(other, 31)
@@ -73,9 +118,23 @@ describe("track selection", () => {
         project.audioUnitSelection.deselectAll()
         project.deviceSelection.deselectAll()
         ProjectPosition.install(life, profile, range)
+        const seek = vi.spyOn(project.engine, "setPosition")
+        ProjectPosition.attachTransport(life, profile)
+        expect(seek).toHaveBeenCalledWith(392)
+        expect(project.engine.isPlaying.getValue()).toBe(false)
+        seek.mockRestore()
         expect(range.unitMin).toBeCloseTo(1200)
         expect(range.unitMax).toBeCloseTo(2400)
         expect(ProjectPosition.scroll(profile)).toBe(187)
+        expect(project.userEditingManager.timeline.isEditing(clip)).toBe(true)
+        expect(loopArea.enabled.getValue()).toBe(true)
+        ProjectPosition.bindEditor(life, profile, editor)
+        expect(editor.unitMin).toBeCloseTo(100)
+        expect(editor.unitMax).toBeCloseTo(450)
+        expect(ProjectPosition.restorePitch(profile, pitch)).toBe(true)
+        expect(pitch.noteHeight).toBe(14)
+        expect(pitch.position).toBe(710)
+        pitch.terminate()
         expect(project.userEditingManager.audioUnit.isEditing(first.editing)).toBe(true)
         expectSelected(project, [first])
         expect(project.deviceSelection.isSelected(device)).toBe(true)
