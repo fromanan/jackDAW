@@ -1,3 +1,4 @@
+import {WorkspacePreferences} from "@/ui/workspace/WorkspacePreferences"
 import {AudioHealth} from "@/audio/AudioHealth"
 import {DevReload} from "@/service/DevReload"
 import {
@@ -757,12 +758,18 @@ ${String(detail)}`,
                     }
                 }
                 this.engine.releaseWorklet()
+                let skipInitialEditor = WorkspacePreferences.collapsed(PanelType.ContentEditor, false)
                 lifeTime.ownAll(
                     project,
                     snapping.registerSignatureTrackAdapter(project.timelineBoxAdapter.signatureTrack),
                     TrackGrouping.deselectHiddenTracks(project),
-                    userEditingManager.timeline.catchupAndSubscribe(option => option
-                        .ifSome(() => AnimationFrame.once(() => this.panelLayout.showIfAvailable(PanelType.ContentEditor)))),
+                    userEditingManager.timeline.catchupAndSubscribe(option => {
+                        if (skipInitialEditor) {
+                            skipInitialEditor = false
+                            return
+                        }
+                        option.ifSome(() => AnimationFrame.once(() => this.panelLayout.showIfAvailable(PanelType.ContentEditor)))
+                    }),
                     timelineBox.durationInPulses.catchupAndSubscribe(owner => range.maxUnits = owner.getValue() + PPQN.Bar)
                 )
                 this.#navigation.onProjectOpened()

@@ -1,7 +1,7 @@
 import {tryCatch} from "@opendaw/lib-std"
 
 export namespace PanelSizes {
-    type Key = "devices" | "editor" | "mixer"
+    type Key = "devices" | "editor" | "mixer" | "shader"
     const prefix = "jackdaw.layout."
 
     export const read = (key: Key, fallback: number): number => {

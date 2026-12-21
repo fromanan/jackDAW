@@ -42,6 +42,13 @@ export namespace WorkspaceBuilder {
                     for (const [curr, next] of Iterables.pairWise(content.contents)) {
                         build(section, children, curr, next, content.orientation)
                     }
+                    const open = children.filter(({content}) =>
+                        content.constrains.type === "flex" && !panelContents.isClosed(content))
+                    open.forEach(({content, element}) => {
+                        if (content.constrains.type === "flex") {
+                            element.style.flexGrow = open.length === 1 ? "1" : String(content.constrains.flex)
+                        }
+                    })
                     return section
                 } else {
                     return Unhandled(content)

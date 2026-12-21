@@ -8,7 +8,7 @@ import type {Workspace} from "@/ui/workspace/Workspace.ts"
 // Live errors 1200/1201: the page had lost its <body>, so the "Closing Project?" dialog threw while attaching.
 // closeProject kept #confirming set, so no later Back (or dashboard switch) could close the project again.
 
-vi.mock("@/ui/workspace/Workspace.ts", () => ({Workspace: {}}))
+vi.mock("@/ui/workspace/Workspace.ts", () => ({Workspace: {Default: {default: {}, mixer: {}}}}))
 vi.mock("@opendaw/lib-dom", async importOriginal => {
     const original = await importOriginal<typeof import("@opendaw/lib-dom")>()
     return {...original, Html: {...original.Html, adoptStyleSheet: (_css: string, prefix?: string) => prefix ?? "C"}}
@@ -72,7 +72,9 @@ describe("StudioNavigation startup", () => {
         const {StudioNavigation} = await import("@/service/StudioNavigation")
         const {profiles, open} = fakeProfiles([() => Promise.resolve(true)], false)
         const historyLength = history.length
-        const navigation = new StudioNavigation(new DefaultObservableValue<Nullable<Workspace.ScreenKeys>>(null), profiles)
+        const screen = new DefaultObservableValue<Nullable<Workspace.ScreenKeys>>(null)
+        localStorage.setItem("jackdaw.layout.screen", "mixer")
+        const navigation = new StudioNavigation(screen, profiles)
         navigation.onProjectClosed()
         expect(location.pathname).toBe("/create")
         open()
@@ -80,6 +82,8 @@ describe("StudioNavigation startup", () => {
         navigation.finishStartup()
         expect(location.pathname).toBe("/create")
         expect(history.length).toBe(historyLength)
+        expect(screen.getValue()).toBe("mixer")
+        localStorage.removeItem("jackdaw.layout.screen")
         await navigation.closeProject()
     })
 

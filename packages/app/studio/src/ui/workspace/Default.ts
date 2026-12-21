@@ -82,6 +82,7 @@ const editorScreen = (screenName: string, panelName: string, icon: IconSymbol, p
     }
 })
 
+const shaderShare = PanelSizes.read("shader", 0.5)
 const editorShare = PanelSizes.read("editor", 1 / 3)
 const mixerShare = PanelSizes.read("mixer", 2 / 7)
 
@@ -265,14 +266,14 @@ export const DefaultWorkspace = Object.freeze({
                     name: "Preview",
                     icon: IconSymbol.Shadertoy,
                     panelType: PanelType.ShadertoyPreview,
-                    constrains: {type: "flex", minSize: 320, flex: 1}
+                    constrains: {type: "flex", minSize: 320, flex: 2 * (1 - shaderShare)}
                 }),
                 PanelState.create({
                     type: "panel",
                     name: "Editor",
                     icon: IconSymbol.Generator,
                     panelType: PanelType.ShadertoyEditor,
-                    constrains: {type: "flex", minSize: 0, flex: 1},
+                    constrains: {type: "flex", minSize: 0, flex: 2 * shaderShare},
                     notPopoutable: true
                 })
             ],

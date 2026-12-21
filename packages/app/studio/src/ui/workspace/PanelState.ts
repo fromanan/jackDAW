@@ -1,3 +1,4 @@
+import {WorkspacePreferences} from "@/ui/workspace/WorkspacePreferences"
 import {PanelType} from "@/ui/workspace/PanelType.ts"
 import {Workspace} from "@/ui/workspace/Workspace.ts"
 import {IconSymbol} from "@opendaw/studio-enums"
@@ -22,8 +23,8 @@ export class PanelState {
         this.#icon = config.icon
         this.#constrains = config.constrains
         this.#minimizable = config.notMinimizable !== true
+        this.#minimized = this.#minimizable && WorkspacePreferences.collapsed(config.panelType, config.minimized ?? false)
         this.#popoutable = config.notPopoutable !== true
-        this.#minimized = config.minimized ?? false
     }
 
     get panelType(): PanelType {return this.#panelType}
@@ -31,7 +32,11 @@ export class PanelState {
     get icon(): IconSymbol {return this.#icon}
     get constrains(): Workspace.LayoutConstrains {return this.#constrains}
     get isMinimized(): boolean {return this.#minimized && this.#minimizable}
-    set isMinimized(value: boolean) {this.#minimized = value && this.#minimizable}
+    set isMinimized(value: boolean) {
+        if (!this.#minimizable || this.#minimized === value) {return}
+        this.#minimized = value
+        WorkspacePreferences.saveCollapsed(this.#panelType, value)
+    }
     get minimizable(): boolean {return this.#minimizable}
     get popoutable(): boolean {return this.#popoutable}
 }

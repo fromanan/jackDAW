@@ -1,3 +1,4 @@
+import {WorkspacePreferences} from "@/ui/workspace/WorkspacePreferences"
 import {DefaultObservableValue, EmptyExec, isDefined, Nullable, Option} from "@opendaw/lib-std"
 import {RouteLocation} from "@opendaw/lib-jsx"
 import {Promises} from "@opendaw/lib-runtime"
@@ -30,6 +31,13 @@ export class StudioNavigation {
     constructor(screen: DefaultObservableValue<Nullable<Workspace.ScreenKeys>>, profiles: ProjectProfileService) {
         this.#screen = screen
         this.#profiles = profiles
+        screen.subscribe(owner => {
+            const key = owner.getValue()
+            const path = RouteLocation.get().path
+            if (isDefined(key) && path !== DevicePreviewRoute && path !== DemoModeRoute && profiles.getValue().nonEmpty()) {
+                WorkspacePreferences.saveScreen(key)
+            }
+        })
         RouteLocation.get().catchupAndSubscribe(({path}) => {
             const hasProfile = this.#profiles.getValue().nonEmpty()
             if (path === "/" && hasProfile) {
@@ -76,9 +84,12 @@ export class StudioNavigation {
     }
 
     onProjectOpened(): void {
-        this.#screen.setValue("default")
         const route = RouteLocation.get()
-        if (route.path === DevicePreviewRoute || route.path === DemoModeRoute) {return}
+        if (route.path === DevicePreviewRoute || route.path === DemoModeRoute) {
+            this.#screen.setValue("default")
+            return
+        }
+        this.#screen.setValue(WorkspacePreferences.screen(Workspace.Default))
         if (ConsumedRoutes.some(prefix => route.path.startsWith(prefix))) {
             route.replaceWith("/create")
         } else {

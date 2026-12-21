@@ -61,6 +61,7 @@ export const PanelResizer = ({lifecycle, orientation, siblings, panelContents, t
                 if (next.content.type !== "panel" || sumFlex <= 0) {return}
                 const share = nextConstrains.flex / sumFlex
                 if (next.content.panelType === PanelType.ContentEditor) {PanelSizes.save("editor", share)}
+                if (next.content.panelType === PanelType.ShadertoyEditor) {PanelSizes.save("shader", share)}
                 if (next.content.panelType === PanelType.Mixer) {PanelSizes.save("mixer", share)}
             },
             update: (event: Dragging.Event): void => {
