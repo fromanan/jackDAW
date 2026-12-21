@@ -189,3 +189,47 @@ describe("WasmWorker", () => {
         worker.terminate()
     })
 })
+
+it("rejects binary abort reasons for running and queued jobs", async () => {
+    const {worker} = create()
+    const controller = new AbortController()
+    const reason = bytes(1, 2, 3)
+    const running = count(worker, {signal: controller.signal})
+    const queued = count(worker, {signal: controller.signal})
+    controller.abort(reason)
+    await expect(running).rejects.toBe(reason)
+    await expect(queued).rejects.toBe(reason)
+    expect(await count(worker)).toBe(2)
+    worker.terminate()
+})
+
+it("rejects invalid output capacities before transferring input", async () => {
+    const {worker} = create()
+    const input = bytes(1)
+    for (const maxResultBytes of [-1, 0.5, NaN, 2 ** 32]) {
+        await expect(worker.call("reverse", input, {maxResultBytes})).rejects.toThrow("capacity")
+        expect(input.byteLength).toBe(1)
+    }
+    worker.terminate()
+})
+
+it("rejects queued and later jobs if a replacement endpoint cannot initialize", async () => {
+    const state = {created: 0, terminated: 0}
+    const endpoint: WasmProtocol.EndpointFactory = () => {
+        state.created++
+        return {
+            send: () => {if (state.created > 1) {throw new Error("init failed")}},
+            terminate: () => {state.terminated++}
+        }
+    }
+    const worker = WasmWorker.create({name: "test", module: testModule, endpoint})
+    const controller = new AbortController()
+    const running = count(worker, {signal: controller.signal, abort: "restart"})
+    const queued = count(worker)
+    controller.abort()
+    await expect(running).rejects.toThrow("aborted")
+    await expect(queued).rejects.toThrow("init failed")
+    await expect(count(worker)).rejects.toThrow("init failed")
+    worker.terminate()
+    expect(state.terminated).toBe(2)
+})

@@ -156,3 +156,22 @@ describe("FFT", () => {
         })
     })
 })
+
+test("rejects invalid radix sizes and undersized buffers before modifying samples", () => {
+    for (const size of [0, -1, 3, 16.5]) {expect(() => new FFT(size)).toThrow()}
+    const imag = Float32Array.of(1, 2, 3, 4)
+    expect(() => new FFT(4).inverse(new Float32Array(3), imag)).toThrow()
+    expect([...imag]).toEqual([1, 2, 3, 4])
+})
+
+test.each([1, 8, 128, 65536, 131072])("reuses the permutation for %i complex samples", size => {
+    const fft = new FFT(size)
+    const real = Float32Array.from({length: size}, (_, index) => Math.sin(index))
+    const imag = Float32Array.from({length: size}, (_, index) => Math.cos(index))
+    fft.process(real, imag)
+    fft.inverse(real, imag)
+    for (let index = 0; index < size; index += Math.max(1, size / 16)) {
+        expect(real[index]).toBeCloseTo(Math.sin(index), 4)
+        expect(imag[index]).toBeCloseTo(Math.cos(index), 4)
+    }
+})

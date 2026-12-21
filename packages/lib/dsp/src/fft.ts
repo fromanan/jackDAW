@@ -1,4 +1,4 @@
-import {int} from "@opendaw/lib-std"
+import {assert, int} from "@opendaw/lib-std"
 
 export class FFT {
     static reverse(i: int) {
@@ -10,15 +10,24 @@ export class FFT {
     };
 
     readonly #n: int
-    readonly #levels: int
+    readonly #swaps: Uint16Array | Uint32Array
     readonly #cosTable: Float32Array
     readonly #sinTable: Float32Array
 
     constructor(n: int) {
+        assert(Number.isInteger(n) && n > 0 && n <= 0x40000000 && (n & (n - 1)) === 0, "Invalid FFT size")
         this.#n = n
-
         const halfN = n / 2
-        this.#levels = (32 - Math.floor(Math.log2(n))) | 0
+        const bits = Math.log2(n)
+        const fixedPoints = 2 ** Math.ceil(bits / 2)
+        this.#swaps = n <= 65536 ? new Uint16Array(n - fixedPoints) : new Uint32Array(n - fixedPoints)
+        for (let index = 0, offset = 0; index < n; index++) {
+            const reversed = FFT.reverse(index) >>> (32 - bits)
+            if (reversed > index) {
+                this.#swaps[offset++] = index
+                this.#swaps[offset++] = reversed
+            }
+        }
         this.#cosTable = new Float32Array(halfN)
         this.#sinTable = new Float32Array(halfN)
         for (let i = 0; i < halfN; i++) {
@@ -29,26 +38,26 @@ export class FFT {
     }
 
     process(real: Float32Array, imag: Float32Array): void {
-        let i: int, j: int, k: int, temp: number
-        for (let i = 0 | 0; i < this.#n; ++i) {
-            j = FFT.reverse(i) >>> this.#levels
-            if (j > i) {
-                temp = real[i]
-                real[i] = real[j]
-                real[j] = temp
-                temp = imag[i]
-                imag[i] = imag[j]
-                imag[j] = temp
-            }
+        assert(real.length >= this.#n && imag.length >= this.#n, "FFT input too short")
+        const swaps = this.#swaps
+        for (let offset = 0; offset < swaps.length; offset += 2) {
+            const first = swaps[offset]
+            const second = swaps[offset + 1]
+            const re = real[first]
+            const im = imag[first]
+            real[first] = real[second]
+            imag[first] = imag[second]
+            real[second] = re
+            imag[second] = im
         }
         const cosTable = this.#cosTable
         const sinTable = this.#sinTable
         for (let size = 2 | 0; size <= this.#n; size <<= 1) {
             const hs = size >> 1
             const ts = this.#n / size
-            for (i = 0 | 0; i < this.#n; i += size) {
+            for (let i = 0 | 0; i < this.#n; i += size) {
                 const m = i + hs
-                for (j = i, k = 0; j < m; j++, k = (k + ts) | 0) {
+                for (let j = i, k = 0; j < m; j++, k = (k + ts) | 0) {
                     const idx = (j + hs) | 0
                     const cos = cosTable[k]
                     const sin = sinTable[k]
@@ -70,6 +79,7 @@ export class FFT {
 
     inverse(real: Float32Array, imag: Float32Array): void {
         const n = this.#n
+        assert(real.length >= n && imag.length >= n, "FFT input too short")
         for (let i = 0; i < n; i++) {
             imag[i] = -imag[i]
         }

@@ -1,4 +1,4 @@
-import {Arrays, Exec, int, isDefined, Option, Optional, Terminable, tryCatch} from "@opendaw/lib-std"
+import {Exec, int, isDefined, Option, Optional, Terminable, tryCatch} from "@opendaw/lib-std"
 import {WasmProtocol} from "./WasmProtocol"
 
 export namespace WasmWorker {
@@ -56,7 +56,8 @@ class WasmWorkerImpl implements WasmWorker {
     readonly name: string
     readonly #module: WebAssembly.Module
     readonly #factory: WasmProtocol.EndpointFactory
-    readonly #queue: Array<Job> = []
+    readonly #queue = new Map<int, Job>()
+    #nextId = 1
     #endpoint: Option<WasmProtocol.Endpoint> = Option.None
     #running: Option<Job> = Option.None
     #ids: int = 0
@@ -76,6 +77,9 @@ class WasmWorkerImpl implements WasmWorker {
          {maxResultBytes, signal, abort}: WasmWorker.CallOptions): Promise<ArrayBuffer> {
         if (this.#terminated) {return Promise.reject(new Error(`${this.name} is terminated`))}
         if (this.#broken.nonEmpty()) {return Promise.reject(this.#broken.unwrap())}
+        if (!Number.isInteger(maxResultBytes) || maxResultBytes < 0 || maxResultBytes > 0x7fffffff) {
+            return Promise.reject(new RangeError("Invalid WASM output capacity"))
+        }
         if (isDefined(signal) && signal.aborted) {return Promise.reject(abortReason(signal))}
         const {promise, resolve, reject} = Promise.withResolvers<ArrayBuffer>()
         const onAbort = () => this.#abort(job, abortReason(signal))
@@ -84,7 +88,7 @@ class WasmWorkerImpl implements WasmWorker {
             release: () => signal?.removeEventListener("abort", onAbort), discarded: false
         }
         signal?.addEventListener("abort", onAbort, {once: true})
-        this.#queue.push(job)
+        this.#queue.set(job.id, job)
         this.#next()
         return promise
     }
@@ -95,46 +99,61 @@ class WasmWorkerImpl implements WasmWorker {
         this.#endpoint.ifSome(endpoint => endpoint.terminate())
         this.#endpoint = Option.None
         const reason = new Error(`${this.name} is terminated`)
-        this.#running.ifSome(job => this.#settle(job, reason))
+        this.#running.ifSome(job => this.#reject(job, reason))
         this.#running = Option.None
-        const queued = [...this.#queue]
-        Arrays.clear(this.#queue)
-        queued.forEach(job => this.#settle(job, reason))
+        this.#rejectQueue(reason)
     }
 
     #start(): void {
         this.#answered = false
         const generation = ++this.#generation
         const endpoint = this.#factory(message => {if (generation === this.#generation) {this.#receive(message)}})
-        endpoint.send({type: "init", module: this.#module}, [])
         this.#endpoint = Option.wrap(endpoint)
+        const sent = tryCatch(() => endpoint.send({type: "init", module: this.#module}, []))
+        if (sent.status === "failure") {
+            endpoint.terminate()
+            this.#endpoint = Option.None
+            throw sent.error
+        }
     }
 
     #restart(): void {
         this.#endpoint.ifSome(endpoint => endpoint.terminate())
-        this.#start()
+        this.#endpoint = Option.None
+        const started = tryCatch(() => this.#start())
+        if (started.status === "failure") {
+            const reason = started.error instanceof Error ? started.error : new Error(String(started.error))
+            this.#broken = Option.wrap(reason)
+            this.#rejectQueue(reason)
+        }
     }
 
     #next(): void {
         if (this.#terminated || this.#broken.nonEmpty() || this.#running.nonEmpty()) {return}
-        const job: Optional<Job> = this.#queue.shift()
-        if (!isDefined(job)) {return}
-        const {id, method, input, maxResultBytes} = job
-        const endpoint = this.#endpoint.unwrap()
-        const sent = tryCatch(() => endpoint.send({type: "call", id, method, input, maxResultBytes}, [input]))
-        if (sent.status === "failure") {
-            this.#settle(job, sent.error)
-            this.#next()
-            return
+        while (this.#nextId <= this.#ids) {
+            const job = this.#queue.get(this.#nextId++)
+            if (!isDefined(job)) {continue}
+            const {id, method, input, maxResultBytes} = job
+            this.#queue.delete(id)
+            const endpoint = this.#endpoint.unwrap("endpoint")
+            this.#running = Option.wrap(job)
+            const sent = tryCatch(() => endpoint.send({type: "call", id, method, input, maxResultBytes}, [input]))
+            if (sent.status === "success") {return}
+            this.#running = Option.None
+            this.#reject(job, sent.error)
         }
-        this.#running = Option.wrap(job)
+    }
+
+    #rejectQueue(reason: unknown): void {
+        this.#queue.forEach(job => this.#reject(job, reason))
+        this.#queue.clear()
     }
 
     #receive(message: WasmProtocol.FromWorker): void {
         if (this.#terminated) {return}
         if (message.type === "broken") {
             const reason = new Error(`${this.name}: ${message.reason}`)
-            this.#running.ifSome(job => this.#settle(job, reason))
+            this.#running.ifSome(job => this.#reject(job, reason))
             this.#running = Option.None
             if (this.#answered) {
                 this.#restart()
@@ -143,9 +162,7 @@ class WasmWorkerImpl implements WasmWorker {
                 this.#broken = Option.wrap(reason)
                 this.#endpoint.ifSome(endpoint => endpoint.terminate())
                 this.#endpoint = Option.None
-                const queued = [...this.#queue]
-                Arrays.clear(this.#queue)
-                queued.forEach(job => this.#settle(job, reason))
+                this.#rejectQueue(reason)
             }
             return
         }
@@ -154,36 +171,37 @@ class WasmWorkerImpl implements WasmWorker {
         const job = this.#running.unwrap()
         this.#running = Option.None
         if (message.type === "result") {
-            this.#settle(job, message.output)
+            if (!job.discarded) {
+                job.release()
+                job.resolve(message.output)
+            }
         } else {
-            this.#settle(job, new Error(`${this.name}.${job.method}: ${message.reason}`))
+            this.#reject(job, new Error(`${this.name}.${job.method}: ${message.reason}`))
         }
         this.#next()
     }
 
     #abort(job: Job, reason: unknown): void {
-        const index = this.#queue.indexOf(job)
-        if (index !== -1) {
-            this.#queue.splice(index, 1)
-            this.#settle(job, reason)
+        if (this.#queue.delete(job.id)) {
+            this.#reject(job, reason)
             return
         }
         if (this.#running.isEmpty() || this.#running.unwrap() !== job) {return}
         if (job.abort === "restart") {
             this.#running = Option.None
-            this.#settle(job, reason)
+            this.#reject(job, reason)
             this.#restart()
             this.#next()
         } else {
-            this.#settle(job, reason)
+            this.#reject(job, reason)
         }
     }
 
-    #settle(job: Job, outcome: ArrayBuffer | unknown): void {
+    #reject(job: Job, reason: unknown): void {
         if (job.discarded) {return}
         job.discarded = true
         job.release()
-        if (outcome instanceof ArrayBuffer) {job.resolve(outcome)} else {job.reject(outcome)}
+        job.reject(reason)
     }
 }
 
