@@ -18,6 +18,7 @@ export type SampleLoadEvent =
 export type EngineWorkletVariant = {
     // The registered processor name to instantiate instead of "engine-processor".
     readonly processorName: string
+    readonly playbackWorkerUrl?: string
     // Structured-clonable extras handed to the processor as `processorOptions.variant`.
     readonly attachment: Record<string, unknown>
     // Replaces the default `SyncSource` on the "engine-sync" channel with the variant's own sync wiring.

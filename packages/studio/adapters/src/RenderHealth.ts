@@ -5,6 +5,7 @@ export class RenderHealth {
     static readonly bytes = RenderHealth.#reportOffset + 16384
     readonly #data: Int32Array<SharedArrayBuffer>
     readonly report: Uint8Array<SharedArrayBuffer>
+    #playback: Int32Array = new Int32Array(0)
     #read = 0
     #written = 0
 
@@ -13,6 +14,8 @@ export class RenderHealth {
         this.report = new Uint8Array(buffer, RenderHealth.#reportOffset)
     }
 
+    attachPlayback(buffer: SharedArrayBuffer): void {this.#playback = new Int32Array(buffer, 0, 16)}
+    get buffered(): boolean {return this.#playback.length > 0}
     get buffer(): SharedArrayBuffer {return this.#data.buffer}
     get adaptive(): boolean {return Atomics.load(this.#data, 1) === 1}
     set adaptive(value: boolean) {Atomics.store(this.#data, 1, Number(value))}
@@ -56,6 +59,7 @@ export class RenderHealth {
         }
         this.#read = end
         return {
+            pcmGaps: this.buffered ? Atomics.load(this.#playback, 2) : null,
             blocks: count, overwritten: pending - count, measured: timing.measured,
             meanMs: timing.measured > 0 ? timing.total / timing.measured : null,
             peakMs: timing.measured > 0 ? timing.peak : null, missed: timing.measured > 0 ? timing.missed : null,

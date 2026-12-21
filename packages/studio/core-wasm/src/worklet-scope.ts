@@ -8,4 +8,10 @@ const scope = globalThis as unknown as Record<string, unknown>
 scope.self ??= globalThis
 scope.location ??= {href: "/"}
 
+if (typeof AudioWorkletProcessor === "undefined") {
+    Object.defineProperty(globalThis, "AudioWorkletProcessor", {value: class {
+        get port() {return scope.playbackPort}
+    }})
+}
+
 export {}

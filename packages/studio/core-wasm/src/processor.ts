@@ -7,6 +7,7 @@
 // engine's shared memory here. Recording, note signals, clip launching, monitoring and frozen audio are
 // honest no-ops for now — the transport state simply never reports them active.
 import "./worklet-scope" // MUST be first: shims `self`/`location` for inlined worker glue
+import {PlaybackRing} from "./PlaybackRing"
 import {OutputGuard} from "./OutputGuard"
 import {RenderView} from "./RenderView"
 import {Exec, int, isDefined, Nullable, panic, SyncStream, Terminable, Terminator, tryCatch, UUID} from "@opendaw/lib-std"
@@ -375,6 +376,10 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
             this.#stateSender.tryWrite() // keep the UI in sync (stopped transport) while asleep, no DSP
             return true
         }
+        if (typeof registerProcessor !== "function") {
+            this.#render(inputs, outputs)
+            return true
+        }
         const {status, error} = tryCatch(() => this.#render(inputs, outputs))
         if (status === "failure") {
             this.#fail(error)
@@ -431,7 +436,9 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         this.#engineToClient.report(suppressed > 0 ? `${message} (${suppressed} additional engine reports suppressed)` : message)
     }
 
-    #render(inputs: Array<Array<Float32Array>>, [mainOutput, monitorOutput]: Array<Array<Float32Array>>): void {
+    #render(inputs: Array<Array<Float32Array>>, outputs: Array<Array<Float32Array>>): void {
+        const mainOutput = outputs[0]
+        const monitorOutput = outputs[1]
         if (this.#panic) {return panic("Manual Panic")}
         if (this.#measureLoad) {this.#hrClock.start()}
         const engine = this.#engine
@@ -454,8 +461,12 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         this.#scriptBridges.afterRender()
         this.#announceRecordingEdges(engine)
         this.#announceTransportAnchors(engine)
-        takeReportMessage(engine, this.#memory).ifSome(message => this.#report(message))
-        takeNotices(engine, this.#memory).forEach(notice => this.#engineToClient.notice(notice))
+        if (engine.report_message_len() > 0) {
+            takeReportMessage(engine, this.#memory).ifSome(message => this.#report(message))
+        }
+        if (engine.notice_message_len() > 0) {
+            for (const notice of takeNotices(engine, this.#memory)) {this.#engineToClient.notice(notice)}
+        }
         if (monitoring.length > 0 && monitorOutput !== undefined) {
             const outputPtr = engine.monitor_output_ptr()
             const memory = this.#memory.buffer
@@ -763,6 +774,55 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
 }
 
 const registration = import.meta.url.match(/[?&]opendawProcessor=(dev-[0-9a-f-]{36})(?:&|$)/)
-registerProcessor(registration?.[1] ?? WASM_ENGINE_PROCESSOR_NAME, WasmEngineProcessor)
+if (typeof registerProcessor === "function") {
+    const name = registration?.[1] ?? WASM_ENGINE_PROCESSOR_NAME
+    registerProcessor(name, WasmEngineProcessor)
+    registerProcessor(name + "-pcm", class extends AudioWorkletProcessor {
+        readonly #ring: PlaybackRing
+
+        constructor({processorOptions}: {processorOptions: SharedArrayBuffer}) {
+            super()
+            this.#ring = new PlaybackRing(processorOptions)
+        }
+
+        process(inputs: Array<Array<Float32Array>>, outputs: Array<Array<Float32Array>>): boolean {
+            this.#ring.pull(outputs[0][0], outputs[0][1], currentFrame)
+            return true
+        }
+    })
+} else {
+    globalThis.onmessage = ({data}: MessageEvent<{
+        port: MessagePort, processorOptions: EngineProcessorAttachment, buffer: SharedArrayBuffer, rate: number
+    }>) => {
+        globalThis.onmessage = null
+        const {port, processorOptions, buffer, rate} = data
+        const clock = {currentFrame: 0, currentTime: 0}
+        Object.assign(globalThis, {playbackPort: port, sampleRate: rate})
+        Object.defineProperties(globalThis, {
+            currentFrame: {get: () => clock.currentFrame},
+            currentTime: {get: () => clock.currentTime}
+        })
+        const processor = new WasmEngineProcessor({processorOptions})
+        const ring = new PlaybackRing(buffer)
+        const left = new Float32Array(RenderQuantum)
+        const right = new Float32Array(RenderQuantum)
+        const inputs: Array<Array<Float32Array>> = [[]]
+        const outputs = [[left, right]]
+        const pump = async () => {
+            for (;;) {
+                for (let block = 0; block < PlaybackRing.capacity && ring.depth < PlaybackRing.capacity; block++) {
+                    clock.currentFrame = ring.frame + ring.depth * RenderQuantum
+                    clock.currentTime = clock.currentFrame / rate
+                    left.fill(0)
+                    right.fill(0)
+                    if (!processor.process(inputs, outputs)) {return}
+                    ring.push(left, right)
+                }
+                await ring.waitForSpace()
+            }
+        }
+        pump().catch(error => {setTimeout(() => {throw error}, 0)})
+    }
+}
 
 export {} // isolate this file's module scope from other worklets
