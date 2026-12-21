@@ -15,6 +15,11 @@ const MIRROR = join(WORK, "mirror")
 const SRC = join(WORK, "src")
 const CONTROL = join(WORK, "control")
 const PLAYBACK = join(CONTROL, "playback")
+const bundledPlayback = () => {
+    const stamp = lstatSync(PLAYBACK + ".bundled", {throwIfNoEntry: false})
+    return stamp && Date.now() - stamp.mtimeMs < 8000
+}
+const background = ["-n", "19", "ionice", "-c", "2", "-n", "7"]
 const protectedPlayback = () => {
     if (state.vite !== "running" || !existsSync(PLAYBACK)) {return false}
     const age = Date.now() - lstatSync(PLAYBACK).mtimeMs
@@ -80,7 +85,10 @@ process.on("SIGINT", onSignal)
 const step = (label, command, args, append = true, cwd = SRC) => new Promise(resolve => {
     const fd = openSync(BUILD_LOG, append ? "a" : "w")
     writeFileSync(fd, `[${eastern()}] ${label}: ${command} ${args.join(" ")}\n`)
-    const child = spawn("nice", ["-n", "10", command, ...args], {cwd, detached: true, stdio: ["ignore", fd, fd]})
+    const child = spawn("nice", [...background, command, ...args], {
+        cwd, detached: true, stdio: ["ignore", fd, fd],
+        env: {...process.env, GOMAXPROCS: "1", RAYON_NUM_THREADS: "1", CARGO_BUILD_JOBS: "1"}
+    })
     runtime.child = child
     child.on("exit", (code, signal) => {
         runtime.child = null
@@ -113,7 +121,7 @@ const sync = async () => {
     }
     mkdirSync(MIRROR, {recursive: true})
     mkdirSync(SRC, {recursive: true})
-    const result = await promisify(execFile)("rsync", [
+    const result = await promisify(execFile)("nice", [...background, "rsync",
         "-rlt", "--delete", "--itemize-changes", "--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r",
         `--filter=merge ${FILTER}`, `${CHECKOUT}/`, `${MIRROR}/`
     ], {encoding: "utf8", maxBuffer: 64 * 1024 * 1024})
@@ -160,7 +168,7 @@ const buildDependencies = async (fresh = true) => {
     save({phase: "building", lastStarted: eastern()})
     log("Building the studio's dependencies")
     const code = await step("build", "npx", ["turbo", "run", "build", `--filter=${STUDIO}^...`,
-        "--output-logs=errors-only"], !fresh)
+        "--concurrency=1", "--output-logs=errors-only"], !fresh)
     const duration = Math.round((Date.now() - started) / 100) / 10
     const changes = {
         lastExit: code, lastFinished: eastern(), lastDurationSeconds: duration, builds: state.builds + 1
@@ -251,7 +259,10 @@ const main = async () => {
         if (protectedPlayback() || state.phase === "failed") {await waitTick()}
         else {await scans.wait(waitTick, () => runtime.stopping)}
         if (runtime.stopping) {break}
-        if (protectedPlayback()) {continue}
+        if (protectedPlayback() || (bundledPlayback() && !existsSync(REQUEST) && !startup.pending)) {
+            await waitTick()
+            continue
+        }
         const changed = await sync().catch(error => {
             log(error.message)
             save({phase: "failed"})
@@ -263,9 +274,14 @@ const main = async () => {
         scans.observe(startup.pending || Boolean(request) || pending.size > 0)
         if (startup.pending || request) {
             startup.pending = false
+            if (request && bundledPlayback()) {
+                save({phase: "preparing"})
+                await waitTick(3000)
+                if (runtime.stopping) {break}
+            }
             await refresh(classify([...pending]) === "install" ? "install" : "build", request)
             pending.clear()
-        } else if (pending.size > 0 && changed.length === 0 && !protectedPlayback()) {
+        } else if (pending.size > 0 && changed.length === 0 && !protectedPlayback() && !bundledPlayback()) {
             // Wait for one quiet sync, so a checkout or multi-file save is handled once.
             const kind = classify([...pending])
             log(`${pending.size} changed files settled (${kind})`)

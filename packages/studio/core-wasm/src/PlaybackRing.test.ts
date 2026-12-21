@@ -1,5 +1,31 @@
 import {expect, it} from "vitest"
 import {PlaybackRing} from "./PlaybackRing"
+import {RenderHealth} from "@opendaw/studio-adapters"
+
+it("expands during a build and drains the reserve in order after publication", () => {
+    const buffer = new SharedArrayBuffer(RenderHealth.playbackBytes)
+    const health = new RenderHealth()
+    health.attachPlayback(buffer)
+    const writer = new PlaybackRing(buffer)
+    const reader = new PlaybackRing(buffer)
+    const left = new Float32Array(PlaybackRing.frames)
+    const right = new Float32Array(PlaybackRing.frames)
+    expect(writer.target).toBe(32)
+    health.buildReserve = true
+    expect(writer.target).toBe(128)
+    for (let block = 0; block < writer.target; block++) {
+        expect(writer.push(left.fill(block), right.fill(-block))).toBe(true)
+    }
+    health.buildReserve = false
+    expect(writer.target).toBe(32)
+    expect(writer.depth).toBe(128)
+    for (let block = 0; block < 128; block++) {
+        reader.pull(left, right, block * PlaybackRing.frames)
+        expect(left[127]).toBe(block)
+        expect(right[0]).toBe(-block)
+    }
+    expect(reader.gaps).toBe(0)
+})
 
 it("keeps stereo ordered through wraparound and rejects overflow", () => {
     const buffer = new SharedArrayBuffer(PlaybackRing.bytes)

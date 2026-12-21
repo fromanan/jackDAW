@@ -170,7 +170,7 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
         const supported = isDefined(url) && context instanceof AudioContext && numberOfChannels === 2
             && PlaybackRouting.supported(location.search)
         const buffered = project.engine.routing.select(supported)
-        const buffer = buffered ? new SharedArrayBuffer(64 + RenderQuantum * 32 * 8) : null
+        const buffer = buffered ? new SharedArrayBuffer(RenderHealth.playbackBytes) : null
         super(context, variant.processorName + (buffered ? "-pcm" : ""), {
             numberOfInputs: 1, numberOfOutputs: 2, outputChannelCount: [numberOfChannels, MAX_MONITORING_CHANNELS],
             processorOptions: buffer ?? processorOptions

@@ -25,7 +25,8 @@ export namespace AudioHealth {
     export const key = "opendaw.audio.bufferMs"
     export const profile = (value: Nullable<string>) =>
         isNull(value) ? profiles[0] : profiles.find(entry => String(entry.ms) === value) ?? profiles[1]
-    export const selected = () => profile(localStorage.getItem(key))
+    export const selected = () => profile(localStorage.getItem(key) ??
+        (import.meta.url.includes("/__jackdaw/") ? "40" : null))
     const context = {profile: profile(null)}
     export const active = () => context.profile
     export const start = (): number => {

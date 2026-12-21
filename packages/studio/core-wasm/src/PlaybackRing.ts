@@ -4,6 +4,8 @@ export class PlaybackRing {
     static readonly wakeInterval = 4
     static readonly bytes = 64 + PlaybackRing.capacity * PlaybackRing.frames * 8
     readonly #state: Int32Array<SharedArrayBuffer>
+    readonly #reserve: Int32Array<SharedArrayBuffer>
+    readonly limit: number
     readonly #slots: Array<Float32Array>
     #discarded = 0
     #primed = false
@@ -13,11 +15,20 @@ export class PlaybackRing {
 
     constructor(buffer: SharedArrayBuffer) {
         this.#state = new Int32Array(buffer, 0, 16)
-        this.#slots = Array.from({length: PlaybackRing.capacity * 2}, (entry, index) =>
+        const extended = buffer.byteLength > PlaybackRing.bytes
+        this.limit = extended ? (buffer.byteLength - 68) / (PlaybackRing.frames * 8) : PlaybackRing.capacity
+        if (!Number.isInteger(this.limit) || this.limit < PlaybackRing.capacity || (this.limit & (this.limit - 1)) !== 0) {
+            throw new Error("Invalid playback ring size")
+        }
+        this.#reserve = new Int32Array(buffer, buffer.byteLength - 4, extended ? 1 : 0)
+        this.#slots = Array.from({length: this.limit * 2}, (entry, index) =>
             new Float32Array(buffer, 64 + index * PlaybackRing.frames * 4, PlaybackRing.frames))
     }
 
     get depth(): number {return (Atomics.load(this.#state, 0) - Atomics.load(this.#state, 1)) >>> 0}
+    get target(): number {
+        return this.#reserve.length > 0 && Atomics.load(this.#reserve, 0) === 1 ? this.limit : PlaybackRing.capacity
+    }
     get gaps(): number {return Atomics.load(this.#state, 2)}
     async waitForClock(): Promise<void> {
         while (Atomics.load(this.#state, 15) === 0) {
@@ -83,8 +94,8 @@ export class PlaybackRing {
 
     push(left: Float32Array, right: Float32Array): boolean {
         const write = Atomics.load(this.#state, 0)
-        if (((write - Atomics.load(this.#state, 1)) >>> 0) >= PlaybackRing.capacity) {return false}
-        const slot = (write & (PlaybackRing.capacity - 1)) * 2
+        if (((write - Atomics.load(this.#state, 1)) >>> 0) >= this.limit) {return false}
+        const slot = (write & (this.limit - 1)) * 2
         this.#slots[slot].set(left)
         this.#slots[slot + 1].set(right)
         Atomics.store(this.#state, 0, write + 1)
@@ -116,7 +127,7 @@ export class PlaybackRing {
             return
         }
         this.#primed = true
-        const slot = (read & (PlaybackRing.capacity - 1)) * 2
+        const slot = (read & (this.limit - 1)) * 2
         left.set(this.#slots[slot])
         right.set(this.#slots[slot + 1])
         if (this.#recover) {
@@ -151,7 +162,7 @@ export class PlaybackRing {
     waitForSpace(): Promise<string> | "refill" {
         const read = Atomics.load(this.#state, 1)
         const depth = (Atomics.load(this.#state, 0) - read) >>> 0
-        if (depth <= PlaybackRing.capacity - PlaybackRing.wakeInterval) {return "refill"}
+        if (depth <= this.target - PlaybackRing.wakeInterval) {return "refill"}
         const wait = Atomics.waitAsync(this.#state, 1, read)
         return wait.async ? wait.value : "refill"
     }

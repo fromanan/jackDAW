@@ -1,6 +1,22 @@
 import {afterEach, expect, it, vi} from "vitest"
 import {PlaybackPump} from "./PlaybackPump"
 import {PlaybackRing} from "./PlaybackRing"
+import {RenderHealth} from "@opendaw/studio-adapters"
+
+it("refills half the build reserve before yielding to other worker tasks", async () => {
+    const buffer = new SharedArrayBuffer(RenderHealth.playbackBytes)
+    const health = new RenderHealth()
+    health.attachPlayback(buffer)
+    health.buildReserve = true
+    const ring = new PlaybackRing(buffer)
+    const audio = new Float32Array(PlaybackRing.frames)
+    const {channel} = observeChannel()
+    const turns: Array<number> = []
+    channel.port1.addEventListener("message", () => turns.push(ring.depth))
+    ring.pull(audio, audio, 0)
+    await PlaybackPump.run(ring, () => ring.depth < 72 && ring.push(audio, audio))
+    expect(turns).toEqual([64, 72])
+})
 
 afterEach(() => {
     vi.unstubAllGlobals()

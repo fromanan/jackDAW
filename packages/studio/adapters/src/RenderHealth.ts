@@ -1,4 +1,5 @@
 export class RenderHealth {
+    static readonly playbackBytes = 64 + 128 * 128 * 8 + 4
     static readonly #capacity = 2048
     static readonly #header = 16
     static readonly #reportOffset = (RenderHealth.#header + RenderHealth.#capacity) * 4
@@ -16,6 +17,11 @@ export class RenderHealth {
 
     attachPlayback(buffer: SharedArrayBuffer): void {this.#playback = new Int32Array(buffer, 0, 16)}
     get buffered(): boolean {return this.#playback.length > 0}
+    set buildReserve(active: boolean) {
+        const buffer = this.#playback.buffer
+        if (buffer.byteLength !== RenderHealth.playbackBytes) {return}
+        Atomics.store(new Int32Array(buffer, buffer.byteLength - 4), 0, Number(active))
+    }
     get buffer(): SharedArrayBuffer {return this.#data.buffer}
     get adaptive(): boolean {return Atomics.load(this.#data, 1) === 1}
     set adaptive(value: boolean) {Atomics.store(this.#data, 1, Number(value))}

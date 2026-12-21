@@ -13,7 +13,8 @@ import {AudioHealth} from "./AudioHealth"
 const className = Html.adoptStyleSheet(css, "AudioPerformance")
 
 export namespace AudioPerformance {
-    const lease = {next: 0}
+    const bundled = import.meta.url.includes("/__jackdaw/") && location.hostname === "localhost"
+    const lease = {next: 0, generation: 0, id: bundled ? crypto.randomUUID() : ""}
     type Stats = ReturnType<typeof AudioOutputDiagnostics.playback>
     type Entry = ReturnType<typeof capture>
     const history: Array<Entry> = []
@@ -40,13 +41,26 @@ export namespace AudioPerformance {
             history.length = 0
         }
         const entry = capture(service, stats, health)
-        if (import.meta.env.DEV && (entry.playing || entry.recording || service.screenRecorder.recording.getValue())) {
+        const recording = entry.recording || service.screenRecorder.recording.getValue()
+        if ((import.meta.env.DEV || bundled) && (entry.playing || recording) && navigator.onLine) {
             if (performance.now() >= lease.next) {
-                lease.next = performance.now() + 1200
-                void fetch("/__opendaw-playing", {method: "POST"}).then(response => {
+                lease.next = performance.now() + 950
+                const generation = ++lease.generation
+                const headers = new Headers()
+                if (bundled && !recording) {
+                    headers.set("X-Jackdaw", "bundled")
+                    headers.set("X-Jackdaw-Tab", lease.id)
+                }
+                void fetch("/__opendaw-playing", {method: "POST", headers, signal: AbortSignal.timeout(3000)}).then(response => {
                     if (!response.ok) {console.warn("Playback lease unavailable", response.status)}
+                    if (isNotNull(health) && generation === lease.generation && health === state.health) {
+                        health.buildReserve = response.headers.get("X-Jackdaw-Build") === "busy"
+                    }
                 }).catch(console.warn)
             }
+        } else if (isNotNull(health)) {
+            lease.generation++
+            health.buildReserve = false
         }
         const previous = history.at(-1)
         if (isNotNull(health)) {

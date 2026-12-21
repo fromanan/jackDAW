@@ -29,6 +29,7 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
 
 USER root
 COPY app/ /app/
+RUN command -v ionice
 RUN printf '#!/bin/sh\nexec node /app/jackdawctl.mjs rebuild "$@"\n' > /usr/local/bin/rebuild \
  && printf '#!/bin/sh\nexec node /app/jackdawctl.mjs status "$@"\n' > /usr/local/bin/jackdaw-status \
  && chmod 0755 /usr/local/bin/rebuild /usr/local/bin/jackdaw-status
