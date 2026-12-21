@@ -20,6 +20,7 @@ export namespace AudioPerformance {
     const history: Array<Entry> = []
     const state: {panel: Nullable<HTMLElement>, health: Nullable<RenderHealth>, until: number} =
         {panel: null, health: null, until: 0}
+    const reserve = {build: false, heap: false}
     const enabled = () => localStorage.getItem(AudioHealth.modeKey) === "on"
     const capture = (service: StudioService, stats: Stats, health: Nullable<RenderHealth>) => {
         const {audioContext, engine} = service
@@ -38,6 +39,8 @@ export namespace AudioPerformance {
         if (health !== state.health) {
             state.health = health
             state.until = 0
+            reserve.build = false
+            reserve.heap = false
             history.length = 0
         }
         const entry = capture(service, stats, health)
@@ -54,17 +57,22 @@ export namespace AudioPerformance {
                 void fetch("/__opendaw-playing", {method: "POST", headers, signal: AbortSignal.timeout(3000)}).then(response => {
                     if (!response.ok) {console.warn("Playback lease unavailable", response.status)}
                     if (isNotNull(health) && generation === lease.generation && health === state.health) {
-                        health.buildReserve = response.headers.get("X-Jackdaw-Build") === "busy"
+                        reserve.build = response.headers.get("X-Jackdaw-Build") === "busy"
+                        health.buildReserve = reserve.build || reserve.heap
                     }
                 }).catch(console.warn)
             }
         } else if (isNotNull(health)) {
             lease.generation++
-            health.buildReserve = false
+            reserve.build = false
         }
         const previous = history.at(-1)
         if (isNotNull(health)) {
             const automatic = enabled() && !entry.recording && !service.screenRecorder.recording.getValue()
+            const memory = Reflect.get(performance, "memory")
+            reserve.heap = entry.playing && !recording && health.buffered && (automatic || AudioHealth.active().ms >= 40)
+                && isDefined(memory) && AudioHealth.heapReserve(reserve.heap, memory.usedJSHeapSize, memory.jsHeapSizeLimit)
+            health.buildReserve = reserve.build || reserve.heap
             health.adaptive = automatic
             if (automatic && entry.playing && previous?.playing && AudioHealth.pressureSpike(
                 entry.timeMs - previous.timeMs, previous.stats?.underrunEvents ?? null, stats?.underrunEvents ?? null,
