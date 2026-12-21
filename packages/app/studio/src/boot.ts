@@ -105,6 +105,7 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
         extraDevices: [{url: MasteringDeviceUrl, boxType: MasteringDeviceBoxType}]
     })
     const app = Promises.tryCatch(import("@/ui/App.tsx"))
+    const output = Promises.tryCatch(AudioOutputDevice.create(context))
     const {promise: firstWorkspacePaint, resolve: workspacePainted} = Promise.withResolvers<void>()
     if (import.meta.env.DEV) {
         const {DevWorker} = await import("@/service/DevWorker")
@@ -112,8 +113,8 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     } else {
         await Workers.install(workersUrl)
     }
-    if (import.meta.env.DEV) {
-        await import("@/script/AgentLibrary").then(({AgentLibrary}) => AgentLibrary.install())
+    if (import.meta.env.DEV || import.meta.env.BASE_URL.startsWith("/__jackdaw/")) {
+        firstWorkspacePaint.then(() => import("@/script/AgentLibrary")).then(({AgentLibrary}) => AgentLibrary.install())
             .catch(error => console.warn("Saved project sync unavailable", error))
     }
     const audioModulesReady = Promises.tryCatch(Promise.all([
@@ -134,7 +135,9 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
         }
         window.addEventListener("click", resumeOnClick, {capture: true})
     }
-    const audioDevices = await AudioOutputDevice.create(context)
+    const devices = await output
+    if (devices.status === "rejected") {throw devices.error}
+    const audioDevices = devices.value
     FactoryCatalog.install({
         samples: () => OpenSampleAPI.get().all(),
         soundfonts: () => OpenSoundfontAPI.get().all(),
@@ -230,6 +233,6 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
         workspacePainted()
     }))
     installCursors()
-    import("@/BackgroundStartup").then(({BackgroundStartup}) => BackgroundStartup.start(service))
+    firstWorkspacePaint.then(() => import("@/BackgroundStartup")).then(({BackgroundStartup}) => BackgroundStartup.start(service))
         .catch(error => console.warn("Background startup failed", error))
 }
