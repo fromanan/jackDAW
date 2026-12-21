@@ -1,4 +1,4 @@
-import {isAbsent, Nullable} from "@opendaw/lib-std"
+import {isAbsent, isNull, Nullable} from "@opendaw/lib-std"
 
 export namespace AudioHealth {
     export const profiles = [
@@ -8,7 +8,7 @@ export namespace AudioHealth {
     ] as const
     export const key = "opendaw.audio.bufferMs"
     export const profile = (value: Nullable<string>) =>
-        profiles.find(entry => String(entry.ms) === value) ?? profiles[1]
+        isNull(value) ? profiles[0] : profiles.find(entry => String(entry.ms) === value) ?? profiles[1]
     export const selected = () => profile(localStorage.getItem(key))
     const context = {profile: profile(null)}
     export const active = () => context.profile
@@ -16,10 +16,28 @@ export namespace AudioHealth {
         context.profile = selected()
         return context.profile.ms / 1000
     }
+    export const latencyMonitor = () => {
+        const state = {samples: 0, last: -1}
+        return (ms: Nullable<number>, threshold: number, time: number, running: boolean): boolean => {
+            const elapsed = time - state.last
+            state.last = time
+            if (!running || isNull(ms) || !Number.isFinite(ms) || ms <= 0 || ms <= threshold) {
+                state.samples = 0
+                return false
+            }
+            state.samples = elapsed > 0 && elapsed <= 3000 ? state.samples + 1 : 1
+            return state.samples >= 3
+        }
+    }
     export const monitor = () => {
         const events: Array<number> = []
         const state = {last: -1, time: -1, playing: false, warned: false}
         return (count: number, time: number, playing: boolean): boolean => {
+            if (!Number.isSafeInteger(count) || count < 0) {
+                state.playing = false
+                events.length = 0
+                return false
+            }
             const delta = count - state.last
             const elapsed = time - state.time
             const reset = !playing || !state.playing || state.last < 0 || delta < 0 || elapsed < 0 || elapsed > 3000

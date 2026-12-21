@@ -113,18 +113,20 @@ export const Footer = ({lifecycle, service}: Construct) => {
             <FooterItem title="SampleRate">{`${audioContext.sampleRate / 1000}k`}</FooterItem>
             <FooterItem title="Output" minWidth="6ch"
                         onInit={({component, value}) => {
-                            const threshold = () =>
-                                StudioPreferences.settings.engine["latency-warning-threshold"] / 1000.0
+                            const monitor = AudioHealth.latencyMonitor()
+                            const profile = AudioHealth.active()
                             const {show, hide} = dismissibleWarning(component,
                                 "High output latency", "/manuals/latency", "How to reduce it")
                             lifecycle.ownAll(
                                 Runtime.scheduleInterval(() => {
                                     const {baseLatencyMs, outputLatencyMs} = AudioOutputDiagnostics.output(audioContext)
                                     const outputKnown = isNotNull(outputLatencyMs) && outputLatencyMs > 0
-                                    const highLatency = outputKnown && outputLatencyMs > threshold() * 1_000
+                                    const highLatency = monitor(outputLatencyMs, StudioPreferences.settings.engine["latency-warning-threshold"],
+                                        performance.now(), audioContext.state === "running" && !document.hidden)
                                     value.textContent = outputKnown ? `${outputLatencyMs.toFixed(1)}ms` : "N/A"
                                     value.style.color = highLatency ? Colors.orange.toString() : ""
-                                    component.title = isAbsent(baseLatencyMs) ? "" : `Browser buffering ${baseLatencyMs.toFixed(1)} ms`
+                                    const buffering = isAbsent(baseLatencyMs) ? "" : ` · Browser buffering ${baseLatencyMs.toFixed(1)} ms`
+                                    component.title = `Audio Buffer · ${profile.name} (${profile.ms} ms requested)${buffering}`
                                     if (highLatency) {show()} else {hide()}
                                 }, 1000),
                                 {terminate: hide}
@@ -138,13 +140,14 @@ export const Footer = ({lifecycle, service}: Construct) => {
                                 const stats = AudioOutputDiagnostics.playback(audioContext)
                                 const timing = engine.worklet.map(worklet => worklet.renderTiming.measurements).unwrapOrNull()
                                 value.textContent = isNotNull(stats) ? String(stats.underrunEvents) : "N/A"
-                                const lost = isNotNull(stats) ? stats.underrunDurationMs + " ms lost" : "Counters unavailable"
+                                const lost = isNotNull(stats) ? (stats.underrunDurationMs?.toString() ?? "unknown") + " ms lost since startup" : "Counters unavailable"
                                 const load = isNotNull(timing)
                                     ? engine.cpuLoad.getValue().toFixed(1) + "% DSP, " + timing.overBudgetBlocks +
                                         "/" + timing.measuredBlocks + " recent blocks over budget"
                                     : "DSP timing off or unavailable"
                                 component.title = profile.name + " (" + profile.ms + " ms target) · " + lost + " · " + load
-                                if (isNotNull(stats) && monitor(stats.underrunEvents, performance.now(), engine.isPlaying.getValue())) {
+                                const playing = engine.isPlaying.getValue() && audioContext.state === "running" && !document.hidden
+                                if (monitor(stats?.underrunEvents ?? -1, performance.now(), playing)) {
                                     RuntimeNotifier.notify({message: "Recurring audio dropouts. " + AudioHealth.recommendation(), icon: "Warning"})
                                 }
                             }

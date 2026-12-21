@@ -2,9 +2,21 @@ import {describe, expect, it} from "vitest"
 import {AudioHealth} from "./AudioHealth"
 
 describe("audio output policy", () => {
-    it("accepts only supported profiles and defaults to balanced", () => {
+    it("requests low latency by default and preserves saved profiles", () => {
         expect([null, "0", "bad", "8", "20", "40"].map(value => AudioHealth.profile(value).ms))
-            .toEqual([20, 20, 20, 8, 20, 40])
+            .toEqual([8, 20, 20, 8, 20, 40])
+    })
+    it("requires three consecutive high readings from a running context", () => {
+        const check = AudioHealth.latencyMonitor()
+        const samples = [48, 25, 48, null, 48, NaN, 48, 48, 48, 48, 48, 48, 24]
+        expect(samples.map((ms, index) => check(ms, 25, index * 1000 + (index >= 9 ? 4000 : 0), index !== 7)))
+            .toEqual(samples.map((_, index) => index === 11))
+    })
+    it("discards dropout history across invalid readings", () => {
+        const check = AudioHealth.monitor()
+        for (const [index, count] of [0, 1, 2, NaN, 4, 5, 6].entries()) {
+            expect(check(count, index * 1000, true)).toBe(false)
+        }
     })
     it("warns once for repeated bad intervals, not a burst or stale idle counts", () => {
         const check = AudioHealth.monitor()

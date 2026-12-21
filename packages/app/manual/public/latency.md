@@ -21,6 +21,12 @@ Recorded takes are placed correctly regardless of this number. To correct for an
 
 Latency does **not** affect the quality of your mixdown or export. It only affects how immediate live playing and monitoring feel: an export renders faster than real time and is sample-accurate regardless of this number.
 
+## Choose an audio buffer
+
+Open **Audio Buffer** in the Studio menu. With no saved choice, Studio requests **Low latency (8 ms)**. Hover over **Output** to check the active request. The browser and device determine the actual delay, which can be higher. Save your work and reopen Studio if a change is marked for the next start.
+
+Play the same passage and watch whether **Dropouts** keeps increasing. The total includes startup. If you hear repeated gaps, try **Balanced (20 ms)**, then **Stable (40 ms)**. If Output stays high with Low latency active, check the output device.
+
 ## The single biggest cause: Bluetooth
 
 Bluetooth headphones and speakers are by far the most common reason for high latency. Bluetooth audio is compressed and buffered by the codec, adding roughly **150–300 ms** depending on device and codec (SBC and AAC are the usual ones; even "low latency" codecs remain far above wired). No setting in openDAW, the browser, or the operating system can remove this. AirPods and similar earbuds are wonderful for listening, and unusable for playing live.
