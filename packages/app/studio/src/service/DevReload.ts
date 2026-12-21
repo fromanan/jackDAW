@@ -1,6 +1,8 @@
 import {EmptyExec, isNull, Option, RuntimeNotifier, Terminator, UUID} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
-import {Project, ProjectEditorState, ProjectMeta, ProjectMigration, ProjectPaths, ProjectProfile, Workers} from "@opendaw/studio-core"
+import {
+    Project, ProjectEditHistory, ProjectEditorState, ProjectMeta, ProjectMigration, ProjectPaths, ProjectProfile, Workers
+} from "@opendaw/studio-core"
 import {Dialogs} from "@/ui/components/dialogs"
 import type {StudioService} from "@/service/StudioService"
 import {DevScopedUpdates} from "./DevScopedUpdates"
@@ -58,7 +60,9 @@ export namespace DevReload {
             profile.draftBaseline().ifSome(bytes => entries.push({name: DraftBaselineFile, bytes: bytes.slice()}))
         }
         profile.cover.ifSome(bytes => entries.push({name: ProjectPaths.ProjectCoverFile, bytes: new Uint8Array(bytes)}))
+        const history = ProjectEditHistory.capture(profile.project.editing)
         await Workers.Opfs.writeBatch(path, entries)
+        await ProjectEditHistory.write(path, entries[0].bytes, history).catch(ProjectEditHistory.warn)
         if (generation !== draftGeneration) {
             await Workers.Opfs.delete(path).catch(console.warn)
             return false
@@ -113,6 +117,7 @@ export namespace DevReload {
             await readOptional(DraftBaselineFile).then(baseline => baseline.ifSome(bytes => profile.restoreDraftBaseline(bytes)))
                 .catch(error => console.warn("Could not compare recovered edits with saved content", error))
         }
+        await profile.restoreEditHistory(data, path)
         return Option.wrap(profile)
     }
 

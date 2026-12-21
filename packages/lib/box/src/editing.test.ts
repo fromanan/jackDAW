@@ -135,6 +135,33 @@ describe("editing", () => {
         scene.editing = new BoxEditing(graph)
     })
 
+    it("reopens checkpoint groups with creations, pointers and deletions", () => {
+        const graph = createGraphWithFactory()
+        const editing = new BoxEditing(graph)
+        const checkpoint = editing.checkpoint()
+        const target = editing.modify(() => {
+            const box = MandatoryBox.create(graph, UUID.generate())
+            RefBox.create(graph, UUID.generate(), reference => reference.target.refer(box))
+            return box
+        }).unwrap("target")
+        const source = editing.modify(() => BarBox.create(graph, UUID.generate())).unwrap("source")
+        editing.modify(() => source.pointer.refer(target))
+        checkpoint.commit()
+        editing.modify(() => source.delete())
+        const next = new BoxEditing(graph)
+        next.restoreHistory(editing.encodeHistory(), true)
+        expect(next.undo()).toBe(true)
+        const restored = graph.findBox<BarBox>(source.address.uuid).unwrap("restored")
+        expect(restored.pointer.targetAddress.unwrap("pointer").equals(target.address)).toBe(true)
+        expect(next.undo()).toBe(true)
+        expect(graph.boxes()).toHaveLength(0)
+        expect(next.canUndo()).toBe(false)
+        expect(next.redo()).toBe(true)
+        expect(next.redo()).toBe(true)
+        expect(next.hasUnsavedChanges()).toBe(false)
+        expect(graph.findBox(source.address.uuid).isEmpty()).toBe(true)
+    })
+
     it("should be locked/unlocked", (scene: TestScene) => {
         const barBox = scene.editing.modify(() => BarBox.create(scene.graph, UUID.generate())).unwrap()
         const barUuid = barBox.address.uuid

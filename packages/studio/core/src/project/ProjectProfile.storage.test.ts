@@ -83,6 +83,91 @@ describe("ProjectProfile storage", () => {
     })
     afterEach(() => vi.restoreAllMocks())
 
+    const reopen = async (source: ProjectProfile) => {
+        const {uuid, project} = source
+        const buffer = await ProjectStorage.loadProject(uuid)
+        const meta = ProjectMeta.fromJSON(JSON.parse(new TextDecoder().decode(await ProjectStorage.loadMeta(uuid))))
+        const skeleton = await ProjectStorage.loadLocalSkeleton(uuid, buffer, meta.modified)
+        const profile = new ProjectProfile(uuid, Project.fromSkeleton(project.env, skeleton), meta, Option.None, true)
+        await profile.restoreEditHistory(new Uint8Array(buffer))
+        return profile
+    }
+
+    it("preserves grouped Undo and Redo at the saved cursor across multiple sessions", async () => {
+        const source = createProfile(false)
+        const {editing, rootBox} = source.project
+        const initial = rootBox.baseFrequency.getValue()
+        editing.modify(() => rootBox.baseFrequency.setValue(430))
+        editing.append(() => rootBox.baseFrequency.setValue(432))
+        editing.modify(() => rootBox.baseFrequency.setValue(444))
+        expect(editing.undo()).toBe(true)
+        await source.saveAs(source.meta)
+        const next = await reopen(source)
+        const tuning = next.project.rootBox.baseFrequency
+        expect(next.hasUnsavedChanges()).toBe(false)
+        expect(tuning.getValue()).toBe(432)
+        expect(next.project.editing.redo()).toBe(true)
+        expect(tuning.getValue()).toBe(444)
+        expect(next.hasUnsavedChanges()).toBe(true)
+        expect(next.project.editing.undo()).toBe(true)
+        expect(next.hasUnsavedChanges()).toBe(false)
+        expect(next.project.editing.undo()).toBe(true)
+        expect(tuning.getValue()).toBe(initial)
+        expect(next.project.editing.canUndo()).toBe(false)
+        next.project.editing.modify(() => tuning.setValue(450))
+        await next.save()
+        const last = await reopen(next)
+        expect(last.project.editing.canRedo()).toBe(false)
+        expect(last.project.editing.undo()).toBe(true)
+        expect(last.project.rootBox.baseFrequency.getValue()).toBe(initial)
+    })
+
+    it("preserves redo when undo returns to a clean save without another project write", async () => {
+        const source = createProfile(false)
+        await source.saveAs(source.meta)
+        const graph = disk.files.get(ProjectPaths.projectFile(source.uuid))
+        const {editing, rootBox} = source.project
+        editing.modify(() => rootBox.baseFrequency.setValue(432))
+        editing.undo()
+        expect(source.hasUnsavedChanges()).toBe(false)
+        await source.cacheEditorState()
+        expect(disk.files.get(ProjectPaths.projectFile(source.uuid))).toBe(graph)
+        const next = await reopen(source)
+        expect(next.project.editing.redo()).toBe(true)
+        expect(next.project.rootBox.baseFrequency.getValue()).toBe(432)
+    })
+
+    it("restores autosaved edits and gives Save As an independent history", async () => {
+        const now = vi.spyOn(performance, "now").mockReturnValue(0)
+        const source = createProfile(false)
+        await source.saveAs(source.meta)
+        const {editing, rootBox} = source.project
+        const initial = rootBox.baseFrequency.getValue()
+        editing.modify(() => rootBox.baseFrequency.setValue(432))
+        now.mockReturnValue(6_000)
+        expect(await source.autosave(() => true)).toBe(true)
+        const next = await reopen(source)
+        const copy = (await next.saveAs(ProjectMeta.init("New song"))).unwrap("copy")
+        const reopened = await reopen(copy)
+        expect(reopened.project.editing.undo()).toBe(true)
+        expect(reopened.project.rootBox.baseFrequency.getValue()).toBe(initial)
+        expect(next.project.rootBox.baseFrequency.getValue()).toBe(432)
+        expect(next.project.editing.undo()).toBe(true)
+    })
+
+    it("opens normally without applying damaged history", async () => {
+        const source = createProfile(false)
+        source.project.editing.modify(() => source.project.rootBox.baseFrequency.setValue(432))
+        await source.saveAs(source.meta)
+        const file = ProjectPaths.projectFolder(source.uuid) + "/edit-history.bin"
+        const bytes = disk.files.get(file)
+        if (!isDefined(bytes)) {throw Error("Missing history")}
+        bytes[bytes.length - 1] ^= 1
+        const next = await reopen(source)
+        expect(next.project.editing.canUndo()).toBe(false)
+        expect(next.project.rootBox.baseFrequency.getValue()).toBe(432)
+    })
+
     it("leaves nothing behind when the first save of a project does not fit", async () => {
         const profile = createProfile(false)
         disk.free = 10

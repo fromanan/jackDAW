@@ -201,20 +201,21 @@ export class ProjectProfileService {
             console.debug(`[ProjectLoad] ${stage} (${(performance.now() - start).toFixed(0)}ms)`)
         trace(`start '${meta.name}'`)
         const pendingCover = ProjectStorage.loadCover(uuid)
-        const {status, value: skeleton, error} = await Promises.tryCatch(ProjectStorage.loadProject(uuid)
+        const {status, value: loaded, error} = await Promises.tryCatch(ProjectStorage.loadProject(uuid)
             .then(async buffer => {
                 trace(`read ${buffer.byteLength} bytes`)
                 const decoded = await ProjectStorage.loadLocalSkeleton(uuid, buffer, meta.modified)
                 trace("decoded")
                 await ProjectMigration.migrate(this.#env, decoded)
                 trace("migrated")
-                return decoded
+                return {skeleton: decoded, buffer}
             }))
         if (status === "rejected") {
             console.warn(error)
             RuntimeNotifier.notify({message: "Could not load project.", icon: "Warning"})
             return
         }
+        const {skeleton, buffer} = loaded
         await WclapMissing.prepare(skeleton.boxGraph)()
         trace("plugins checked")
         const cover = await pendingCover
@@ -227,6 +228,7 @@ export class ProjectProfileService {
         }
         trace("project constructed")
         const profile = this.#createProfile(uuid, constructed.value, meta, cover, true)
+        await profile.restoreEditHistory(new Uint8Array(buffer))
         const isCurrent = () => this.#profile.contains(profile)
         const painted = afterWorkspacePaint ?? new Promise<void>(resolve => {
             const fallback = window.setTimeout(resolve, 250)

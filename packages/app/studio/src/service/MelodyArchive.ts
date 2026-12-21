@@ -2,7 +2,7 @@ import {Option, RuntimeNotifier, RuntimeSignal, UUID} from "@opendaw/lib-std"
 import {ProjectSkeleton} from "@opendaw/studio-adapters"
 import {AudioRegionBox, NoteEventBox, ProjectMetaBox} from "@opendaw/studio-boxes"
 import {
-    ProjectEditorState, ProjectMeta, ProjectPaths, ProjectProfile, ProjectSignals, ProjectStorage, Workers
+    ProjectEditHistory, ProjectEditorState, ProjectMeta, ProjectPaths, ProjectProfile, ProjectSignals, ProjectStorage, Workers
 } from "@opendaw/studio-core"
 import {AgentLibrary} from "@/script/AgentLibrary"
 
@@ -13,7 +13,7 @@ export namespace MelodyArchive {
         const {project, contentRevision} = profile
         if (project.isRecording() || project.boxGraph.inTransaction() || takes.get(profile) === contentRevision) {return}
         takes.set(profile, contentRevision)
-        await save(project.boxGraph, profile.meta.name).catch(error => {
+        await save(project.boxGraph, profile.meta.name, ProjectEditHistory.capture(project.editing)).catch(error => {
             if (takes.get(profile) === contentRevision) {takes.delete(profile)}
             warn(error)
         })
@@ -40,15 +40,24 @@ export namespace MelodyArchive {
         return Option.wrap({bytes: ProjectEditorState.encodeProject(boxGraph), meta})
     }
 
-    export const save = async (source: ProjectSkeleton["boxGraph"], name: string): Promise<void> => {
+    export const save = async (source: ProjectSkeleton["boxGraph"], name: string,
+                               history: Option<Uint8Array> = Option.None): Promise<void> => {
         const take = snapshot(source, name)
         if (take.isEmpty()) {return}
         const {bytes, meta} = take.unwrap("take")
         const uuid = UUID.generate()
-        await ProjectStorage.withWriteLock(uuid, () => Workers.Opfs.writeBatch(ProjectPaths.projectFolder(uuid), [
+        const folder = ProjectPaths.projectFolder(uuid)
+        const entries = [
             {name: ProjectPaths.ProjectFile, bytes},
             {name: ProjectPaths.ProjectMetaFile, bytes: new TextEncoder().encode(JSON.stringify(meta))}
-        ]))
+        ]
+        if (history.nonEmpty()) {
+            entries.push({name: ProjectPaths.ProjectEditorFile, bytes: ProjectEditorState.encode(source, meta.modified)})
+        }
+        await ProjectStorage.withWriteLock(uuid, async () => {
+            await Workers.Opfs.writeBatch(folder, entries)
+            if (history.nonEmpty()) {await ProjectEditHistory.write(folder, bytes, history).catch(ProjectEditHistory.warn)}
+        })
         RuntimeSignal.dispatch(ProjectSignals.StorageUpdated)
         if (!import.meta.env.DEV) {return}
         await AgentLibrary.publish(uuid)

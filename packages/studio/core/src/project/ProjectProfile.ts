@@ -16,7 +16,8 @@ import {
     UUID
 } from "@opendaw/lib-std"
 import type {OpfsProtocol} from "@opendaw/lib-fusion"
-import {Update} from "@opendaw/lib-box"
+import {BoxEditing, Update} from "@opendaw/lib-box"
+import {ProjectEditHistory} from "./ProjectEditHistory"
 import {ProjectMetaBox} from "@opendaw/studio-boxes"
 import {ProjectMeta} from "./ProjectMeta"
 import {Project} from "./Project"
@@ -48,6 +49,8 @@ export class ProjectProfile {
     #savedCover: Option<ArrayBuffer>
     #savedCoverId: string
     #savedRadioToken: ProjectMeta["radioToken"]
+    #historyRevision = 0
+    #savedHistoryRevision = 0
     #editorRevision = 0
     #savedEditorRevision = 0
     #lastEditTime = performance.now()
@@ -83,6 +86,7 @@ export class ProjectProfile {
         }
         this.#savedCoverId = this.coverId
         this.#content = new ProjectContentChanges(project.boxGraph)
+        project.own(project.editing.subscribe(() => this.#historyRevision++))
         project.own(project.boxGraph.subscribeToAllUpdates({onUpdate: update => {
             if (!this.#content.record(update) && !this.#applyingLocal) {this.#editorRevision++}
             this.#onBoxUpdate(update)
@@ -106,6 +110,16 @@ export class ProjectProfile {
 
     hasUncachedEditorState(): boolean {return this.#saved && this.#editorRevision !== this.#savedEditorRevision}
 
+    async restoreEditHistory(graph: Uint8Array, folder = ProjectPaths.projectFolder(this.#uuid)): Promise<void> {
+        await ProjectEditHistory.restore(folder, graph, this.project.editing, !this.hasUnsavedChanges())
+            .catch(ProjectEditHistory.warn)
+        this.#savedHistoryRevision = this.#historyRevision
+    }
+
+    #canCacheHistory(): boolean {
+        return this.#saved && this.#historyRevision !== this.#savedHistoryRevision && !this.hasUnsavedChanges()
+    }
+
     cacheEditorState(): Promise<void> {
         if (!this.#canCacheEditorState()) {return Promise.resolve()}
         return this.#queueSave(async () => {
@@ -121,7 +135,13 @@ export class ProjectProfile {
                 return
             }
             if (!this.#canCacheEditorState()) {return}
-            await this.#writeEditorState()
+            if (this.#canCacheHistory()) {
+                const graph = await Workers.Opfs.read(ProjectPaths.projectFile(this.#uuid))
+                if (this.#canCacheHistory() && !this.#project.boxGraph.inTransaction()) {
+                    await this.#writeHistory(graph, ProjectEditHistory.capture(this.project.editing), this.#historyRevision)
+                }
+            }
+            if (this.hasUncachedEditorState()) {await this.#writeEditorState()}
         })
     }
 
@@ -134,7 +154,7 @@ export class ProjectProfile {
     }
 
     #canCacheEditorState(): boolean {
-        return this.hasUncachedEditorState() && !this.#project.boxGraph.inTransaction()
+        return (this.hasUncachedEditorState() || this.#canCacheHistory()) && !this.#project.boxGraph.inTransaction()
     }
 
     save(): Promise<void> {
@@ -180,13 +200,21 @@ export class ProjectProfile {
         this.#lastEditTime = performance.now()
     }
 
+    async #writeHistory(graph: Uint8Array, history: Option<Uint8Array>, revision: number): Promise<void> {
+        await ProjectEditHistory.write(ProjectPaths.projectFolder(this.#uuid), graph, history)
+            .then(() => this.#savedHistoryRevision = revision).catch(ProjectEditHistory.warn)
+    }
+
     async #writeSnapshot(): Promise<void> {
         const content = this.#content.snapshot()
         const cover = this.#cover
         const coverId = this.coverId
         const radioToken = this.meta.radioToken
         const modified = this.meta.modified
-        await ProjectProfile.#writeFiles(this)
+        const revision = this.#historyRevision
+        const history = ProjectEditHistory.capture(this.project.editing)
+        const graph = await ProjectProfile.#writeFiles(this)
+        await this.#writeHistory(graph, history, revision)
         this.#content.markSaved(content)
         this.#lastSavedModified = modified
         this.#restoredDraft = false
@@ -222,6 +250,10 @@ export class ProjectProfile {
             const project = this.project.copy()
             const meta = ProjectMeta.copy(this.meta)
             const profile = new ProjectProfile(uuid, project, meta, this.#cover, true)
+            const editing = project.editing
+            if (editing instanceof BoxEditing) {
+                ProjectEditHistory.capture(this.project.editing).ifSome(bytes => editing.restoreHistory(bytes, true))
+            }
             await profile.#writeSnapshot()
             return Option.wrap(profile)
         } else {
@@ -422,7 +454,7 @@ export class ProjectProfile {
             : []
     }
 
-    static async #writeFiles({uuid, project, meta, cover}: ProjectProfile): Promise<void> {
+    static async #writeFiles({uuid, project, meta, cover}: ProjectProfile): Promise<Uint8Array> {
         const started = performance.now()
         const projectBytes = ProjectEditorState.encodeProject(project.boxGraph)
         const encoded = performance.now()
@@ -430,10 +462,11 @@ export class ProjectProfile {
         const entries: Array<OpfsProtocol.WriteEntry> = [{name: ProjectPaths.ProjectFile, bytes: projectBytes}]
         cover.ifSome(bytes => entries.push({name: ProjectPaths.ProjectCoverFile, bytes: new Uint8Array(bytes)}))
         entries.push({name: ProjectPaths.ProjectMetaFile, bytes: metaBytes})
-        return OpfsQuota.retry(ProjectPaths.projectFile(uuid),
+        await OpfsQuota.retry(ProjectPaths.projectFile(uuid),
             () => Workers.Opfs.writeBatch(ProjectPaths.projectFolder(uuid), entries),
             () => Promise.resolve()).then(() =>
             console.debug(`[ProjectSave] encoded ${projectBytes.byteLength} bytes in ${(encoded - started).toFixed(1)}ms; ` +
                 `storage completed in ${(performance.now() - encoded).toFixed(1)}ms`))
+        return projectBytes
     }
 }

@@ -1,6 +1,7 @@
 import {Option, Provider, UUID} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {ProjectSkeleton} from "@opendaw/studio-adapters"
+import {ProjectEditHistory} from "./ProjectEditHistory"
 import {Project, ProjectEnv, ProjectMeta, ProjectProfile, Workers} from "../"
 
 export class Recovery {
@@ -21,7 +22,12 @@ export class Recovery {
             Workers.Opfs.read(`${Recovery.#RESTORE_FILE_PATH}/uuid`)
                 .then(x => UUID.validateBytes(x)),
             Workers.Opfs.read(`${Recovery.#RESTORE_FILE_PATH}/project.od`)
-                .then(x => Project.loadAnyVersion(this.#env, x.buffer as ArrayBuffer)),
+                .then(async bytes => {
+                    const project = await Project.loadAnyVersion(this.#env, bytes.slice().buffer)
+                    await ProjectEditHistory.restore(Recovery.#RESTORE_FILE_PATH, bytes, project.editing, false)
+                        .catch(ProjectEditHistory.warn)
+                    return project
+                }),
             Workers.Opfs.read(`${Recovery.#RESTORE_FILE_PATH}/meta.json`)
                 .then(x => ProjectMeta.fromJSON(JSON.parse(new TextDecoder().decode(x.buffer as ArrayBuffer)))),
             Workers.Opfs.read(`${Recovery.#RESTORE_FILE_PATH}/saved`)
@@ -40,11 +46,13 @@ export class Recovery {
         return this.#projectProfileProvider().map((profile: ProjectProfile) => async () => {
             console.debug("backup project")
             const {project, meta, uuid} = profile
+            const graph = new Uint8Array(ProjectSkeleton.encodeStorage(project.boxGraph))
+            const history = ProjectEditHistory.capture(project.editing)
             return Promises.tryCatch(Promise.all([
                 Workers.Opfs.write(`${Recovery.#RESTORE_FILE_PATH}/uuid`,
                     uuid),
-                Workers.Opfs.write(`${Recovery.#RESTORE_FILE_PATH}/project.od`,
-                    new Uint8Array(ProjectSkeleton.encodeStorage(project.boxGraph))),
+                Workers.Opfs.write(`${Recovery.#RESTORE_FILE_PATH}/project.od`, graph),
+                ProjectEditHistory.write(Recovery.#RESTORE_FILE_PATH, graph, history).catch(ProjectEditHistory.warn),
                 Workers.Opfs.write(`${Recovery.#RESTORE_FILE_PATH}/meta.json`,
                     new TextEncoder().encode(JSON.stringify(meta))),
                 Workers.Opfs.write(`${Recovery.#RESTORE_FILE_PATH}/saved`,

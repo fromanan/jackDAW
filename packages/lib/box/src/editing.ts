@@ -2,6 +2,8 @@ import {BoxGraph} from "./graph"
 import {
     Arrays,
     assert,
+    ByteArrayInput,
+    ByteArrayOutput,
     Editing,
     int,
     Maybe,
@@ -16,7 +18,7 @@ import {
     tryCatch,
     UUID
 } from "@opendaw/lib-std"
-import {optimizeUpdates, Update} from "./updates"
+import {optimizeUpdates, Update, Updates} from "./updates"
 import {Box} from "./box"
 
 export {optimizeUpdates}
@@ -26,7 +28,12 @@ class Modification {
 
     constructor(updates: ReadonlyArray<Update>) {this.#updates = updates}
 
-    // boxes outside the history that point at a box this step created go with it, else it cannot be unstaged
+    write(output: ByteArrayOutput): void {
+        output.writeInt(this.#updates.length)
+        this.#updates.forEach(update => update.write(output))
+    }
+
+    // Remove dependent boxes outside history before unstaging their targets.
     inverse(graph: BoxGraph, outsideHistory: Predicate<Box>): void {
         graph.beginTransaction()
         const created = UUID.newSet<UUID.Bytes>(uuid => uuid)
@@ -86,6 +93,43 @@ export class BoxEditing implements Editing {
 
     subscribe(observer: Observer<void>): Subscription {
         return this.#notifier.subscribe(observer)
+    }
+
+    encodeHistory(): Uint8Array {
+        assert(!this.#modifying && !this.#graph.inTransaction(), "Cannot capture an active modification")
+        const output = ByteArrayOutput.create()
+        const steps = this.#pending.length === 0 ? this.#marked
+            : [...this.#marked.slice(0, this.#historyIndex), this.#pending]
+        output.writeInt(1)
+        output.writeInt(this.#pending.length === 0 ? this.#historyIndex : steps.length)
+        output.writeInt(steps.length)
+        for (const step of steps) {
+            output.writeInt(step.length)
+            step.forEach(modification => modification.write(output))
+        }
+        return new Uint8Array(output.toArrayBuffer())
+    }
+
+    restoreHistory(bytes: Uint8Array, saved: boolean): void {
+        assert(!this.#modifying && !this.#graph.inTransaction(), "Cannot restore during an edit")
+        const input = new ByteArrayInput(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+        assert(input.readInt() === 1, "Unsupported edit history")
+        const cursor = input.readInt()
+        const count = input.readInt()
+        assert(cursor >= 0 && cursor <= count && count <= bytes.length / 8, "Invalid history cursor")
+        const steps = Arrays.create(() => {
+            const length = input.readInt()
+            assert(length > 0 && length <= (bytes.length - input.position) / 4, "Invalid history step")
+            return Arrays.create(() => new Modification(Updates.decode(input)), length)
+        }, count)
+        assert(input.position === bytes.length, "Trailing edit history data")
+        Arrays.clear(this.#pending)
+        Arrays.clear(this.#marked)
+        steps.forEach(step => this.#marked.push(step))
+        this.#historyIndex = cursor
+        this.#savedHistoryIndex = saved ? cursor : -1
+        this.#epoch++
+        this.#notifier.notify()
     }
 
     markSaved(): void {
