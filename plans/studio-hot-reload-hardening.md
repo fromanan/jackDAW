@@ -15,3 +15,17 @@ Run the Studio DevChanges, DevCheckpoint, DevEvents, DevHot, DevProviders, DevRe
 For a live audio check, open a project with a sample and a popped out panel. Play through a stylesheet edit and queue an engine edit. Verify that playback continues until stopped, then check position and audio after the swap. Repeat with a broken worker, a failed worklet startup and an active recording. Verify that the original project stays open. Check that an edited sample prevents a page refresh.
 
 Browser module caches and AudioWorklet processor registrations live for the lifetime of the document or context. Reuse the current processor for binary-only edits. Existing provider instances and in-flight calls finish against the previous implementation. Local state in a custom control without a stable model or corresponding DOM element can reset.
+
+## Live playback regression
+
+Vite also imports its browser client from variable dynamic imports to supply the query helper. Removing the HTML script alone leaves a second reload transport attempting to connect. In the development transform, suppress only the installed client's connection call. The HotModules test checks the installed Vite source so an upstream change to that call requires review.
+
+Run Studio in an isolated browser profile with a real AudioContext and a fresh, unsaved project. Enable the metronome, edit the tempo to 137 BPM, attach an analyser to the worklet and confirm nonzero samples. Record the playback cursor and browser underrun counter after startup. Use copied files and the development watcher to exercise the following checks without editing a shared project.
+
+1. Change a header Sass variable and verify the existing element's computed style.
+2. Edit the timeline while the welcome dialog is open. Dismiss it and verify the replacement code executes while the header remains mounted. Then change the transport component and verify header replacement.
+3. Replace the worker and check that playback advances on the original worklet. Queue a WASM binary with an identifiable custom section. Confirm the live worklet remains attached until playback stops.
+4. Stop playback, verify compilation of the marked binary and replacement of the worklet with the header intact. Resume and check for nonzero audio. Compare underruns against the baseline, check project identity and dirty state, then undo and redo the tempo edit.
+5. Verify the browser opens no Vite HMR socket and that the event stream still reports all revisions.
+
+For a stale worker check, omit the WAV decoder from the initial development worker and import a WAV file. An uncaught worker failure must reject pending calls so the decoder can fall back to the browser and the queue can drain. Ignore late replies to rejected calls. Never replay failed requests. Replace the worker with a current build and confirm the replacement starts without interrupting playback.

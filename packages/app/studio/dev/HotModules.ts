@@ -21,6 +21,10 @@ export namespace HotModules {
             local(specifier.startsWith("@/") ? resolve(root, "src", specifier.slice(2)) : resolve(dirname(file), specifier))
         const transform = (code: string, id: string) => {
             const [file] = id.split("?")
+            if (file.replaceAll("\\", "/").endsWith("/vite/dist/client/client.mjs")) {
+                // Dynamic imports need Vite's query helper even with its HMR transport disabled.
+                return code.replace("transport.connect(createHMRHandler(handleMessage));", "")
+            }
             if (!local(file).startsWith("/src/") || !/\.tsx?$/.test(file)) {return}
             if (!code.includes("adoptStyleSheet") && revisions.size === 0) {return}
             const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest)

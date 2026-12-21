@@ -16,6 +16,7 @@ it("keeps one messenger and drains writes before switching workers", async () =>
         terminate = vi.fn()
         postMessage = vi.fn()
         onmessage = vi.fn()
+        onerror = vi.fn()
 
         constructor() {workers.push(this)}
     }
@@ -62,4 +63,17 @@ it("keeps one messenger and drains writes before switching workers", async () =>
         await swap
         expect(workers[index - 1].terminate).toHaveBeenCalledOnce()
     }
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    channel.send({type: "send", returnId: 2})
+    workers[53].onerror({message: "Outdated worker", preventDefault: vi.fn()})
+    expect(result).toHaveBeenLastCalledWith({type: "reject", returnId: 2, reject: expect.any(Error)})
+    const calls = result.mock.calls.length
+    workers[53].onmessage({data: {__id__: "42", channel: "opfs", message: {type: "resolve", returnId: 2}}})
+    expect(result).toHaveBeenCalledTimes(calls)
+    const recovery = DevWorker.reload()
+    workers[54].onmessage(ready)
+    await recovery
+    expect(workers[54].postMessage).not.toHaveBeenCalled()
+    expect(log).toHaveBeenCalledOnce()
+    log.mockRestore()
 })

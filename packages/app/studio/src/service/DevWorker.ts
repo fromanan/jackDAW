@@ -1,14 +1,21 @@
 import {Messenger, Port} from "@opendaw/lib-runtime"
-import {isDefined, Option, Provider} from "@opendaw/lib-std"
+import {isDefined, Option, Procedure, Provider} from "@opendaw/lib-std"
 import {Workers} from "@opendaw/studio-core"
 
 export namespace DevWorker {
-    const state: {url: string, active: Option<Worker>, pending: Set<string>} = {url: "", active: Option.None, pending: new Set()}
+    const state: {url: string, active: Option<Worker>, pending: Map<string, Procedure<Error>>} = {
+        url: "", active: Option.None, pending: new Map()
+    }
     const port: Port = {
         onmessage: null, onmessageerror: null,
         postMessage(message, transfer) {
             state.active.unwrap("active worker").postMessage(message, transfer ?? [])
-            if (message.message?.type === "send" && message.message.returnId !== false) {state.pending.add(JSON.stringify([message.channel, message.message.returnId]))}
+            if (message.message?.type !== "send" || message.message.returnId === false) {return}
+            const {channel, __id__, message: {returnId}} = message
+            state.pending.set(JSON.stringify([channel, returnId]), reject => {
+                const data = {__id__, channel, message: {type: "reject", returnId, reject}}
+                port.onmessage?.(new MessageEvent("message", {data}))
+            })
         }
     }
 
@@ -47,12 +54,23 @@ export namespace DevWorker {
             worker.terminate()
             throw new Error("Worker handoff interrupted")
         }
-        worker.onerror = event => console.error("Studio worker failed", event.message)
-        worker.onmessageerror = event => port.onmessageerror?.(event)
+        const fail = (error: Error): void => {
+            if (!state.active.contains(worker)) {return}
+            console.error("Studio worker failed", error)
+            const pending = Array.from(state.pending.values())
+            state.pending.clear()
+            pending.forEach(reject => reject(error))
+        }
+        worker.onerror = event => {
+            event.preventDefault()
+            fail(new Error(event.message))
+        }
+        worker.onmessageerror = () => fail(new Error("Cannot deserialize the Studio worker reply"))
         worker.onmessage = event => {
+            if (!state.active.contains(worker)) {return}
             const type = event.data.message?.type
             if (type === "resolve" || type === "reject") {
-                state.pending.delete(JSON.stringify([event.data.channel, event.data.message.returnId]))
+                if (!state.pending.delete(JSON.stringify([event.data.channel, event.data.message.returnId]))) {return}
             }
             if (isDefined(port.onmessage)) {port.onmessage(event)}
         }
