@@ -1,5 +1,5 @@
 # Studio jackdaw icons
 
-Use the close-up with charcoal headphones for browser tabs. The live version adds a green light to the earcup. Keep the full bird with three tufts on each side and the JD eighth note in jackdaw.svg for the loading screen and mobile page.
+Use the close-up with charcoal headphones for browser tabs. The live version adds a green light to the earcup. Keep the full bird with three progressively smaller tufts following each side of the body and the JD eighth note in jackdaw.svg for the loading screen and mobile page.
 
 Compare both favicons at 16, 24 and 32 pixels. Check that entering a room selects favicon-live.svg and leaving restores favicon.svg. Verify the full note on both pages.
