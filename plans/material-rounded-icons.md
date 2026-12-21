@@ -21,3 +21,9 @@ Compare the old and new drawings side by side. Check menu headers, commands and 
 Use the generated six-glyph reference to draw native SVG paths for a horizontal fretboard with note positions, acoustic and electric guitars, a drum kit, saxophone and tape reel. Keep the existing BassGuitar identifier for saved projects. Use Material Rounded CloudQueue, CloseFullscreen and Waves for cloud, embedded panels and Fold.
 
 Compare the nine symbols against the previous revision at small sizes. Check for clear guitar cutaways, a visible sound hole, separate toms and cymbals, a curved saxophone bell and three reel openings.
+
+## 20px default
+
+Set the shared SVG font size with a low-specificity selector so compact and oversized controls can still set their own size. Let menu items and the bus picker inherit it. Give the catalog labels more space. Simplify drum hardware, the saxophone bell and the fretboard, then strengthen the waveform strokes.
+
+At 100% zoom, check the Icons page and Create Aux Bus dialog in Helium. Measure the SVG boxes at 20px, inspect the controls for clipping and compare the silhouettes with the previous captures. The isolated preview loads the five changed modules from the local checkout.

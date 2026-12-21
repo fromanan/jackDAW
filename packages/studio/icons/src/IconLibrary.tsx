@@ -12,9 +12,8 @@ export const IconLibrary = () => (
                 <circle cx={9.5} cy={12} r={6} stroke-width={2}/>
                 <circle cx={14.5} cy={12} r={6} stroke-width={2}/>
             </symbol>
-            <symbol id={IconSymbol.toName(IconSymbol.Noise)} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-width={2} stroke-linejoin="round"
-                      d="M2 13 L5 7 L8 17 L11 5 L14 19 L17 9 L20 15 L22 11"/>
+            <symbol id={IconSymbol.toName(IconSymbol.Noise)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                <path d="M3 13l3-6 4 11 4-13 4 11 3-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Vaporisateur)} fill="none" stroke="currentColor"
                     viewBox="1 1 22 22">
@@ -47,9 +46,9 @@ export const IconLibrary = () => (
                 <path d="m8.71 11.71 2.59 2.59c.39.39 1.02.39 1.41 0l2.59-2.59c.63-.63.18-1.71-.71-1.71H9.41c-.89 0-1.33 1.08-.7 1.71"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.GuitarTab)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
-                <path d="M22 6H3v12h19M3 12h19M12 6v12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-                <circle cx={7.5} cy={12} r={2.5}/>
-                <circle cx={17} cy={6} r={2.5}/>
+                <path d="M21 6H3v12h18M3 12h18M12 6v12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx={7.5} cy={12} r={3}/>
+                <circle cx={17} cy={6} r={3}/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.AudioDevice)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
                 <path d="M5 2c0-.55-.45-1-1-1s-1 .45-1 1v4H2c-.55 0-1 .45-1 1v5h6V7c0-.55-.45-1-1-1H5zm4 14c0 1.3.84 2.4 2 2.82V22c0 .55.45 1 1 1s1-.45 1-1v-3.18c1.16-.41 2-1.51 2-2.82v-2H9zm-8 0c0 1.3.84 2.4 2 2.82V22c0 .55.45 1 1 1s1-.45 1-1v-3.18C6.16 18.4 7 17.3 7 16v-2H1zM21 6V2c0-.55-.45-1-1-1s-1 .45-1 1v4h-1c-.55 0-1 .45-1 1v5h6V7c0-.55-.45-1-1-1zm-8-4c0-.55-.45-1-1-1s-1 .45-1 1v4h-1c-.55 0-1 .45-1 1v5h6V7c0-.55-.45-1-1-1h-1zm4 14c0 1.3.84 2.4 2 2.82V22c0 .55.45 1 1 1s1-.45 1-1v-3.18c1.16-.41 2-1.51 2-2.82v-2h-6z"/>
@@ -77,7 +76,7 @@ export const IconLibrary = () => (
                     d="M12.8995 6.85431L17.1421 11.0969L7.24264 20.9964H3V16.7538L12.8995 6.85431ZM14.3137 5.44009L16.435 3.31877C16.8256 2.92825 17.4587 2.92825 17.8492 3.31877L20.6777 6.1472C21.0682 6.53772 21.0682 7.17089 20.6777 7.56141L18.5563 9.68273L14.3137 5.44009ZM1 10H4V4H10V6H6V12H1Z"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Waveform)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
-                <path d="M8 18c.55 0 1-.45 1-1V7c0-.55-.45-1-1-1s-1 .45-1 1v10c0 .55.45 1 1 1m4 4c.55 0 1-.45 1-1V3c0-.55-.45-1-1-1s-1 .45-1 1v18c0 .55.45 1 1 1m-8-8c.55 0 1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1v2c0 .55.45 1 1 1m12 4c.55 0 1-.45 1-1V7c0-.55-.45-1-1-1s-1 .45-1 1v10c0 .55.45 1 1 1m3-7v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1"/>
+                <path d="M3 11v2M7.5 7v10M12 3v18M16.5 7v10M21 11v2" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Mix)} fill="currentColor" stroke="none" viewBox="0 0 24 24">
                 <path
@@ -273,8 +272,9 @@ export const IconLibrary = () => (
                 <path d="m17 16-4-4V8.82c1.35-.49 2.26-1.89 1.93-3.46-.25-1.18-1.23-2.12-2.42-2.32C10.63 2.73 9 4.17 9 6c0 1.3.84 2.4 2 2.82V12l-4 4H4c-.55 0-1 .45-1 1v3c0 .55.45 1 1 1h3c.55 0 1-.45 1-1v-2.05l4-4.2 4 4.2V20c0 .55.45 1 1 1h3c.55 0 1-.45 1-1v-3c0-.55-.45-1-1-1z"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.DrumSet)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
-                <circle cx={12} cy={16} r={5.4}/>
-                <path d="M1 6q3-4 7 0v1H5v10l1 2-1.4 1-1-1.8L2 20l-1-1 2-2V7H1zm15 0q4-3 7 0v1h-2v10l2 2-1 1-1.6-1.8-1 1.8-1.4-1 1-2V7h-3zM6.5 8q0-1 1-1H11v2.3q-2.5.3-4.5 2.4zM13 7h3.5q1 0 1 1v3.7q-2-2.1-4.5-2.4z"/>
+                <circle cx={12} cy={16} r={5.5}/>
+                <path d="M7 6h4v3H7zm6 0h4v3h-4z"/>
+                <path d="M2 4h5M4 4v13M17 4h5M20 4v13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.BassGuitar)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
                 <path d="M16 4.5 20 2a1.5 1.5 0 0 1 2 2l-3 3.5-1.5.1-6.1 6.1c.7 1.2 2.1.8 3.1.1.6-.5 1.2 0 .9.8-1.2 3.1-4.2 2.1-5.2 4.5C7 26-2 18 4 14c2.8-1.8 1.5-4.9 5.3-6.6.8-.4 1.3.3.7.9-1.2 1.3-1.1 2.4-.3 2.9L16 5z"/>
@@ -283,7 +283,7 @@ export const IconLibrary = () => (
                 <path fill-rule="evenodd" d="M17 3.5 20 2l2 2-1.5 3-2 .4-5 5.1C16 16 12 16 11.5 18 10 26 0 20 2.3 15 3.4 12.6 5.7 13.5 6.5 11 7.2 8.8 9 8 11.5 9.6l5.1-5.1zM9.5 11.7a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 0 0 0-3.8"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Saxophone)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
-                <path fill-rule="evenodd" d="M2 5q0-1 3-1.5C8 1 13 2 12.5 7L12 16c0 2 1.5 2 2 0l1-5c-2-3 1-4 4-2.5s4.5 4.5 1.5 5.2L18 19c-3 5.8-11.7 3-10.6-3L10 6Q10 3 6 5.5L3 6Q2 6 2 5m14 4.4c-.6 1 4 3.4 4.5 2.5S16.6 8.4 16 9.4"/>
+                <path d="M3 4c5-4 10-1 9 4l-1 8a1.6 1.6 0 0 0 3.2.4l1-5.9a1 1 0 0 1 1.5-.8l5 2.5a1 1 0 0 1 .2 1.6L18 19C14 25 5 22 6.5 15L9 7Q9.5 3.5 4 6a1.2 1.2 0 0 1-1-2"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Microphone)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
                 <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3m5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14"/>
@@ -582,7 +582,7 @@ export const IconLibrary = () => (
                 <path d="M19 8h-1.81c-.45-.78-1.07-1.45-1.82-1.96l.93-.93c.39-.39.39-1.02 0-1.41a.996.996 0 0 0-1.41 0l-1.47 1.47C12.96 5.06 12.49 5 12 5s-.96.06-1.41.17L9.11 3.7a.996.996 0 0 0-1.41 0c-.39.39-.39 1.02 0 1.41l.92.93C7.88 6.55 7.26 7.22 6.81 8H5c-.55 0-1 .45-1 1s.45 1 1 1h1.09c-.05.33-.09.66-.09 1v1H5c-.55 0-1 .45-1 1s.45 1 1 1h1v1c0 .34.04.67.09 1H5c-.55 0-1 .45-1 1s.45 1 1 1h1.81c1.04 1.79 2.97 3 5.19 3s4.15-1.21 5.19-3H19c.55 0 1-.45 1-1s-.45-1-1-1h-1.09c.05-.33.09-.66.09-1v-1h1c.55 0 1-.45 1-1s-.45-1-1-1h-1v-1c0-.34-.04-.67-.09-1H19c.55 0 1-.45 1-1s-.45-1-1-1m-6 8h-2c-.55 0-1-.45-1-1s.45-1 1-1h2c.55 0 1 .45 1 1s-.45 1-1 1m0-4h-2c-.55 0-1-.45-1-1s.45-1 1-1h2c.55 0 1 .45 1 1s-.45 1-1 1"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Fold)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
-                <path d="M17 16.99c-1.35 0-2.2.42-2.95.8-.65.33-1.18.6-2.05.6-.9 0-1.4-.25-2.05-.6-.75-.38-1.57-.8-2.95-.8s-2.2.42-2.95.8c-.43.22-.81.41-1.27.52-.45.1-.78.46-.78.91v.1c0 .6.56 1.03 1.14.91.74-.15 1.3-.43 1.81-.69.65-.33 1.17-.6 2.05-.6s1.4.25 2.05.6c.75.38 1.57.8 2.95.8s2.2-.42 2.95-.8c.65-.33 1.18-.6 2.05-.6.9 0 1.4.25 2.05.6.52.26 1.08.55 1.83.7.58.11 1.12-.33 1.12-.91v-.09c0-.46-.34-.82-.79-.92-.46-.1-.83-.29-1.26-.52-.75-.39-1.6-.81-2.95-.81m0-4.45c-1.35 0-2.2.43-2.95.8-.65.32-1.18.6-2.05.6-.9 0-1.4-.25-2.05-.6-.75-.38-1.57-.8-2.95-.8s-2.2.43-2.95.8c-.43.21-.81.41-1.28.52-.44.1-.77.46-.77.91v.1c0 .59.54 1.03 1.12.91.75-.15 1.31-.44 1.83-.69.65-.35 1.15-.6 2.05-.6s1.4.25 2.05.6c.75.38 1.57.8 2.95.8s2.2-.43 2.95-.8c.65-.35 1.15-.6 2.05-.6s1.4.25 2.05.6c.52.26 1.08.55 1.83.7.58.11 1.12-.33 1.12-.92v-.09c0-.46-.34-.82-.79-.92-.46-.1-.83-.29-1.26-.52-.75-.38-1.6-.8-2.95-.8m2.95-8.08c-.75-.38-1.58-.8-2.95-.8s-2.2.42-2.95.8c-.65.32-1.18.6-2.05.6-.9 0-1.4-.25-2.05-.6-.75-.37-1.57-.8-2.95-.8s-2.2.42-2.95.8c-.43.22-.81.41-1.27.52-.45.1-.78.46-.78.91v.07c0 .6.54 1.04 1.12.92.75-.15 1.31-.44 1.83-.69.65-.33 1.17-.6 2.05-.6s1.4.25 2.05.6c.75.38 1.57.8 2.95.8s2.2-.43 2.95-.8c.65-.32 1.18-.6 2.05-.6.9 0 1.4.25 2.05.6.52.26 1.08.55 1.83.7.58.11 1.12-.33 1.12-.92v-.09c0-.46-.34-.82-.79-.92-.46-.1-.83-.28-1.26-.5M17 8.09c-1.35 0-2.2.43-2.95.8-.65.35-1.15.6-2.05.6s-1.4-.25-2.05-.6c-.75-.38-1.57-.8-2.95-.8s-2.2.43-2.95.8c-.43.23-.8.42-1.26.52-.45.1-.79.46-.79.92v.09c0 .59.54 1.03 1.12.91.75-.15 1.31-.44 1.83-.69.65-.32 1.18-.6 2.05-.6s1.4.25 2.05.6c.75.38 1.57.8 2.95.8s2.2-.43 2.95-.8c.65-.32 1.18-.6 2.05-.6.9 0 1.4.25 2.05.6.52.26 1.08.55 1.83.7.58.11 1.12-.33 1.12-.91v-.09c0-.46-.34-.82-.79-.92-.46-.1-.83-.29-1.26-.52-.75-.39-1.6-.81-2.95-.81"/>
+                <path d="M3 6q4-3 9 0t9 0M3 12q4-3 9 0t9 0M3 18q4-3 9 0t9 0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Magnet)} viewBox="0 0 512 512" fill="none" stroke="currentColor"
                     stroke-width="32">
@@ -610,17 +610,16 @@ export const IconLibrary = () => (
                     d="M19,50a83.76,83.76,0,0,0,1.13,13.73A19.64,19.64,0,0,0,36.27,79.86a83.86,83.86,0,0,0,27.46,0A19.63,19.63,0,0,0,79.86,63.73,83.69,83.69,0,0,0,81,50a83.67,83.67,0,0,0-1.14-13.73A19.63,19.63,0,0,0,63.73,20.14a83.49,83.49,0,0,0-27.46,0A19.64,19.64,0,0,0,20.13,36.27,83.76,83.76,0,0,0,19,50ZM74.2,61.15c-.08.5-.16,1-.25,1.59A13.63,13.63,0,0,1,62.74,73.95,77.63,77.63,0,0,1,50,75a77.63,77.63,0,0,1-12.74-1.05A13.63,13.63,0,0,1,26.05,62.74c-.14-.87-.26-1.74-.38-2.61L25.53,59h8.11a8.5,8.5,0,0,0,7.14-3.77,8.64,8.64,0,0,0,1.1-2.41,14.74,14.74,0,0,1,9.5-9.59l2.44-.65-1.33,2.14a10,10,0,0,0,7.08,15.17A10.1,10.1,0,0,0,61,60H74.38ZM26.05,37.26A13.63,13.63,0,0,1,37.26,26.05a77.81,77.81,0,0,1,25.48,0,13.63,13.63,0,0,1,11.2,11.21A77.56,77.56,0,0,1,75,50c0,1.12,0,2.1,0,3l0,1H61a4.12,4.12,0,0,1-.57,0,4,4,0,0,1-.36-7.83,3.83,3.83,0,0,0,1.37-6.81C60.26,38.45,57.59,37,53,37c-6.2,0-14.46,5.7-16.89,14.18A2.45,2.45,0,0,1,33.64,53H25.07l0-1.37c0-.54,0-1.09,0-1.63A77.68,77.68,0,0,1,26.05,37.26Z"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Sine)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
-                <path
-                    d="M16.5,21C13.5,21 12.31,16.76 11.05,12.28C10.14,9.04 9,5 7.5,5C4.11,5 4,11.93 4,12H2C2,11.63 2.06,3 7.5,3C10.5,3 11.71,7.25 12.97,11.74C13.83,14.8 15,19 16.5,19C19.94,19 20.03,12.07 20.03,12H22.03C22.03,12.37 21.97,21 16.5,21Z"/>
+                <path d="M3 12C4 2 9 2 12 12s8 10 9 0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Triangle)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
-                <path d="M22 12L17 22L7.1 6.04L4.24 12H2L7 2L16.9 17.96L19.76 12H22Z"/>
+                <path d="M3 12l4-8 10 16 4-8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Sawtooth)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
-                <path d="M11 22V6.83L2 16V13.17L13 2V17.17L22 8V10.83L11 22Z"/>
+                <path d="M3 15l9-11v16l9-11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Square)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
-                <path d="M2 2V12H4V4H11V22H22V12H20V20H13V2H2Z"/>
+                <path d="M3 12V4h9v16h9v-8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Dattorro)} viewBox="2 2 20 20"
                     stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"

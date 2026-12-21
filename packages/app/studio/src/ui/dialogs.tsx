@@ -45,7 +45,7 @@ export const showNewAudioBusOrAuxDialog = (suggestName: string,
                 <span>Icon</span>
                 <RadioGroup lifecycle={lifecycle} model={iconValue} elements={Icons.map(icon => ({
                     value: icon,
-                    element: (<Icon symbol={icon} style={{fontSize: "1.5em"}}/>)
+                    element: (<Icon symbol={icon}/>)
                 }))} style={{gap: "0.5em"}}/>
                 <div/>
                 <span>Name</span>
