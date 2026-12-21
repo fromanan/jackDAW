@@ -507,6 +507,29 @@ describe("wclap bridge", () => {
         return played(host)
     }
 
+    it("bounds queued notes, reuses their slots in order and clears pending notes on reset", async () => {
+        const host = createHost(wasmBundle("note-lab.wasm"))
+        const handle = load(host, "studio.opendaw.note-lab", "note-lab")
+        await Promise.all(host.loads)
+        const notes = new DataView(host.memory.buffer)
+        const pull = (serial: number) =>
+            host.imports.host_wclap_process_notes(handle, serial, IN0, 0, OUT0, 256, 128, 120, 0, 4)
+        for (let index = 0; index < 129; index++) {
+            host.imports.host_wclap_note(handle, 1, index % 128, 0.75)
+        }
+        expect(pull(1)).toBe(128)
+        expect(notes.getUint32(OUT0 + 127 * 40 + 20, true)).toBe(127)
+        host.imports.host_wclap_note(handle, 0, 60, 0)
+        host.imports.host_wclap_note(handle, 1, 60, 0.5)
+        expect(pull(2)).toBe(2)
+        expect(notes.getUint32(OUT0 + 12, true)).toBe(1)
+        expect(notes.getUint32(OUT0 + 40 + 20, true)).toBe(60)
+        expect(notes.getFloat32(OUT0 + 40 + 24, true)).toBe(0.5)
+        host.imports.host_wclap_note(handle, 1, 63, 1)
+        host.imports.host_wclap_reset(handle)
+        expect(pull(3)).toBe(0)
+    })
+
     it("replays the same MIDI span for composite cells and clears it on reset or the next span", async () => {
         const bytes = new Uint8Array(readFileSync(path.resolve(__dirname, "assets", "note-lab.wasm")))
         const host = createHost({files: [{path: "module.wasm", bytes}]})

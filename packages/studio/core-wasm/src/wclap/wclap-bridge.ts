@@ -95,7 +95,10 @@ type Loaded = {
     eventSlots: number
     eventCount: number
     noteEffect: boolean
-    pendingNotes: Array<PendingNote>
+    pendingNoteCount: number
+    noteTypes: Uint16Array
+    noteKeys: Int16Array
+    noteVelocities: Float64Array
     paramInfos: Map<number, WclapParamInfo>
     paramIds: Array<number>
     pollCursor: number
@@ -118,7 +121,6 @@ type Loaded = {
     logCount: number
 }
 
-type PendingNote = { on: boolean, key: number, velocity: number }
 // a slot's sample as the engine delivered it, and the plugin instance that has it already
 type SampleSlot = { handle: number, present: boolean, deliveredGeneration: number }
 // the engine's resolution of a sample handle (Route F), attached once the engine exists
@@ -614,7 +616,10 @@ export class WclapBridges {
             plugin: 0, webview: 0, gui: 0, panel: 0, guiCreated: false, processPtr: 0, transportPtr: 0, uriPtr: 0, sizePtr: 0, windowPtr: 0,
             inputViews: [], outputViews: [new RenderView(), new RenderView()], auxViews: [],
             inputs: [0, 0], outputs: [0, 0], inputPorts: 0, inputPortInfos: [], auxInputs: [], auxFed: [], auxSilent: [], scratchPtr: 0, scratchSize: 0, steadyTime: 0,
-            eventsPtr: 0, eventSlots: EVENT_SLOTS, eventCount: 0, noteEffect: false, pendingNotes: [], paramInfos: new Map(), paramIds: [], pollCursor: 0, pollRemaining: 0, emitsParams: false, reported: new Map(), lastModulation: new Map(),
+            eventsPtr: 0, eventSlots: EVENT_SLOTS, eventCount: 0, noteEffect: false, pendingNoteCount: 0,
+            noteTypes: new Uint16Array(MAX_NOTE_EVENTS), noteKeys: new Int16Array(MAX_NOTE_EVENTS),
+            noteVelocities: new Float64Array(MAX_NOTE_EVENTS), paramInfos: new Map(), paramIds: [], pollCursor: 0,
+            pollRemaining: 0, emitsParams: false, reported: new Map(), lastModulation: new Map(),
             latencyExt: 0, samplesExt: 0, latency: 0,
             gestures: new Set(), state: 0, params: 0, inEvents: 0, outEvents: 0, istream: 0, ostream: 0,
             readSource: null, writeChunks: [], logCount: 0
@@ -1258,8 +1263,12 @@ export class WclapBridges {
     #note(handle: number, on: boolean, key: number, velocity: number): void {
         const plugin = this.#plugins.get(handle)
         if (!isDefined(plugin) || isNull(plugin.loaded)) {return}
-        const notes = plugin.loaded.pendingNotes
-        if (notes.length < MAX_NOTE_EVENTS) {notes.push({on, key, velocity})}
+        const loaded = plugin.loaded
+        if (loaded.pendingNoteCount >= MAX_NOTE_EVENTS) {return}
+        const index = loaded.pendingNoteCount++
+        loaded.noteTypes[index] = on ? ClapAbi.EventType.NOTE_ON : ClapAbi.EventType.NOTE_OFF
+        loaded.noteKeys[index] = key
+        loaded.noteVelocities[index] = velocity
     }
 
     // The last host value per id wins per chunk, kept before the plugin is up for its first process call
@@ -1329,24 +1338,24 @@ export class WclapBridges {
                 this.#paramEvent(loaded, view, ClapAbi.EventType.PARAM_VALUE, id, Math.min(info.max, Math.max(info.min, value + modulation)))
             }
         }
-        if (loaded.pendingNotes.length > 0) {this.#writeNotes(loaded, view)}
+        if (loaded.pendingNoteCount > 0) {this.#writeNotes(loaded, view)}
     }
 
     #writeNotes(loaded: Loaded, view: DataView): void {
-        for (const {on, key, velocity} of loaded.pendingNotes) {
+        for (let index = 0; index < loaded.pendingNoteCount; index++) {
             const ptr = loaded.eventsPtr + loaded.eventCount++ * EVENT_SLOT_SIZE
             view.setUint32(ptr, NOTE_EVENT_SIZE, true)
             view.setUint32(ptr + ClapAbi.EventHeader.TIME, 0, true)
             view.setUint16(ptr + ClapAbi.EventHeader.SPACE_ID, 0, true)
-            view.setUint16(ptr + ClapAbi.EventHeader.TYPE, on ? ClapAbi.EventType.NOTE_ON : ClapAbi.EventType.NOTE_OFF, true)
+            view.setUint16(ptr + ClapAbi.EventHeader.TYPE, loaded.noteTypes[index], true)
             view.setUint32(ptr + ClapAbi.EventHeader.FLAGS, 0, true)
             view.setInt32(ptr + ClapAbi.NoteEvent.NOTE_ID, -1, true)
             view.setInt16(ptr + ClapAbi.NoteEvent.PORT_INDEX, 0, true)
             view.setInt16(ptr + ClapAbi.NoteEvent.CHANNEL, 0, true)
-            view.setInt16(ptr + ClapAbi.NoteEvent.KEY, key, true)
-            view.setFloat64(ptr + ClapAbi.NoteEvent.VELOCITY, velocity, true)
+            view.setInt16(ptr + ClapAbi.NoteEvent.KEY, loaded.noteKeys[index], true)
+            view.setFloat64(ptr + ClapAbi.NoteEvent.VELOCITY, loaded.noteVelocities[index], true)
         }
-        loaded.pendingNotes.length = 0
+        loaded.pendingNoteCount = 0
     }
 
     #reset(handle: number): void {
@@ -1354,7 +1363,7 @@ export class WclapBridges {
         if (!isDefined(plugin) || isNull(plugin.loaded)) {return}
         const loaded = plugin.loaded
         loaded.steadyTime = 0
-        loaded.pendingNotes.length = 0
+        loaded.pendingNoteCount = 0
         if (isNotNull(plugin.lastSpan)) {plugin.lastSpan.serial = NaN}
         this.#contain(plugin, undefined, () =>
             this.#onAudioThread(() => this.#call(loaded, loaded.plugin + ClapAbi.Plugin.RESET, loaded.plugin)))
