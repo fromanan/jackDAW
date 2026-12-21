@@ -52,6 +52,7 @@ ENV npm_config_cache=/work/npm-cache \
 
 USER node
 WORKDIR /work
+RUN mkdir -p /work/src /work/mirror /work/crates
 EXPOSE 8082
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30m --retries=3 \
