@@ -86,8 +86,7 @@ export const Footer = ({lifecycle, service}: Construct) => {
                                     if (optProfile.nonEmpty()) {
                                         const profile = optProfile.unwrap()
                                         const updateName = (): void => {
-                                            const savedName = profile.saved() ? profile.meta.name.trim() : ""
-                                            const name = savedName || "Untitled"
+                                            const name = profile.meta.name.trim() || "Untitled"
                                             const dirty = profile.hasUnsavedChanges()
                                             const label = dirty ? `${name} (*)` : name
                                             const title = `${Branding.ProjectTitle} | ${label}`
