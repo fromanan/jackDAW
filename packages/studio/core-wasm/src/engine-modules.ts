@@ -189,10 +189,14 @@ export const EFFECT_COMPOSITES: ReadonlyArray<EffectCompositeSpec> = [
 export type ExtraDevice = { url: string, boxType: string }
 
 export const loadEngineModules = async (base: string = "",
-                                        extraDevices: ReadonlyArray<ExtraDevice> = []): Promise<EngineModules> => {
+                                        extraDevices: ReadonlyArray<ExtraDevice> = [],
+                                        reuse?: {modules: EngineModules, changed: ReadonlySet<string>}): Promise<EngineModules> => {
     const devices = [...DEVICES.map(device => ({url: `${base}${device.url}`, boxType: device.boxType})), ...extraDevices]
     const urls = [`${base}/wasm/engine.wasm`, ...devices.map(device => device.url)]
-    const [engineModule, ...deviceModules] = await Promise.all(urls.map(async url => {
+    const [engineModule, ...deviceModules] = await Promise.all(urls.map(async (url, index) => {
+        if (reuse && !reuse.changed.has(url.split("/").pop() ?? "")) {
+            return index === 0 ? reuse.modules.engineModule : reuse.modules.deviceModules[index - 1]
+        }
         const response = await fetch(url)
         if (!response.ok) {
             throw new Error(`Could not load wasm module '${url}' (${response.status} ${response.statusText})`)
