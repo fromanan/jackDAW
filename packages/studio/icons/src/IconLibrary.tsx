@@ -198,22 +198,11 @@ export const IconLibrary = () => (
                 <path transform="matrix(1,0,0,-1,0,16)"
                       d="M8.864 3.481a1 1 0 0 0-1.728 0l-5.259 9.015A1.002 1.002 0 0 0 2.741 14h10.518a.998.998 0 0 0 .864-1.504L8.864 3.481Z"/>
             </symbol>
-            <symbol id={IconSymbol.toName(IconSymbol.Mute)} viewBox="0 0 16 16"
-                    stroke-linecap="round"
-                    stroke-width={1}
-                    stroke="currentColor"
-                    fill="none">
-                <path
-                    d="M3,14L3,2.735C3,2.276 3.307,1.874 3.75,1.753C4.192,1.633 4.661,1.824 4.894,2.219C5.66,3.522 6.508,4.963 7.123,6.01C7.306,6.32 7.64,6.511 8,6.511C8.36,6.511 8.694,6.32 8.877,6.01C9.492,4.963 10.34,3.522 11.106,2.219C11.339,1.824 11.808,1.633 12.25,1.753C12.693,1.874 13,2.276 13,2.735C13,7.177 13,14 13,14"/>
+            <symbol id={IconSymbol.toName(IconSymbol.Mute)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                <path d="M6 18V6l6 8 6-8v12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
             </symbol>
-            <symbol id={IconSymbol.toName(IconSymbol.Solo)}
-                    viewBox="0 0 16 16"
-                    stroke-linecap="round"
-                    stroke-width={1}
-                    stroke="currentColor"
-                    fill="none">
-                <path
-                    d="M13,2L5.007,2C4.475,2 3.964,2.212 3.588,2.588C3.212,2.964 3,3.475 3,4.008C3,4.647 3,5.353 3,5.992C3,6.525 3.212,7.036 3.588,7.412C3.964,7.788 4.475,8 5.007,8C6.748,8 9.252,8 10.993,8C11.525,8 12.036,8.212 12.412,8.588C12.788,8.964 13,9.475 13,10.008C13,10.647 13,11.353 13,11.992C13,12.525 12.788,13.036 12.412,13.412C12.036,13.788 11.525,14 10.993,14C8.073,14 3,14 3,14"/>
+            <symbol id={IconSymbol.toName(IconSymbol.Solo)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                <path d="M17 6h-7a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6H7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Exclude)}
                     viewBox="2.75 2.75 10.5 10.5"
@@ -227,9 +216,8 @@ export const IconLibrary = () => (
             <symbol id={IconSymbol.toName(IconSymbol.Menu)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
                 <path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2m0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2m0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2"/>
             </symbol>
-            <symbol id={IconSymbol.toName(IconSymbol.Pointer)} viewBox="0 0 24 24">
-                <path fill="currentColor"
-                      d="M3.039 4.277L6.943 17.84c.185.837.92 1.516 1.831 1.642l.17.016a2.2 2.2 0 0 0 1.982-1.006l.045-.078l1.4-2.072l4.05 4.05a2.067 2.067 0 0 0 2.924 0l1.047-1.047c.388-.388.606-.913.606-1.461l-.008-.182a2.067 2.067 0 0 0-.598-1.28l-4.047-4.048l2.103-1.412c.726-.385 1.18-1.278 1.053-2.189A2.2 2.2 0 0 0 17.8 6.928L4.276 3.038a1 1 0 0 0-1.236 1.24z"/>
+            <symbol id={IconSymbol.toName(IconSymbol.Pointer)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                <path d="M4 3.7a1.2 1.2 0 0 1 1.9-1L20 13a1 1 0 0 1-.6 1.8h-6l3 5a1 1 0 0 1-.4 1.4l-1.6.9a1 1 0 0 1-1.4-.4l-3-5.3-4.3 4A1 1 0 0 1 4 20z"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Eraser)} viewBox="0 0 24 24" fill="currentColor">
                 <path
@@ -387,13 +375,11 @@ export const IconLibrary = () => (
                 <path
                     d="M233 64.5h-28.495c-18.104 0-32.517 4.04-49.695 18.089c-15.765 12.892-30.941 31.655-39.559 46.948c-12.478 22.144-33.858 39.953-43.54 43.463c-9.68 3.51-23.202 3.5-30.711 3.5H25V192h23.5c9.747 0 26.265-.681 39.867-7.61c18.496-9.42 33.507-35.51 47.578-54.853c9.879-13.579 21.773-27.756 32.732-36.034C182.775 82.853 196.637 80 216.5 80H233z"/>
             </symbol>
-            <symbol id={IconSymbol.toName(IconSymbol.Clips)} viewBox="0 0 24 24" fill="currentColor">
-                <path
-                    d="M23 5v14a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4V5a4 4 0 0 1 4-4h14a4 4 0 0 1 4 4ZM6 4a2 2 0 1 0 .001 4.001A2 2 0 0 0 6 4Zm0 12a2 2 0 1 0 .001 4.001A2 2 0 0 0 6 16Zm0-6a2 2 0 1 0 .001 4.001A2 2 0 0 0 6 10Zm12-6a2 2 0 1 0 .001 4.001A2 2 0 0 0 18 4Zm-6 0a2 2 0 1 0 .001 4.001A2 2 0 0 0 12 4Zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 12 10Z"/>
+            <symbol id={IconSymbol.toName(IconSymbol.Clips)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                <path d="M5 11h4c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v4c0 1.1.9 2 2 2m0 10h4c1.1 0 2-.9 2-2v-4c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v4c0 1.1.9 2 2 2m8-16v4c0 1.1.9 2 2 2h4c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-4c-1.1 0-2 .9-2 2m2 16h4c1.1 0 2-.9 2-2v-4c0-1.1-.9-2-2-2h-4c-1.1 0-2 .9-2 2v4c0 1.1.9 2 2 2"/>
             </symbol>
-            <symbol id={IconSymbol.toName(IconSymbol.Primary)} viewBox="0 0 24 24" fill="currentColor">
-                <path
-                    d="M23 5v14a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4V5a4 4 0 0 1 4-4h14a4 4 0 0 1 4 4ZM6 8h12a2 2 0 0 0 0-4H6a2 2 0 0 0 0 4Z"/>
+            <symbol id={IconSymbol.toName(IconSymbol.Primary)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                <path d="M19 13H5c-1.1 0-2 .9-2 2v4c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-4c0-1.1-.9-2-2-2m0-10H5c-1.1 0-2 .9-2 2v4c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.NoAudio)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
                 <path d="M3.63 3.63c-.39.39-.39 1.02 0 1.41L7.29 8.7 7 9H4c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1h3l3.29 3.29c.63.63 1.71.18 1.71-.71v-4.17l4.18 4.18c-.49.37-1.02.68-1.6.91-.36.15-.58.53-.58.92 0 .72.73 1.18 1.39.91.8-.33 1.55-.77 2.22-1.31l1.34 1.34c.39.39 1.02.39 1.41 0s.39-1.02 0-1.41L5.05 3.63c-.39-.39-1.02-.39-1.42 0M19 12c0 .82-.15 1.61-.41 2.34l1.53 1.53c.56-1.17.88-2.48.88-3.87 0-3.83-2.4-7.11-5.78-8.4-.59-.23-1.22.23-1.22.86v.19c0 .38.25.71.61.85C17.18 6.54 19 9.06 19 12m-8.71-6.29-.17.17L12 7.76V6.41c0-.89-1.08-1.33-1.71-.7M16.5 12c0-1.77-1.02-3.29-2.5-4.03v1.79l2.48 2.48c.01-.08.02-.16.02-.24"/>
@@ -415,7 +401,7 @@ export const IconLibrary = () => (
                 <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96M19 18H6c-2.21 0-4-1.79-4-4s1.79-4 4-4h.71C7.37 7.69 9.48 6 12 6c3.04 0 5.5 2.46 5.5 5.5v.5H19c1.66 0 3 1.34 3 3s-1.34 3-3 3"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Run)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
-                <path d="M13.49 5.48c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2m-3.17 12 .57-2.5 2.1 2v5c0 .55.45 1 1 1s1-.45 1-1v-5.64c0-.55-.22-1.07-.62-1.45l-1.48-1.41.6-3c1.07 1.24 2.62 2.13 4.36 2.41.6.09 1.14-.39 1.14-1 0-.49-.36-.9-.85-.98-1.52-.25-2.78-1.15-3.45-2.33l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L7.21 7.76c-.74.32-1.22 1.04-1.22 1.85v2.37c0 .55.45 1 1 1s1-.45 1-1v-2.4l1.8-.7-1.6 8.1-3.92-.8c-.54-.11-1.07.24-1.18.78V17c-.11.54.24 1.07.78 1.18l4.11.82c1.06.21 2.1-.46 2.34-1.52"/>
+                <path d="M4 12h11m-5-5 5 5-5 5M20 4v16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.Insert)}
                     viewBox="-1 -1 18 18"
@@ -738,12 +724,8 @@ export const IconLibrary = () => (
             <symbol id={IconSymbol.toName(IconSymbol.Paste)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
                 <path d="M19 2h-4.18C14.4.84 13.3 0 12 0S9.6.84 9.18 2H5c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2m-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1m6 18H6c-.55 0-1-.45-1-1V5c0-.55.45-1 1-1h1v1c0 1.1.9 2 2 2h6c1.1 0 2-.9 2-2V4h1c.55 0 1 .45 1 1v14c0 .55-.45 1-1 1"/>
             </symbol>
-            <symbol id={IconSymbol.toName(IconSymbol.TimeSelection)} viewBox="12 12 232 232" fill="currentColor">
-                <path
-                    d="M104 40a8 8 0 0 1 8-8h32a8 8 0 0 1 0 16h-32a8 8 0 0 1-8-8m40 168h-32a8 8 0 0 0 0 16h32a8 8 0 0 0 0-16m64-176h-24a8 8 0 0 0 0 16h24v24a8 8 0 0 0 16 0V48a16 16 0 0 0-16-16m8 72a8 8 0 0 0-8 8v32a8 8 0 0 0 16 0v-32a8 8 0 0 0-8-8m0 72a8 8 0 0 0-8 8v24h-24a8 8 0 0 0 0 16h24a16 16 0 0 0 16-16v-24a8 8 0 0 0-8-8M40 152a8 8 0 0 0 8-8v-32a8 8 0 0 0-16 0v32a8 8 0 0 0 8 8m32 56H48v-24a8 8 0 0 0-16 0v24a16 16 0 0 0 16 16h24a8 8 0 0 0 0-16M40 80a8 8 0 0 0 8-8V48h24a8 8 0 0 0 0-16H48a16 16 0 0 0-16 16v24a8 8 0 0 0 8 8"/>
-                <rect x="72" y="72" width="112" height="32" rx="8"/>
-                <rect x="72" y="112" width="112" height="32" rx="8"/>
-                <rect x="72" y="152" width="112" height="32" rx="8"/>
+            <symbol id={IconSymbol.toName(IconSymbol.TimeSelection)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                <path d="M6 4H3v16h3M18 4h3v16h-3M8 12h8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
             </symbol>
             <symbol id={IconSymbol.toName(IconSymbol.CallMic)} viewBox="0 0 24 24" fill="currentColor" stroke="none">
                 <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3m5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14"/>

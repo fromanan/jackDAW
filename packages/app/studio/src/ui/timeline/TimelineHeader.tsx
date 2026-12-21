@@ -28,7 +28,6 @@ export const TimelineHeader = ({lifecycle, service}: Construct) => {
         <div className={className}>
             <SnapSelector lifecycle={lifecycle} snapping={snapping}/>
             <MenuButton
-                style={{marginLeft: "8px"}}
                 appearance={{color: Colors.shadow, tooltip: "Add track"}}
                 root={MenuItem.root().setRuntimeChildrenProcedure(parent => parent.addMenuItem(
                     MenuItem.default({
@@ -40,18 +39,18 @@ export const TimelineHeader = ({lifecycle, service}: Construct) => {
                         shortcut: GlobalShortcuts["add-audio-track"].shortcut.format()
                     }).setTriggerProcedure(() => CreateTrack.audioTrack(service))
                 ))}>
-                <Icon symbol={IconSymbol.Add} style={{fontSize: "1.25em"}}/>
+                <Icon symbol={IconSymbol.Add}/>
             </MenuButton>
             <FlexSpacer/>
             <RadioGroup lifecycle={lifecycle}
                         model={tool}
                         elements={[
                             {
-                                value: "pointer", element: <Icon symbol={IconSymbol.Pointer} style={{fontSize: "1.25em"}}/>,
+                                value: "pointer", element: <Icon symbol={IconSymbol.Pointer}/>,
                                 tooltip: ShortcutTooltip.create("Pointer", GlobalShortcuts["tool-pointer"].shortcut)
                             },
                             {
-                                value: "time-selection", element: <Icon symbol={IconSymbol.TimeSelection} style={{fontSize: "1.25em"}}/>,
+                                value: "time-selection", element: <Icon symbol={IconSymbol.TimeSelection}/>,
                                 tooltip: ShortcutTooltip.create("Time Selection", GlobalShortcuts["tool-time-selection"].shortcut)
                             }
                         ]}
@@ -67,7 +66,6 @@ export const TimelineHeader = ({lifecycle, service}: Construct) => {
                 <Icon symbol={IconSymbol.Run}/>
             </Checkbox>
             <MenuButton
-                style={{paddingLeft: "3px"}}
                 appearance={{color: Colors.orange, tinyTriangle: true, tooltip: "Primary Tracks"}}
                 root={MenuItem.root().setRuntimeChildrenProcedure(parent => parent.addMenuItem(
                     MenuItem.header({

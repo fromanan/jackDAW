@@ -27,3 +27,9 @@ Compare the nine symbols against the previous revision at small sizes. Check for
 Set the shared SVG font size with a low-specificity selector so compact and oversized controls can still set their own size. Let menu items and the bus picker inherit it. Give the catalog labels more space. Simplify drum hardware, the saxophone bell and the fretboard, then strengthen the waveform strokes.
 
 At 100% zoom, check the Icons page and Create Aux Bus dialog in Helium. Measure the SVG boxes at 20px, inspect the controls for clipping and compare the silhouettes with the previous captures. The isolated preview loads the five changed modules from the local checkout.
+
+## Mixer and timeline controls
+
+Keep M and S as rounded strokes within the shared 24-unit artboard. Fit each inside a 20px frame in channel strips and track headers. Use MUI ViewAgendaRounded and GridViewRounded for primary tracks and clips. Draw a solid pointer, range brackets and an arrow toward the playhead. Use the shared 20px size for the timeline tools and keep clip launch controls within the existing column width.
+
+Open Orange 3 at 100% zoom. Check inactive controls, mute Playfield and solo Vaporisateur. Switch between Mixer and Timeline and confirm the same orange M and yellow S, with labels, frame edges and clip numbers visible. Run Studio tests and type-check both packages.
