@@ -38,6 +38,8 @@ export class RenderHealth {
     set profiling(value: number) {Atomics.store(this.#data, 2, value)}
     get pressure(): boolean {return Atomics.load(this.#data, 10) === 1}
     set pressure(value: boolean) {Atomics.store(this.#data, 10, Number(value))}
+    get heapPressure(): boolean {return Atomics.load(this.#data, 11) === 1}
+    set heapPressure(value: boolean) {Atomics.store(this.#data, 11, Number(value))}
     get constrained(): boolean {return Atomics.load(this.#data, 3) === 1}
     set constrained(value: boolean) {Atomics.store(this.#data, 3, Number(value))}
     requestProfile(): void {this.profiling = -1}

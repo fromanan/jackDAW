@@ -68,7 +68,7 @@ export class SampleStreamHost implements Terminable {
 
     static capacity(megabytes: number, streams: number, pressure: number): number {
         const scale = pressure >= 0.85 ? 0.25 : pressure >= 0.7 ? 0.5 : 1
-        return Math.max(6, Math.min(Math.floor(16 * scale), Math.floor(megabytes * 8 * scale / Math.max(1, streams))))
+        return Math.max(6, Math.min(pressure >= 0.7 ? 10 : 16, Math.floor(megabytes * 8 * scale / Math.max(1, streams))))
     }
 
     terminate(): void {

@@ -836,7 +836,7 @@ pub(crate) fn prepare_seek(region: &AudioRegion, position: f64, tempo_map: &Temp
         warp_seconds(&region.warp, cycle.result_start - cycle.raw_start, cycle.result_start_value as f64)
     };
     let frame = ((seconds + region.waveform_offset) * sample.sample_rate as f64) as usize;
-    left.prepare_range(frame.saturating_sub(2), frame.saturating_add(abi::stream::PAGE))
+    left.prepare_seek(frame)
 }
 
 /// Render one region's contribution for one block, summing into `output` (the testable core — takes the source

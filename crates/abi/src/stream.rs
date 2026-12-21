@@ -23,6 +23,12 @@ impl<'a> StreamPlane<'a> {
         Self {words, frames: sample.frame_count as usize, channels: sample.channel_count as usize, channel: channel as usize}
     }
 
+    pub fn prepare_seek(&self, frame: usize) -> bool {
+        let first = frame.saturating_sub(2);
+        let ahead = if self.words[1].get() >= 8 {2 * PAGE} else {PAGE};
+        self.prepare_range(first, first.saturating_add(ahead))
+    }
+
     pub fn prepare_range(&self, first: usize, last: usize) -> bool {
         if first >= self.frames {return true;}
         let table = HEADER + self.words[1].get() as usize;
@@ -72,8 +78,13 @@ impl Plane for StreamPlane<'_> {
         if self.words[HEADER + slot].get() != stamp {
             self.words[HEADER + slot].set(stamp);
             let next = (page + 1) * PAGE;
-            self.prepare_range(next, next);
-            if self.words[1].get() >= 8 {self.request(page + 2);}
+            if self.words[1].get() >= 8 {
+                self.prepare_range(next, next.saturating_add(PAGE));
+                self.request(page + 3);
+            } else {
+                self.prepare_range(next, next);
+                if self.words[1].get() >= 6 {self.request(page + 2);}
+            }
             if page > 0 {self.request(page - 1);}
         }
         let data = table + self.frames.div_ceil(PAGE);
@@ -118,8 +129,44 @@ mod tests {
         plane.at(PAGE - 1536);
         assert_eq!(words[HEADER].get(), 14);
         assert_eq!(words[HEADER + 1].get(), 13);
-        assert_eq!(words[3].get(), 1);
+        assert_eq!(words[3].get(), 2);
         assert_eq!(words[6].get(), 2);
+        assert_eq!(words[7].get(), 3);
+        words[HEADER + 10].set(3);
+        words[2].set(12);
+        plane.at(PAGE - 1024);
+        assert_eq!(words[HEADER + 2].get(), 14);
+        assert_eq!(words[3].get(), 2);
+    }
+
+    #[test]
+    fn seek_prepares_two_forward_pages_before_the_next_storage_stall() {
+        let words = alloc::vec![Cell::new(0); HEADER + 8 + 176];
+        words[1].set(8);
+        let plane = StreamPlane {words: &words, frames: 176 * PAGE, channels: 1, channel: 0};
+        assert!(!plane.prepare_seek(792000));
+        assert_eq!(words[3].get(), 3);
+        assert_eq!(words[8].get(), 50);
+        words[HEADER + 8 + 48].set(1);
+        words[HEADER + 8 + 49].set(2);
+        assert!(!plane.prepare_seek(792000));
+        words[HEADER + 8 + 50].set(3);
+        assert!(plane.prepare_seek(792000));
+    }
+
+    #[test]
+    fn pressure_cache_prefetches_two_pages_without_expanding() {
+        let words = alloc::vec![Cell::new(0); HEADER + 6 + 8 + PAGE];
+        words[1].set(6);
+        words[2].set(10);
+        words[HEADER + 6 + 2].set(1);
+        let plane = StreamPlane {words: &words, frames: 8 * PAGE, channels: 1, channel: 0};
+        plane.at(3 * PAGE - 1);
+        assert_eq!(words[3].get(), 3);
+        assert_eq!(words[6].get(), 3);
+        assert_eq!(words[7].get(), 4);
+        assert_eq!(words[8].get(), 1);
+        assert_eq!(words[5].get(), 0);
     }
 
     #[test]

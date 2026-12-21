@@ -33,7 +33,7 @@ export namespace AudioHealth {
         context.profile = selected()
         return context.profile.ms / 1000
     }
-    export const heapReserve = (active: boolean, used: number, limit: number): boolean =>
+    export const heapPressure = (active: boolean, used: number, limit: number): boolean =>
         Number.isFinite(used) && Number.isFinite(limit) && limit > 0 && used / limit >= (active ? 0.6 : 0.7)
     export const latencyMonitor = () => {
         const state = {samples: 0, last: -1}

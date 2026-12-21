@@ -1,6 +1,31 @@
 import {expect, it} from "vitest"
+import {RenderHealth} from "@opendaw/studio-adapters"
 import {BufferedTransport} from "./BufferedTransport"
 import {PlaybackRing} from "./PlaybackRing"
+
+it("protects low queues under heap pressure without extending the transport horizon", () => {
+    const buffer = new SharedArrayBuffer(RenderHealth.playbackBytes)
+    const host = new RenderHealth()
+    host.attachPlayback(buffer)
+    const worker = new RenderHealth(host.buffer)
+    const ring = new PlaybackRing(buffer)
+    const transport = new BufferedTransport(ring)
+    const audio = new Float32Array(PlaybackRing.frames)
+    host.heapPressure = true
+    expect(worker.heapPressure).toBe(true)
+    expect(worker.pressure).toBe(false)
+    expect(ring.target).toBe(32)
+    for (let block = 0; block < 23; block++) {transport.push(audio, audio)}
+    expect(transport.reduceAnalysis(false, worker.heapPressure)).toBe(true)
+    transport.push(audio, audio)
+    expect(transport.reduceAnalysis(false, worker.heapPressure)).toBe(false)
+    host.buildReserve = true
+    host.heapPressure = false
+    expect(worker.heapPressure).toBe(false)
+    expect(ring.target).toBe(ring.limit)
+    host.buildReserve = false
+    expect(ring.target).toBe(32)
+})
 
 it("reduces analysis only during recovery from a depleted live queue", () => {
     const ring = new PlaybackRing(new SharedArrayBuffer(PlaybackRing.bytes))

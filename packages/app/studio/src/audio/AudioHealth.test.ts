@@ -2,13 +2,13 @@ import {describe, expect, it} from "vitest"
 import {AudioHealth} from "./AudioHealth"
 
 describe("audio output policy", () => {
-    it("keeps the playback reserve through heap fluctuations and releases it after collection", () => {
-        expect(AudioHealth.heapReserve(false, 69, 100)).toBe(false)
-        expect(AudioHealth.heapReserve(false, 70, 100)).toBe(true)
-        expect(AudioHealth.heapReserve(true, 60, 100)).toBe(true)
-        expect(AudioHealth.heapReserve(true, 59, 100)).toBe(false)
-        expect(AudioHealth.heapReserve(true, NaN, 100)).toBe(false)
-        expect(AudioHealth.heapReserve(true, 1, 0)).toBe(false)
+    it("keeps pressure protection active through heap fluctuations until collection", () => {
+        expect(AudioHealth.heapPressure(false, 69, 100)).toBe(false)
+        expect(AudioHealth.heapPressure(false, 70, 100)).toBe(true)
+        expect(AudioHealth.heapPressure(true, 60, 100)).toBe(true)
+        expect(AudioHealth.heapPressure(true, 59, 100)).toBe(false)
+        expect(AudioHealth.heapPressure(true, NaN, 100)).toBe(false)
+        expect(AudioHealth.heapPressure(true, 1, 0)).toBe(false)
     })
     it("requests low latency by default and preserves saved profiles", () => {
         expect([null, "0", "bad", "8", "20", "40"].map(value => AudioHealth.profile(value).ms))

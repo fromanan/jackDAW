@@ -12,8 +12,9 @@ export class BufferedTransport {
 
     protectBlock(): void {this.#protected = true}
 
-    reduceAnalysis(active: boolean): boolean {
+    reduceAnalysis(active: boolean, heapPressure = false): boolean {
         if (this.ring.target > PlaybackRing.capacity) {return this.ring.depth < this.ring.target * 3 / 4}
+        if (heapPressure) {return this.ring.depth < PlaybackRing.capacity * 3 / 4}
         if (!active) {
             this.#primed = this.#recovering = false
             return false
