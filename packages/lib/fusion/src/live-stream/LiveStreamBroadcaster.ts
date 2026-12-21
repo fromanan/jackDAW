@@ -97,7 +97,7 @@ export class LiveStreamBroadcaster {
         return this.#storeChunk(new class implements Package {
             readonly type: PackageType = PackageType.Float
             readonly address: Address = address
-            readonly capacity: number = 8
+            readonly capacity: number = 4
             put(output: ByteArrayOutput, _hasSubscribers: boolean): void {output.writeFloat(provider())}
         })
     }
@@ -106,7 +106,7 @@ export class LiveStreamBroadcaster {
         return this.#storeChunk(new class implements Package {
             readonly type: PackageType = PackageType.Integer
             readonly address: Address = address
-            readonly capacity: number = 8
+            readonly capacity: number = 4
             put(output: ByteArrayOutput, _hasSubscribers: boolean): void {output.writeInt(provider())}
         })
     }
@@ -115,11 +115,11 @@ export class LiveStreamBroadcaster {
         return this.#storeChunk(new class implements Package {
             readonly type: PackageType = PackageType.FloatArray
             readonly address: Address = address
-            readonly capacity: number = 4 + (values.byteLength << 2)
+            readonly capacity: number = 4 + values.byteLength
             put(output: ByteArrayOutput, hasSubscribers: boolean): void {
                 before?.(hasSubscribers)
                 output.writeInt(values.length)
-                for (const value of values) {output.writeFloat(value)}
+                for (let index = 0; index < values.length; index++) {output.writeFloat(values[index])}
             }
         })
     }
@@ -128,11 +128,11 @@ export class LiveStreamBroadcaster {
         return this.#storeChunk(new class implements Package {
             readonly type: PackageType = PackageType.IntegerArray
             readonly address: Address = address
-            readonly capacity: number = 4 + (values.byteLength << 2)
+            readonly capacity: number = 4 + values.byteLength
             put(output: ByteArrayOutput, hasSubscribers: boolean): void {
                 update(hasSubscribers)
                 output.writeInt(values.length)
-                values.forEach(value => output.writeInt(value))
+                for (let index = 0; index < values.length; index++) {output.writeInt(values[index])}
             }
         })
     }

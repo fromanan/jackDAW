@@ -4,6 +4,7 @@ import {
     ByteArrayInput,
     float,
     int,
+    isAbsent,
     isDefined,
     Option,
     panic,
@@ -70,20 +71,22 @@ abstract class ArrayPackage<T extends ArrayTypes> implements Package<T> {
     // an unflagged packet was written before anyone subscribed: its array was never refreshed
     dispatch(address: Address, input: ByteArrayInput, flagged: boolean): void {
         const length = input.readInt()
-        if (!flagged) {
+        const listeners = this.subscribers.getOrNull(address)
+        if (!flagged || isAbsent(listeners)) {
             input.skip(this.byteLength(length))
             return
         }
         const entry = this.#arrays.getOrNull(address)
         let array: T
         if (isDefined(entry)) {
+            if (entry.array.length !== length) {entry.array = this.create(length)}
             array = entry.array
         } else {
             array = this.create(length)
             this.#arrays.add({address, array})
         }
         this.read(input, array, length)
-        this.subscribers.getOrNull(address)?.forEach(procedure => procedure(array))
+        listeners.forEach(procedure => procedure(array))
     }
 
     subscribe(address: Address, procedure: Procedure<T>): Subscription {
@@ -99,7 +102,10 @@ abstract class ArrayPackage<T extends ArrayTypes> implements Package<T> {
     }
 
     hasSubscribers(address: Address): boolean {return !this.subscribers.isEmpty(address)}
-    terminate(): void {this.subscribers.terminate()}
+    terminate(): void {
+        this.#arrays.clear()
+        this.subscribers.terminate()
+    }
 }
 
 class FloatArrayPackage extends ArrayPackage<Float32Array> {
@@ -186,7 +192,11 @@ export class LiveStreamReceiver implements Terminable {
     dispatch(): void {this.#dispatch()}
 
     #updateDataViews(): void {
-        if (this.#sab.isEmpty() || this.#numPackages === 0 || this.#numPackages !== this.#sabNumPackages) {return}
+        if (this.#sab.isEmpty() || this.#numPackages !== this.#sabNumPackages) {
+            this.#subscriptionFlags = Option.None
+            this.#memory = Option.None
+            return
+        }
         const data = this.#sab.unwrap()
         this.#subscriptionFlags = Option.wrap(new Uint8Array(data, 0, this.#numPackages))
         this.#memory = Option.wrap(new ByteArrayInput(data, this.#numPackages))
@@ -243,10 +253,13 @@ export class LiveStreamReceiver implements Terminable {
         const lock = this.#optLock.unwrap()
         if (Atomics.load(lock, 0) === Lock.READ) {
             const byteArrayInput = this.#memory.unwrap()
-            this.#dispatchData(byteArrayInput)
-            byteArrayInput.position = 0 // Reset to start of data view (view is already offset past flags)
-            this.#writeSubscriptionFlags()
-            Atomics.store(lock, 0, Lock.WRITE)
+            try {
+                this.#dispatchData(byteArrayInput)
+            } finally {
+                byteArrayInput.position = 0
+                this.#writeSubscriptionFlags()
+                Atomics.store(lock, 0, Lock.WRITE)
+            }
         }
     }
 

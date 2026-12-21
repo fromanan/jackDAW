@@ -1,8 +1,8 @@
 // Issue 429: a packet the broadcaster wrote while the subscription flag still read 0 carries an array the `before`
 // callback never filled. A subscriber added after that flush but before the receiver reads it must not get it.
-import {afterEach, describe, expect, it} from "vitest"
+import {afterEach, describe, expect, it, vi} from "vitest"
 import {MessageChannel} from "node:worker_threads"
-import {Terminable, UUID} from "@opendaw/lib-std"
+import {ByteArrayOutput, EmptyProcedure, Terminable, UUID} from "@opendaw/lib-std"
 import {Address} from "@opendaw/lib-box"
 import {Messenger, Port} from "@opendaw/lib-runtime"
 import {LiveStreamBroadcaster} from "./LiveStreamBroadcaster"
@@ -22,8 +22,8 @@ describe("LiveStream subscription edge", () => {
         const receiver = new LiveStreamReceiver()
         terminables.push(receiver.connect(Messenger.for(port2 as unknown as Port).channel("live")), receiver, broadcaster)
         const values = new Float32Array(5)
-        broadcaster.broadcastFloats(address, values, hasSubscribers => {if (hasSubscribers) {values.fill(-120)}})
-        return {broadcaster, receiver, values}
+        const binding = broadcaster.broadcastFloats(address, values, hasSubscribers => {if (hasSubscribers) {values.fill(-120)}})
+        return {broadcaster, receiver, values, binding}
     }
 
     it("never delivers a packet written while nobody was subscribed", async () => {
@@ -61,5 +61,75 @@ describe("LiveStream subscription edge", () => {
         receiver.dispatch()
         expect(received.length).toBeGreaterThan(0)
         for (const packet of received) {expect(packet).toEqual([-120, -120, -120, -120, -120])}
+    })
+
+    it("sizes shared storage in bytes and keeps every wire field aligned", async () => {
+        const {broadcaster, receiver} = setup()
+        const storage = vi.spyOn(ByteArrayOutput, "use")
+        const values = new Int32Array(1024).fill(-42)
+        const received: Array<number> = []
+        broadcaster.broadcastIntegers(address, values, EmptyProcedure)
+        broadcaster.broadcastInteger(address, () => 17)
+        receiver.subscribeIntegers(address, array => received.push(array[1023]))
+        receiver.subscribeInteger(address, value => received.push(value))
+        try {
+            broadcaster.flush()
+            const shared = storage.mock.calls.filter(([buffer]) => buffer instanceof SharedArrayBuffer)
+            expect(shared.map(([buffer]) => buffer.byteLength)).toEqual([8192])
+        } finally {
+            storage.mockRestore()
+        }
+        await settle()
+        receiver.dispatch()
+        broadcaster.flush()
+        receiver.dispatch()
+        expect(received.slice(-2)).toEqual([-42, 17])
+    })
+
+    it("resizes cached arrays at the same address and reads the next field", async () => {
+        const {broadcaster, receiver} = setup()
+        const packets: Array<Array<number>> = []
+        receiver.subscribeByteArray(address, array => packets.push(Array.from(array)))
+        const state = {binding: broadcaster.broadcastByteArray(address, Int8Array.of(0), EmptyProcedure)}
+        for (const values of [[1, 2], [3, 4, 5, 6, 7], [8]]) {
+            state.binding.terminate()
+            state.binding = broadcaster.broadcastByteArray(address, Int8Array.from(values), EmptyProcedure)
+            broadcaster.flush()
+            await settle()
+            receiver.dispatch()
+            broadcaster.flush()
+            receiver.dispatch()
+            expect(packets.at(-1)).toEqual(values)
+        }
+    })
+
+    it("releases the packet lock when a subscriber throws", async () => {
+        const {broadcaster, receiver} = setup()
+        const broken = receiver.subscribeFloat(address, () => {throw new Error("subscriber")})
+        broadcaster.broadcastFloat(address, () => 7)
+        broadcaster.flush()
+        await settle()
+        expect(() => receiver.dispatch()).toThrow("subscriber")
+        broken.terminate()
+        const received: Array<number> = []
+        receiver.subscribeFloat(address, value => received.push(value))
+        broadcaster.flush()
+        receiver.dispatch()
+        expect(received).toEqual([7])
+    })
+
+    it("continues dispatch after removing the last package", async () => {
+        const {broadcaster, receiver, binding} = setup()
+        binding.terminate()
+        broadcaster.flush()
+        await settle()
+        receiver.dispatch()
+        const received: Array<number> = []
+        broadcaster.broadcastInteger(address, () => 33)
+        receiver.subscribeInteger(address, value => received.push(value))
+        broadcaster.flush()
+        await settle()
+        receiver.dispatch()
+        expect(received).toEqual([33])
     })
 })
