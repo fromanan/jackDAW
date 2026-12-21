@@ -1,6 +1,8 @@
 import {isAbsent, isNull, Nullable, Optional} from "@opendaw/lib-std"
 
 export namespace AudioHealth {
+    export const buildReserve = (busy: boolean, single: boolean, recovering: boolean): boolean =>
+        busy && (!single || recovering)
     export const profiles = [
         {name: "Low latency", ms: 8},
         {name: "Balanced", ms: 20},

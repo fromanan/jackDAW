@@ -20,7 +20,11 @@ export namespace AudioPerformance {
     const history: Array<Entry> = []
     const state: {panel: Nullable<HTMLElement>, health: Nullable<RenderHealth>, until: number} =
         {panel: null, health: null, until: 0}
-    const reserve = {build: false}
+    const reserve = {build: false, single: false, until: 0}
+    const updateReserve = (health: RenderHealth) => {
+        health.buildPressure = reserve.build
+        health.buildReserve = AudioHealth.buildReserve(reserve.build, reserve.single, performance.now() < reserve.until)
+    }
     const enabled = () => localStorage.getItem(AudioHealth.modeKey) === "on"
     const capture = (service: StudioService, stats: Stats, health: Nullable<RenderHealth>) => {
         const {audioContext, engine} = service
@@ -40,6 +44,7 @@ export namespace AudioPerformance {
             state.health = health
             state.until = 0
             reserve.build = false
+            reserve.until = 0
             history.length = 0
         }
         const entry = capture(service, stats, health)
@@ -57,13 +62,15 @@ export namespace AudioPerformance {
                     if (!response.ok) {console.warn("Playback lease unavailable", response.status)}
                     if (isNotNull(health) && generation === lease.generation && health === state.health) {
                         reserve.build = response.headers.get("X-Jackdaw-Build") === "busy"
-                        health.buildReserve = reserve.build
+                        reserve.single = response.headers.get("X-Jackdaw-Playback") === "single"
+                        updateReserve(health)
                     }
                 }).catch(console.warn)
             }
         } else if (isNotNull(health)) {
             lease.generation++
             reserve.build = false
+            reserve.until = 0
         }
         const previous = history.at(-1)
         if (isNotNull(health)) {
@@ -71,7 +78,10 @@ export namespace AudioPerformance {
             const memory = Reflect.get(performance, "memory")
             health.heapPressure = entry.playing && !recording && health.buffered && (automatic || AudioHealth.active().ms >= 40)
                 && isDefined(memory) && AudioHealth.heapPressure(health.heapPressure, memory.usedJSHeapSize, memory.jsHeapSizeLimit)
-            health.buildReserve = reserve.build
+            if (reserve.build && (entry.render?.pcmGaps ?? 0) > (previous?.render?.pcmGaps ?? 0)) {
+                reserve.until = performance.now() + 5000
+            }
+            updateReserve(health)
             health.adaptive = automatic
             if (automatic && entry.playing && previous?.playing && AudioHealth.pressureSpike(
                 entry.timeMs - previous.timeMs, previous.stats?.underrunEvents ?? null, stats?.underrunEvents ?? null,

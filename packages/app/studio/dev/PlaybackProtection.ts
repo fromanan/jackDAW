@@ -28,7 +28,10 @@ export namespace PlaybackProtection {
                 if (typeof id === "string" && /^[a-f0-9-]{36}$/.test(id)) {sessions.set(id, now)}
                 void readFile(join(dirname(lease), "state.json"), "utf8").then(body => {
                     const busy = sessions.size > 1 || ["preparing", "installing", "building", "publishing"].includes(JSON.parse(body).phase)
-                    response.writeHead(204, {"X-Jackdaw-Build": busy ? "busy" : "idle"}).end()
+                    response.writeHead(204, {
+                        "X-Jackdaw-Build": busy ? "busy" : "idle",
+                        "X-Jackdaw-Playback": sessions.size > 1 ? "shared" : "single"
+                    }).end()
                 }).catch(error => {
                     console.warn("Playback build status unavailable", error)
                     response.writeHead(503).end()

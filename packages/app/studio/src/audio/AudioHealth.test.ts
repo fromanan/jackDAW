@@ -2,6 +2,12 @@ import {describe, expect, it} from "vitest"
 import {AudioHealth} from "./AudioHealth"
 
 describe("audio output policy", () => {
+    it("keeps single-tab builds responsive unless playback has starved", () => {
+        expect(AudioHealth.buildReserve(true, true, false)).toBe(false)
+        expect(AudioHealth.buildReserve(true, true, true)).toBe(true)
+        expect(AudioHealth.buildReserve(true, false, false)).toBe(true)
+        expect(AudioHealth.buildReserve(false, false, true)).toBe(false)
+    })
     it("keeps pressure protection active through heap fluctuations until collection", () => {
         expect(AudioHealth.heapPressure(false, 69, 100)).toBe(false)
         expect(AudioHealth.heapPressure(false, 70, 100)).toBe(true)

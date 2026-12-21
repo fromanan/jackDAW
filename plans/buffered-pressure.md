@@ -6,7 +6,7 @@ Keep the playing, recording, automatic mode and engine replacement guards. The A
 
 ## Playback reserve and endpoint checks
 
-In Stable or automatic mode, signal heap pressure at 70% and release below 60%. Stop and recording clear the signal. During buffered playback the worker reduces optional analysis below 24 queued blocks and resumes it at 24. Heap pressure alone keeps the normal 32-block target (85.3 ms at 48 kHz). It does not change sampler polyphony, discard queued audio or move the playback clock. Startup and concurrent build or multi-tab protection can independently extend the queue.
+In Stable or automatic mode, signal heap pressure at 70% and release below 60%. Stop and recording clear the signal. During buffered playback the worker reduces optional analysis below 24 queued blocks and resumes it at 24. Heap pressure alone keeps the normal 32-block target (85.3 ms at 48 kHz). It does not change sampler polyphony, discard queued audio or move the playback clock. Startup and multi-tab protection can independently extend the queue.
 
 Repeat the eight-track delayed seek check with nine 600 ms page service stalls and 48 ruler clicks. Compare the worklet mix against both reference channels. Track browser underruns during playback separately from startup. Use WASAPI loopback at the headset endpoint, correlate the first differences of the random channel in overlapping windows to account for Sonar processing and clock drift, and inspect capture flags, missing signal, silence and changes in alignment. Keep raw loopback data in memory. This checks the Windows endpoint before the headset transducers.
 
@@ -16,10 +16,18 @@ The live probe could not inspect the private queue. A separate check of AudioHea
 
 ## Control latency under heap pressure
 
-Record pointer-down on the Studio audio clock and locate the first frame of the corresponding crossfade in the captured worklet output. Report the median over the 13 ordinary seeks per phase separately from the three deliberately stalled seeks. Record the heap-pressure flag and the server build status. Compare against the normal phase in the same session because a busy build or another active tab can still request longer buffering. This timing includes main-thread dispatch and audio-clock quantization and excludes downstream hardware output latency.
+Record pointer-down on the Studio audio clock and locate the first frame of the corresponding crossfade in the captured worklet output. Report the median over the 13 ordinary seeks per phase separately from the three deliberately stalled seeks. Record the heap-pressure flag and the server build status. Compare against the normal phase in the same session because gap recovery or another active tab can still request longer buffering. This timing includes main-thread dispatch and audio-clock quantization and excludes downstream hardware output latency.
 
 A cache that shrank to six slots during the test retained just one forward page after release. At 48 kHz that covers only 341 ms, shorter than the injected 600 ms stall. Request two pages ahead with six slots. With eight or more, keep the second warm and request a third. Source prefetch uses the existing slots and leaves the rendered queue and playback clock unchanged.
 
 Before switching, check the seek destination and two forward pages when the cache has at least eight slots. Eight slots still allowed partial sample losses at page boundaries during rapid seeks. Allow ten slots under pressure if the reduced byte budget permits. This holds two pinned endpoints, five pages around playback and three at a new destination. Smaller budgets still use six to nine slots.
 
 With the bundled Studio idle between builds, the heap reached 359 of 416 MiB. Median and maximum ordinary seek latency were 125.3 ms before, during and after pressure. The nine delayed seeks took 725.3 to 765.3 ms while previous audio continued. All 48 targets matched and 2,279,040 stereo frames had maximum error below 4e-9, with no browser underruns. Sonar loopback showed no gaps or alignment jumps in 2,372 windows, two of which had weak correlation. The HyperX endpoint was unavailable. With a build active, ordinary seeks still took 722.7 ms in all phases. One busy run reached all targets and another reached 47 of 48 without PCM mismatches.
+
+## Concurrent builds
+
+Keep the busy response compatible with older clients. Signal whether playback is shared separately. A single playing tab under build load keeps its normal render target and reduces optional analysis below three quarters full. After a new PCM gap, request extra buffering for five seconds while busy. Preserve startup priming and full protection for shared tabs and busy servers without the new header.
+
+Repeat the delayed seek procedure during Jackdaw publication. Check both lease headers and the worker health flags. Two consecutive monitored runs matched all 96 seeks and 4,554,112 stereo frames within 6e-9. The last run had 44 of 44 busy single-tab responses and reached 352 of 416 MiB. Ordinary seeks had median and maximum 125.3 ms in each phase, down from a busy median of 722.7 ms. The 18 stalled seeks took 725.3 to 765.3 ms. One earlier run reached 47 of 48 targets with uninterrupted PCM.
+
+The normal Sonar route delivered no HyperX loopback frames. A temporary WASAPI monitor fed the Sonar Gaming front channels to HyperX Cloud III at 48 kHz with eight 20 ms blocks of preroll. Both loopbacks passed all 4,740 windows each with no weak matches, gaps, capture faults or alignment jumps. The monitor closed after each run. This verifies the monitored endpoint only. Control timing excludes the monitor and hardware.

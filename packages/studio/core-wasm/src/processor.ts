@@ -500,7 +500,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         const counts = this.#outputGuard.copy(left, right, mainOutput)
         const health = this.#health
         const playing = this.#anchorEdges.wasPlaying
-        const catchingUp = this.#buffered?.reduceAnalysis(playing && health.adaptive, playing && health.heapPressure)
+        const catchingUp = this.#buffered?.reduceAnalysis(playing && health.adaptive, playing && (health.heapPressure || health.buildPressure))
         engine.master_process(health.constrained || catchingUp ? this.#analysisMask & 40 : this.#analysisMask)
         this.#syncBroadcasts()
         this.#broadcaster.flush()
