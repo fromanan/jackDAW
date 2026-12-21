@@ -1,3 +1,4 @@
+import css from "./PanelContent.sass?inline"
 import type {PanelContentFactory} from "@/ui/workspace/PanelContents.tsx"
 import {createElement, DomElement, JsxValue, replaceChildren} from "@opendaw/lib-jsx"
 import {assert, isDefined, Lifecycle, Option, Terminable, Terminator, UUID, VitalSigns} from "@opendaw/lib-std"
@@ -10,6 +11,8 @@ import {Html} from "@opendaw/lib-dom"
 import {Promises} from "@opendaw/lib-runtime"
 import {TourAnchor} from "@/ui/tour/TourAnchor"
 import {TourAnchors} from "@/ui/tour/TourAnchors"
+
+const loadingClass = Html.adoptStyleSheet(css, "PanelContent")
 
 export type PlaceHolder = {
     panelState: PanelState
@@ -219,18 +222,32 @@ export class PanelContent {
         const scope = this.#terminator.own(new Terminator())
         const load = async (): Promise<void> => {
             scope.terminate()
-            replaceChildren(container, <div role="status">Loading panel…</div>)
-            const result = await Promises.tryCatch(content().then(render =>
-                lifetime.isTerminated ? undefined : register(scope, render(scope))))
+            const name = this.panelState.map(state => state.name).unwrapOrElse(() => PanelType[this.#panelType])
+            const status: HTMLElement = <span role="status">{`Loading ${name}…`}</span>
+            const refresh = <Button lifecycle={scope} onClick={() => location.reload()}>Refresh page</Button>
+            const placeholder: HTMLElement = <div className={loadingClass}>{status}</div>
+            replaceChildren(container, placeholder)
+            const timeout = window.setTimeout(() => {
+                status.textContent = `${name} is taking longer than expected.`
+                replaceChildren(placeholder, status, refresh)
+            }, 15000)
+            scope.own({terminate: () => clearTimeout(timeout)})
+            const result = await Promises.tryCatch(content().then(async render => {
+                await new Promise<void>(resolve => window.setTimeout(resolve, 0))
+                if (lifetime.isTerminated) {return}
+                return register(scope, render(scope))
+            }))
+            clearTimeout(timeout)
             if (lifetime.isTerminated) {return}
             if (result.status === "resolved") {
                 replaceChildren(container, result.value)
             } else {
                 scope.terminate()
                 console.warn("Could not load panel", PanelType[this.#panelType], result.error)
-                replaceChildren(container, <div>
-                    <span role="status">Could not load panel.</span>
+                replaceChildren(container, <div className={loadingClass}>
+                    <span role="status">{`Could not load ${name}.`}</span>
                     <Button lifecycle={scope} onClick={() => load().catch(console.error)}>Retry</Button>
+                    <Button lifecycle={scope} onClick={() => location.reload()}>Refresh page</Button>
                 </div>)
             }
         }

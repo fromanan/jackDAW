@@ -2,8 +2,6 @@ import {Lifecycle, panic, Provider} from "@opendaw/lib-std"
 import type {LazyPanel, PanelContentFactory} from "@/ui/workspace/PanelContents.tsx"
 import {createElement, JsxValue} from "@opendaw/lib-jsx"
 import type {StudioService} from "@/service/StudioService.ts"
-import {Timeline} from "@/ui/timeline/Timeline.tsx"
-import {DevicePanel} from "@/ui/devices/panel/DevicePanel.tsx"
 import {dynamicImportWithRetry} from "@/ui/components/dynamicImportWithRetry"
 import {PanelType} from "@/ui/workspace/PanelType.ts"
 import {FlexSpace} from "./FlexSpace"
@@ -18,12 +16,12 @@ const lazyPanel = <NAME extends string>(
 }
 
 export const createPanelFactory = (service: StudioService): PanelContentFactory => ({
-    create: (lifecycle: Lifecycle, type: PanelType): JsxValue | LazyPanel => {
+    create: (_lifecycle: Lifecycle, type: PanelType): JsxValue | LazyPanel => {
         switch (type) {
             case PanelType.Dashboard:
                 return lazyPanel(() => import("@/ui/dashboard/Dashboard.tsx"), "Dashboard", service)
             case PanelType.Timeline:
-                return (<Timeline lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/timeline/Timeline.tsx"), "Timeline", service)
             case PanelType.ContentEditor:
                 return lazyPanel(() => import("@/ui/timeline/editors/ContentEditor.tsx"), "ContentEditor", service)
             case PanelType.BrowserPanel:
@@ -31,7 +29,7 @@ export const createPanelFactory = (service: StudioService): PanelContentFactory 
             case PanelType.Notepad:
                 return lazyPanel(() => import("@/ui/NotePadPanel"), "NotePadPanel", service)
             case PanelType.DevicePanel:
-                return (<DevicePanel lifecycle={lifecycle} service={service}/>)
+                return lazyPanel(() => import("@/ui/devices/panel/DevicePanel.tsx"), "DevicePanel", service)
             case PanelType.Mixer:
                 return lazyPanel(() => import("@/ui/mixer/Mixer.tsx"), "Mixer", service)
             case PanelType.Modulation:

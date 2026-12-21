@@ -50,8 +50,7 @@ if (Browser.isMobile() && mobileContest !== null) {
         console.error("Could not start openDAW", error)
         if (import.meta.env.DEV && error instanceof TypeError && /fetch|network|loading/i.test(error.message)
             && !window.dispatchEvent(new Event("studio-boot-offline", {cancelable: true}))) {return}
-        document.querySelector("#preloader")?.remove()
-        alert(`Could not start ${Branding.ProjectName}. Please reload the page.`)
+        window.dispatchEvent(new Event("studio-boot-failed"))
     })
 } else {
     document.querySelector("#preloader")?.remove()
