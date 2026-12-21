@@ -120,7 +120,7 @@ type Loaded = {
 
 type PendingNote = { on: boolean, key: number, velocity: number }
 // a slot's sample as the engine delivered it, and the plugin instance that has it already
-type SampleSlot = { handle: number, present: boolean, delivered: Nullable<Loaded> }
+type SampleSlot = { handle: number, present: boolean, deliveredGeneration: number }
 // the engine's resolution of a sample handle (Route F), attached once the engine exists
 export type WclapSampleResolver = {
     host_resolve_sample(handle: number, outPtr: number): number
@@ -175,6 +175,7 @@ class Plugin {
     lastParam: Nullable<PendingParam> = null
     // the samples of the device's slots by the plugin's key (opendaw.samples/1)
     readonly samples = new Map<number, SampleSlot>()
+    samplesPending = false
 
     constructor(uuid: string) {this.uuid = uuid}
 }
@@ -433,6 +434,7 @@ export class WclapBridges {
             .then(loaded => {
                 if (isNull(loaded) || plugin.generation !== generation) {return}
                 plugin.loaded = loaded
+                plugin.samplesPending = plugin.samples.size > 0
                 plugin.loading = false
                 this.#publishParams(plugin, loaded)
                 this.#host.sendStatus(plugin.uuid,
@@ -965,36 +967,41 @@ export class WclapBridges {
         if (!isDefined(plugin)) {return}
         const known = plugin.samples.get(key)
         if (isDefined(known) && known.present === present && (!present || known.handle === sampleHandle)) {return}
-        plugin.samples.set(key, {handle: sampleHandle, present, delivered: null})
+        plugin.samples.set(key, {handle: sampleHandle, present, deliveredGeneration: -1})
+        plugin.samplesPending = true
     }
 
     // Before a process call: the slots this plugin instance does not have yet, a sample once the engine holds its
     // frames (a fresh load arrives a few quanta later), copied planar into the plugin's memory. A reloaded plugin
     // gets every slot again.
     #deliverSamples(plugin: Plugin, loaded: Loaded): void {
-        if (plugin.samples.size === 0) {return}
+        if (!plugin.samplesPending) {return}
+        plugin.samplesPending = false
         const resolver = this.#resolver
         const ext = loaded.samplesExt
+        if (ext === 0) {return}
         for (const [key, slot] of plugin.samples) {
-            if (slot.delivered === loaded) {continue}
-            if (ext === 0) {
-                slot.delivered = loaded
-                continue
-            }
+            if (slot.deliveredGeneration === plugin.generation) {continue}
             if (!slot.present) {
                 this.#call(loaded, ext + ClapAbi.PluginSamples.CLEAR, loaded.plugin, key)
-                slot.delivered = loaded
+                slot.deliveredGeneration = plugin.generation
                 continue
             }
-            if (isNull(resolver)) {continue}
+            if (isNull(resolver)) {
+                plugin.samplesPending = true
+                continue
+            }
             const scratch = resolver.input_reserve(SAMPLE_REF_BYTES)
-            if (resolveFloats(resolver, slot.handle, scratch) === 0) {continue} // not resident yet
+            if (resolveFloats(resolver, slot.handle, scratch) === 0) {
+                plugin.samplesPending = true
+                continue
+            }
             const info = new DataView(this.#memory.buffer, scratch, SAMPLE_REF_BYTES)
             const framesPtr = info.getUint32(0, true)
             const frameCount = info.getUint32(4, true)
             const channelCount = info.getUint32(8, true)
             const rate = info.getFloat32(12, true)
-            slot.delivered = loaded
+            slot.deliveredGeneration = plugin.generation
             const target = this.#call(loaded, ext + ClapAbi.PluginSamples.PREPARE, loaded.plugin, key, frameCount, channelCount, rate)
             if (target === 0) {continue}
             // prepare may grow the plugin's memory: the views are taken after it

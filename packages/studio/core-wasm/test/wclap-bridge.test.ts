@@ -532,6 +532,50 @@ describe("wclap bridge", () => {
         expect(pull(3, 0, OUT1, 1)).toBe(0)
     })
 
+    it("retries missing samples, skips settled slots and redelivers after a plugin reload", async () => {
+        const bytes = new Uint8Array(readFileSync(path.resolve(__dirname, "assets", "radar.wasm")))
+        const host = createHost({files: [{path: "module.wasm", bytes}]})
+        const id = "com.andremichelle.radar"
+        const handle = load(host, id, "radar")
+        const assign = (sample: number) => host.imports.host_wclap_sample(handle, 0, sample, 1)
+        assign(11)
+        await ready(host, handle)
+        const requests: Array<number> = []
+        host.bridges.attachEngine({
+            input_reserve: () => 8192,
+            host_resolve_sample: (sample, scratch) => {
+                requests.push(sample)
+                if (requests.length === 1) {return 0}
+                const info = new DataView(host.memory.buffer, scratch, 20)
+                info.setUint32(0, 16384, true)
+                info.setUint32(4, 128, true)
+                info.setUint32(8, 2, true)
+                info.setFloat32(12, 48000, true)
+                return 1
+            }
+        })
+        expect(process(host, handle)).toBe(1)
+        expect(process(host, handle)).toBe(1)
+        expect(requests).toEqual([11, 11])
+        assign(11)
+        const measured = {scans: 0, rendered: 0}
+        const scans = vi.spyOn(Map.prototype, Symbol.iterator)
+        try {
+            for (let index = 0; index < 32; index++) {measured.rendered += process(host, handle)}
+            measured.scans = scans.mock.calls.length
+        } finally {
+            scans.mockRestore()
+        }
+        expect(measured).toEqual({scans: 0, rendered: 32})
+        assign(12)
+        expect(process(host, handle)).toBe(1)
+        expect(requests).toEqual([11, 11, 12])
+        new Uint8Array(host.memory.buffer).set(new TextEncoder().encode("reloaded"), 16)
+        host.imports.host_wclap_load(handle, 16, 8, 1024, id.length)
+        await ready(host, handle)
+        expect(requests).toEqual([11, 11, 12, 12])
+    })
+
     it("uses existing DataViews across steady audio callbacks", async () => {
         const [host, handle] = loadAudioPorts("out1x1")
         await ready(host, handle)
