@@ -12,6 +12,8 @@ name: jackdaw
 services:
   jackdaw:
     entrypoint: ["node", "/app/runtime.mjs"]
+    healthcheck:
+      disable: true
     image: jackdaw/studio-dev:dev
     init: true
     restart: unless-stopped
@@ -25,6 +27,35 @@ services:
       - /work/src:ro
       - /work/mirror:ro
       - /work/crates:ro
+
+  health:
+    image: jackdaw/studio-dev:dev
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    restart: unless-stopped
+    read_only: true
+    depends_on: [jackdaw]
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --disable
+        - --noproxy
+        - "*"
+        - --fail
+        - --silent
+        - --show-error
+        - --max-time
+        - "4"
+        - --output
+        - /dev/null
+        - --header
+        - "Host: localhost:8082"
+        - http://jackdaw:8082/
+      interval: 30s
+      timeout: 5s
+      start_period: 30m
+      retries: 3
 
   builder:
     build: .

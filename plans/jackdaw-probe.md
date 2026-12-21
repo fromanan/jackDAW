@@ -15,3 +15,15 @@ sample the live cgroup and match Docker health history to the sample times.
 Check for concurrent navigations and release handoffs before interpreting
 the results. Docker still launches a process on every interval, so include
 an empty exec control and report the residual cost.
+
+## Separate Compose monitor
+
+Move probe execution and Docker health history to the health service. Leave
+the runtime responsible for serving HTTP. Use Compose DNS on each request
+so replacement runtimes are discovered without pinning an IP. Preserve the
+standalone image check outside Compose.
+
+Verify failure and recovery against an isolated endpoint. On the live stack
+confirm the monitor remains healthy across runtime replacement, inspect
+the served page and module, and compare runtime CPU samples with the
+monitor's scheduled probe times.

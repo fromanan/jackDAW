@@ -15,6 +15,7 @@ Run from this folder (Docker Desktop must be running):
 docker compose up -d --build                # start, or update after the image changes
 docker compose logs -f                      # sync, install, build and Vite output
 docker compose exec jackdaw jackdaw-status  # phase, Vite, last sync, last build
+docker compose ps jackdaw health            # runtime state and HTTP health
 docker compose exec builder rebuild         # sync, build, publish and wait
 docker compose exec builder rebuild --no-wait
 docker compose run --rm -T tests            # isolated offline recovery tests
@@ -77,10 +78,14 @@ the package builds. `app/supervisor.mjs` runs as the non-root `node` user:
    successful publish. Recreating the container briefly interrupts connections.
 
 The build log is `/work/control/last-build.log`; the state is
-`/work/control/state.json`. Every 30 seconds Docker fetches the full Studio
-page through the live proxy on loopback. The localhost Host header selects
-the prepared release and avoids running Vite's development HTML transforms.
-The check allows four seconds for HTTP and 30 minutes for the first start.
+`/work/control/state.json`. Monitor the Docker health status of `health`
+and the running state of `jackdaw`. Start both when targeting services
+explicitly. Treat a missing or stopped monitor as a monitoring failure.
+Every 30 seconds the monitor fetches the full Studio page at
+`http://jackdaw:8082/` over the Compose network. The localhost Host header
+selects the prepared release. The probe has four seconds for HTTP and five
+seconds overall, with three retries and a 30-minute startup grace period.
+The monitor has no host port, workspace mount or Docker socket.
 
 Mounts:
 
