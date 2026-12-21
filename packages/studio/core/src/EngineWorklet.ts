@@ -29,7 +29,7 @@ import {
     DeviceBoxUtils,
     EngineCommands,
     EngineNotice,
-    EngineProcessorAttachment,
+    EngineProcessorAttachment, RenderHealth,
     EngineSettings,
     EngineSettingsSchema,
     EngineState,
@@ -94,6 +94,7 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
     readonly #recordingStart: MutableObservableOption<RecordingStart> = new MutableObservableOption()
     #recordingStop: Option<RecordingStop> = Option.None
     #recordingGeneration: int = 0
+    readonly renderHealth: RenderHealth
     readonly #controlFlags: Int32Array<SharedArrayBuffer>
     readonly #notifyClipNotification: Notifier<ClipNotification>
     readonly #notifyNoteSignals: Notifier<NoteSignal>
@@ -151,7 +152,8 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
             this.#position.setValue(state.position) // This must be the last to handle the state values before
         })
 
-        const controlFlagsSAB = new SharedArrayBuffer(4) // 4 bytes minimum
+        const renderHealth = new RenderHealth()
+        const controlFlagsSAB = renderHealth.buffer
         // The engine is ALWAYS the installed variant (the wasm engine). There is no built-in fallback
         // processor to drop to, so an absent provider is a boot error rather than a silent downgrade.
         const variant: EngineWorkletVariant = EngineVariant.current()
@@ -181,6 +183,7 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
         this.#notifyNoteSignals = this.#terminator.own(new Notifier<NoteSignal>())
         this.#notifyTransportAnchors = this.#terminator.own(new Notifier<ReadonlyArray<TransportAnchor>>())
         this.#playingClips = []
+        this.renderHealth = renderHealth
         this.#controlFlags = new Int32Array(controlFlagsSAB)
         this.#commands = this.#terminator.own(
             Communicator.sender<EngineCommands>(messenger.channel("engine-commands"),

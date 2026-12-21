@@ -9,6 +9,7 @@ import {BuildInfo} from "./src/BuildInfo"
 import {existsSync} from "node:fs"
 import {relative, sep} from "node:path"
 import {DevServerDiagnostics} from "./dev/DevServerDiagnostics"
+import {PlaybackProtection} from "./dev/PlaybackProtection"
 import {DevUpdateProtocol} from "./src/service/DevUpdateProtocol"
 import {HotModules} from "./dev/HotModules"
 import {DevChanges} from "./dev/DevChanges"
@@ -192,6 +193,7 @@ export default defineConfig(({command}) => {
                         console.debug("[Studio] Full refresh required", path)
                     }
                     server.watcher.on("all", (event, file) => changes.watch(event, file, publish))
+                    PlaybackProtection.install(server)
                     server.middlewares.use(DevUpdateProtocol.RevisionRoute, (_request, response) => {
                         response.setHeader("Content-Type", "application/json")
                         response.setHeader("Cache-Control", "no-store")

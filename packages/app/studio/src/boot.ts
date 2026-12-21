@@ -73,9 +73,15 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     }
     console.debug("isLocalHost", Browser.isLocalHost())
     console.debug("agent", Browser.userAgent)
-    const audioOptions: AudioContextOptions = {sampleRate: Browser.isFirefox() ? undefined : 48000, latencyHint: AudioHealth.start()}
-    const {status: audioContextStatus, value: context, error: audioContextError} =
-        tryCatch(() => new AudioContext(audioOptions))
+    const fallbackRate = Browser.isFirefox() ? undefined : 48000
+    const audioOptions: AudioContextOptions = {sampleRate: AudioHealth.rate(fallbackRate), latencyHint: AudioHealth.start()}
+    const attempt = tryCatch(() => new AudioContext(audioOptions))
+    const {status: audioContextStatus, value: context, error: audioContextError} = (() => {
+        if (attempt.status === "success" || audioOptions.sampleRate === fallbackRate) {return attempt}
+        console.warn("Could not open the requested audio rate. Retrying the default.", attempt.error)
+        audioOptions.sampleRate = fallbackRate
+        return tryCatch(() => new AudioContext(audioOptions))
+    })()
     if (audioContextStatus === "failure") {
         console.error("[openDAW audio] Could not create audio context", audioContextError, audioOptions)
         return showAudioStartupFailure("Something went wrong while opening the audio device. Refresh the page to try again.")

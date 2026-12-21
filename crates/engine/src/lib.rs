@@ -3143,6 +3143,15 @@ pub extern "C" fn profile_enable() {
     }
 }
 
+#[no_mangle]
+pub extern "C" fn profile_disable() {
+    unsafe {
+        if let Some(engine) = ENGINE.get().as_mut() {
+            engine.context.profile_disable();
+        }
+    }
+}
+
 /// Write the profile as a UTF-8 text table into `out_ptr` (client-reserved via `input_reserve`), sorted by
 /// accumulated time descending: `micros<TAB>label` per line, headed by `quanta <n>`. Returns bytes written
 /// (truncated to `max`). Diagnostic path, allocation is fine here.
@@ -4132,7 +4141,7 @@ mod heap {
     use talc::wasm::WasmBinning;
 
     const PAGE_BYTES: usize = 65_536;
-    const GROWTH_PAGES: usize = 128;
+    const GROWTH_PAGES: usize = 64;
 
     #[derive(Debug)]
     struct EngineMemory { end: Option<NonNull<u8>> }

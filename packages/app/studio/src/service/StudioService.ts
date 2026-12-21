@@ -1,3 +1,4 @@
+import {AudioHealth} from "@/audio/AudioHealth"
 import {DevReload} from "@/service/DevReload"
 import {
     asInstanceOf,
@@ -674,12 +675,28 @@ ${String(detail)}`,
                         if (this.engine.worklet.contains(worklet)) {this.#playbackReady.setValue(true)}
                     }).catch(console.warn)
                 }
+                const recovery = AudioHealth.recovery()
                 const restartState = {screen: this.layout.screen.getValue(), position: 0}
                 const restart: RestartWorklet = {
                     unload: async event => {
                         if (!(event instanceof Event && event.type === EngineFacade.RestartEvent)) {
-                            await this.#showAudioEngineFailure("runtime", event)
-                            return false
+                            const action = recovery(performance.now(), localStorage.getItem(AudioHealth.modeKey) === "on",
+                                project.isRecording() || this.engine.isRecording.getValue() || this.screenRecorder.recording.getValue()
+                                || project.boxGraph.inTransaction() || this.engine.transportLocked.getValue())
+                            if (action === "manual") {
+                                await this.#showAudioEngineFailure("runtime", event)
+                                return false
+                            }
+                            console.error("Audio processor failed", event)
+                            if (action === "safe") {
+                                this.#playbackReady.setValue(false)
+                                await Dialogs.info({
+                                    headline: "Audio stopped for safety",
+                                    message: "The processor failed again. Your project remains open. Save your edits before refreshing."
+                                })
+                                return false
+                            }
+                            RuntimeNotifier.notify({message: "Audio processor failed. Rebuilding with playback stopped.", icon: "Warning"})
                         }
                         restartState.screen = this.layout.screen.getValue()
                         restartState.position = this.engine.position.getValue()
@@ -691,7 +708,7 @@ ${String(detail)}`,
                     load: (engine: EngineWorklet) => {
                         if (!this.#projectProfileService.getValue().contains(profile)) {return}
                         this.engine.setWorklet(engine)
-                        if (import.meta.env.DEV) {this.engine.setPosition(restartState.position)}
+                        this.engine.setPosition(restartState.position)
                         markReady(engine)
                         if (!import.meta.env.DEV) {this.switchScreen(restartState.screen)}
                     },

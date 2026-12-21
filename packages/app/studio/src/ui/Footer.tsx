@@ -14,6 +14,7 @@ import {FooterItem} from "@/ui/FooterItem"
 import {EngineAddresses} from "@opendaw/studio-adapters"
 import {LatencyWarning} from "@/ui/LatencyWarning"
 import {StorageUsage} from "@/storage/StorageUsage"
+import {AudioPerformance} from "@/audio/AudioPerformance"
 import {AudioHealth} from "@/audio/AudioHealth"
 import {AudioOutputDiagnostics} from "@/audio/AudioOutputDiagnostics"
 
@@ -132,12 +133,14 @@ export const Footer = ({lifecycle, service}: Construct) => {
                                 {terminate: hide}
                             )
                         }}>N/A</FooterItem>
-            <FooterItem title="Dropouts" minWidth="4ch"
+            <FooterItem title="Dropouts" minWidth="4ch" className="clickable"
                         onInit={({component, value}) => {
+                            lifecycle.own(Events.subscribe(component, "click", () => AudioPerformance.show(service)))
                             const monitor = AudioHealth.monitor()
                             const profile = AudioHealth.active()
                             const update = () => {
                                 const stats = AudioOutputDiagnostics.playback(audioContext)
+                                AudioPerformance.sample(service, stats)
                                 const timing = engine.worklet.map(worklet => worklet.renderTiming.measurements).unwrapOrNull()
                                 value.textContent = isNotNull(stats) ? String(stats.underrunEvents) : "N/A"
                                 const lost = isNotNull(stats) ? (stats.underrunDurationMs?.toString() ?? "unknown") + " ms lost since startup" : "Counters unavailable"

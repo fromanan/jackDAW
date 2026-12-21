@@ -1,4 +1,4 @@
-import {int, Option} from "@opendaw/lib-std"
+import {Arrays, int, Option} from "@opendaw/lib-std"
 import {ppqn, RenderQuantum} from "@opendaw/lib-dsp"
 import type {TransportAnchor} from "@opendaw/studio-adapters"
 
@@ -24,6 +24,11 @@ export class TransportAnchorEdges {
 
     observe({frame, sampleRate, isPlaying, isRecording, position, jumps, pauseSample}: QuantumTransport)
         : ReadonlyArray<TransportAnchor> {
+        if (jumps.length === 0 && pauseSample < 0 && isPlaying === this.#wasPlaying) {
+            this.#wasRecording = isRecording
+            this.#position = position
+            return Arrays.empty()
+        }
         const anchors: Array<TransportAnchor> = []
         const paused = pauseSample >= 0
         const recording = isRecording || (paused && this.#wasRecording)

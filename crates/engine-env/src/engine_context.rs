@@ -106,6 +106,8 @@ impl EngineContext {
         self.profiler = Some(Profiler {now, accum, quanta: 0});
     }
 
+    pub fn profile_disable(&mut self) {self.profiler = None;}
+
     /// The profile so far: (label, total micros) per node, unsorted, plus the profiled quantum count.
     pub fn profile_report(&self) -> (Vec<(String, f64)>, u64) {
         match &self.profiler {

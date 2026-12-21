@@ -62,3 +62,20 @@ describe("Audio output selection", () => {
         }))
     })
 })
+
+it("restores an authorized output and falls back when that device disappears", async () => {
+    const events = new EventTarget()
+    const enumerateDevices = vi.fn().mockResolvedValueOnce([Output("saved")]).mockResolvedValue([Output("default")])
+    const context = Object.assign(new EventTarget(), {
+        sinkId: "", state: "running", setSinkId: vi.fn(async (id: string) => {context.sinkId = id})
+    })
+    vi.stubGlobal("navigator", {mediaDevices: Object.assign(events, {enumerateDevices})})
+    vi.stubGlobal("localStorage", {getItem: () => "saved", setItem: vi.fn()})
+    vi.stubGlobal("AudioContext", class {constructor() {return context}})
+    const output = await AudioOutputDevice.create(new AudioContext())
+    expect(context.sinkId).toBe("saved")
+    events.dispatchEvent(new Event("devicechange"))
+    await vi.waitFor(() => expect(context.sinkId).toBe(""))
+    expect(output.value.getValue().isEmpty()).toBe(true)
+    vi.unstubAllGlobals()
+})

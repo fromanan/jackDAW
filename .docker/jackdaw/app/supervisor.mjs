@@ -20,6 +20,12 @@ const WORK = process.env.JACKDAW_WORK ?? "/work"
 const MIRROR = join(WORK, "mirror")
 const SRC = join(WORK, "src")
 const CONTROL = join(WORK, "control")
+const PLAYBACK = join(CONTROL, "playback")
+const protectedPlayback = () => {
+    if (!runtime.vite || !existsSync(PLAYBACK)) {return false}
+    const age = Date.now() - lstatSync(PLAYBACK).mtimeMs
+    return age >= 0 && age < 8000
+}
 const SEEDED = join(CONTROL, "src-seeded")
 const STATE = join(CONTROL, "state.json")
 const REQUEST = join(CONTROL, "rebuild.json")
@@ -79,7 +85,7 @@ process.on("SIGINT", onSignal)
 const step = (label, command, args, append = true) => new Promise(resolve => {
     const fd = openSync(BUILD_LOG, append ? "a" : "w")
     writeFileSync(fd, `[${eastern()}] ${label}: ${command} ${args.join(" ")}\n`)
-    const child = spawn(command, args, {cwd: SRC, detached: true, stdio: ["ignore", fd, fd]})
+    const child = spawn("nice", ["-n", "10", command, ...args], {cwd: SRC, detached: true, stdio: ["ignore", fd, fd]})
     runtime.child = child
     child.on("exit", (code, signal) => {
         runtime.child = null
@@ -176,7 +182,8 @@ const startVite = () => {
     if (runtime.stopping || runtime.vite) {return}
     log(`Starting the Vite dev server on port ${PORT}`)
     const vite = spawn("npm", ["run", "dev", "--workspace", STUDIO, "--",
-        "--host", "0.0.0.0", "--port", PORT, "--strictPort"], {cwd: SRC, detached: true, stdio: "inherit"})
+        "--host", "0.0.0.0", "--port", PORT, "--strictPort"], {cwd: SRC, detached: true, stdio: "inherit",
+            env: {...process.env, JACKDAW_PLAYBACK_LEASE: PLAYBACK}})
     runtime.vite = vite
     save({vite: "running"})
     vite.on("exit", (code, signal) => {
@@ -272,6 +279,7 @@ const main = async () => {
     while (!runtime.stopping) {
         await waitTick()
         if (runtime.stopping) {break}
+        if (protectedPlayback()) {continue}
         const request = takeRequest()
         const changed = sync()
         changed.forEach(path => pending.add(path))
@@ -279,7 +287,7 @@ const main = async () => {
             log("Rebuild requested")
             await refresh(classify([...pending]), request)
             pending.clear()
-        } else if (pending.size > 0 && changed.length === 0) {
+        } else if (pending.size > 0 && changed.length === 0 && !protectedPlayback()) {
             // Wait for one quiet sync, so a checkout or multi-file save is handled once.
             const kind = classify([...pending])
             log(`${pending.size} changed files settled (${kind})`)

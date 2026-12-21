@@ -161,6 +161,7 @@ pub struct SamplerState {
     velocities: [u8; KEYS], // the velocity each held key was played with, a release trigger answers to it
     held: [HeldNote; HELD_NOTES],
     held_count: usize,
+    health_id: u32,
     positions_id: u32,
     positions_ptr: u32,
     last_pitch: f32,
@@ -201,6 +202,7 @@ impl Instrument for Sampler {
         state.zones_id = abi::observe_table(&ZONES_HUB, &ZONE_COLUMNS);
         state.groups_id = abi::observe_table(&GROUPS_HUB, &GROUP_COLUMNS);
         state.modulations_id = abi::observe_table(&MODULATIONS_HUB, &MODULATION_COLUMNS);
+        state.health_id = abi::bind_broadcast(&[61001], 2);
         state.positions_id = abi::bind_broadcast(&POSITIONS_PATH, POSITION_VOICES as u32 * 2);
     }
 
@@ -334,6 +336,12 @@ pub fn synced_hertz(hertz: f32, bpm: f32) -> f32 {
 /// the row of its zone and its position in source frames, a row of `-1` ends the list. Skipped until the
 /// engine has drained the slot.
 fn publish_positions(state: &mut SamplerState) {
+    let health = abi::broadcast_ptr(state.health_id);
+    if health != 0 {
+        let values = unsafe { core::slice::from_raw_parts_mut(health as *mut f32, 2) };
+        values[0] = active_voices(state) as f32;
+        // Slot 1 carries the optional live host pressure flag and stays zero offline.
+    }
     if state.positions_ptr == 0 {
         state.positions_ptr = abi::broadcast_ptr(state.positions_id);
     }
@@ -380,12 +388,15 @@ fn stamp_ringing(state: &mut SamplerState) {
 
 // voices counts notes with all their layers, release samples on their own; the longest ringing note makes room
 fn limit_voices(state: &mut SamplerState, current: Option<u32>) {
+    let health = abi::broadcast_ptr(state.health_id);
+    let constrained = health != 0 && unsafe { *((health as *const f32).add(1)) == 1.0 };
+    let limit = if constrained {state.max_voices.min(8)} else {state.max_voices};
     for release_samples in [false, true] {
         loop {
             let counted = |voice: &&Voice| voice.is_active() && !voice.is_fading() && voice.release_sample == release_samples;
             let notes = state.voices.iter().enumerate().filter(|(index, voice)| counted(voice)
                 && !state.voices[..*index].iter().any(|earlier| counted(&earlier) && earlier.id == voice.id)).count();
-            if notes as i32 <= state.max_voices || !steal(state, current, Some(release_samples)) {break}
+            if notes as i32 <= limit || !steal(state, current, Some(release_samples)) {break}
         }
     }
     while state.voices.iter().filter(|voice| voice.is_active() && !voice.is_fading()).count() > MAX_VOICES {

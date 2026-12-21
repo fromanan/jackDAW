@@ -41,3 +41,12 @@ describe("audio output policy", () => {
         }
     })
 })
+
+it("allows one recovery and keeps recording, editing and repeated failures safe", () => {
+    const decide = AudioHealth.recovery()
+    expect(decide(0, false, false)).toBe("manual")
+    expect(decide(1, true, true)).toBe("manual")
+    expect(decide(2, true, false)).toBe("restart")
+    expect(decide(30000, true, false)).toBe("safe")
+    expect(decide(60002, true, false)).toBe("restart")
+})

@@ -8,6 +8,7 @@ import {CloudBackup, FilePickerAcceptTypes, MenuItem, ProjectStorage} from "@ope
 import {StudioService} from "@/service/StudioService"
 import {GlobalShortcuts} from "@/ui/shortcuts/GlobalShortcuts"
 import {VideoRenderer} from "@/video/VideoRenderer"
+import {AudioPerformance} from "@/audio/AudioPerformance"
 import {AudioHealth} from "@/audio/AudioHealth"
 import {audioDiagnosticsItem, createDebugMenu} from "@/service/DebugMenu"
 import {connectRoom} from "@/service/StudioLiveRoomConnect"
@@ -189,12 +190,23 @@ export const populateStudioMenu = (service: StudioService) => {
                         label: "Storage",
                         icon: IconSymbol.Folder
                     }).setTriggerProcedure(() => RouteLocation.get().navigateTo("/storage")),
+                    MenuItem.default({label: "Audio Performance..."}).setTriggerProcedure(() => AudioPerformance.show(service)),
                     audioDiagnosticsItem(service),
+                    MenuItem.default({label: "Sample Rate"}).setRuntimeChildrenProcedure(menu => {
+                        const rates = ["device", "44100", "48000", "96000"]
+                        menu.addMenuItem(...rates.map(rate => MenuItem.default({
+                            label: (rate === "device" ? "Device default" : rate + " Hz") +
+                                (localStorage.getItem(AudioHealth.rateKey) === rate ? " · selected" : "")
+                        }).setTriggerProcedure(() => {
+                            localStorage.setItem(AudioHealth.rateKey, rate)
+                            RuntimeNotifier.notify({message: "Sample rate saved for the next Studio start.", icon: "Info"})
+                        })))
+                    }),
                     MenuItem.default({label: "Audio Buffer"}).setRuntimeChildrenProcedure(menu => {
                         const selected = AudioHealth.selected()
                         const active = AudioHealth.active()
                         menu.addMenuItem(...AudioHealth.profiles.map(profile => MenuItem.default({
-                            label: profile.name + " (" + profile.ms + " ms)" +
+                            label: ["Recording", "Mixing", "Playback"][AudioHealth.profiles.indexOf(profile)] + " · " + profile.name + " (" + profile.ms + " ms)" +
                                 (profile === active ? " · active" : profile === selected ? " · next start" : "")
                         }).setTriggerProcedure(() => {
                             localStorage.setItem(AudioHealth.key, String(profile.ms))

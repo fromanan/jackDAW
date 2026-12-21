@@ -1,4 +1,4 @@
-import {isAbsent, isNull, Nullable} from "@opendaw/lib-std"
+import {isAbsent, isNull, Nullable, Optional} from "@opendaw/lib-std"
 
 export namespace AudioHealth {
     export const profiles = [
@@ -6,6 +6,22 @@ export namespace AudioHealth {
         {name: "Balanced", ms: 20},
         {name: "Stable", ms: 40}
     ] as const
+    export const recovery = () => {
+        const state = {last: -Infinity}
+        return (time: number, automatic: boolean, busy: boolean) => {
+            if (!automatic || busy) {return "manual"}
+            if (time - state.last < 60000) {return "safe"}
+            state.last = time
+            return "restart"
+        }
+    }
+    export const modeKey = "opendaw.audio.automaticStability"
+    export const rateKey = "opendaw.audio.sampleRate"
+    export const rate = (fallback: Optional<number>): Optional<number> => {
+        const value = localStorage.getItem(rateKey)
+        if (value === "device") {return undefined}
+        return value === "44100" || value === "48000" || value === "96000" ? Number(value) : fallback
+    }
     export const key = "opendaw.audio.bufferMs"
     export const profile = (value: Nullable<string>) =>
         isNull(value) ? profiles[0] : profiles.find(entry => String(entry.ms) === value) ?? profiles[1]

@@ -1,4 +1,4 @@
-import {Option} from "@opendaw/lib-std"
+import {Exec, Option} from "@opendaw/lib-std"
 import {RenderQuantum} from "@opendaw/lib-dsp"
 import {EngineNotice, SignalGraph, SignalGraphEdge, SignalGraphNode} from "@opendaw/studio-adapters"
 // The engine wasm module's export surface, shared by every host that instantiates it (the wasm app's own
@@ -41,6 +41,9 @@ export type EngineExports = {
     effect_composite_register: (nameLen: number, kind: number, distributor: number, entriesField: number, indexKey: number, chainField: number, labelKey: number, gainKey: number, panKey: number, muteKey: number, soloKey: number, sendKey: number, dryKey: number, wetKey: number, inputTapField: number, crossover1Key: number, crossover2Key: number, crossover3Key: number) => void
     input_ptr: () => number
     input_capacity: () => number
+    profile_enable: Exec
+    profile_disable: Exec
+    profile_report: (pointer: number, capacity: number) => number
     input_reserve: (len: number) => number // ensure the input scratch holds `len`, grow if needed, return its (current) ptr
     apply_updates: (len: number) => number
     bind: () => number
