@@ -61,6 +61,7 @@ import {
 import {SyncSource} from "@opendaw/lib-box"
 import {AnimationFrame} from "@opendaw/lib-dom"
 import {BoxIO} from "@opendaw/studio-boxes"
+import {PlaybackRouting} from "./PlaybackRouting"
 import {Engine, RecordingStart, RecordingStop} from "./Engine"
 import {EngineVariant, EngineWorkletVariant, FrozenAudioWriter, SampleLoadEvent} from "./EngineVariant"
 import {MAX_MONITORING_CHANNELS, MonitoringRouter} from "./MonitoringRouter"
@@ -161,25 +162,37 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
         // processor to drop to, so an absent provider is a boot error rather than a silent downgrade.
         const variant: EngineWorkletVariant = EngineVariant.current()
 
-        super(context, variant.processorName, {
-                numberOfInputs: 1,
-                numberOfOutputs: 2,
-                outputChannelCount: [numberOfChannels, MAX_MONITORING_CHANNELS],
-                processorOptions: {
-                    syncStreamBuffer: reader.buffer,
-                    controlFlagsBuffer: controlFlagsSAB,
-                    hrClockBuffer: HRClockWorker.get().sab,
-                    project: project.toArrayBuffer(),
-                    exportConfiguration,
-                    options,
-                    variant: variant.attachment,
-                    fetchSample: true
-                } satisfies EngineProcessorAttachment
+        const processorOptions: EngineProcessorAttachment = {
+            syncStreamBuffer: reader.buffer, controlFlagsBuffer: controlFlagsSAB, hrClockBuffer: HRClockWorker.get().sab,
+            project: project.toArrayBuffer(), exportConfiguration, options, variant: variant.attachment, fetchSample: true
+        }
+        const url = variant.playbackWorkerUrl
+        const supported = isDefined(url) && context instanceof AudioContext && numberOfChannels === 2
+            && PlaybackRouting.supported(location.search)
+        const buffered = project.engine.routing.select(supported)
+        const buffer = buffered ? new SharedArrayBuffer(64 + RenderQuantum * 32 * 8) : null
+        super(context, variant.processorName + (buffered ? "-pcm" : ""), {
+            numberOfInputs: 1, numberOfOutputs: 2, outputChannelCount: [numberOfChannels, MAX_MONITORING_CHANNELS],
+            processorOptions: buffer ?? processorOptions
+        })
+        const {resolve, reject, promise: isReady} = Promise.withResolvers<void>()
+        const connect = (workerUrl: string, shared: SharedArrayBuffer) => {
+            const worker = new Worker(workerUrl, {type: "module", name: "Jackdaw playback"})
+            const {port1, port2} = new MessageChannel()
+            worker.onerror = event => {
+                const error = new Error(event.message || "Buffered playback worker failed")
+                reject(error)
+                this.dispatchEvent(new ErrorEvent("error", {error}))
             }
-        )
-
-        const {resolve, promise: isReady} = Promise.withResolvers<void>()
-        const messenger = Messenger.for(this.port)
+            this.#terminator.own({terminate: () => {
+                worker.terminate()
+                port1.close()
+            }})
+            renderHealth.attachPlayback(shared)
+            worker.postMessage({processorOptions, port: port2, buffer: shared, rate: context.sampleRate}, [port2])
+            return port1
+        }
+        const messenger = Messenger.for(isDefined(url) && !isNull(buffer) ? connect(url, buffer) : this.port)
         this.#project = project
         this.#isReady = isReady
         this.#notifyClipNotification = this.#terminator.own(new Notifier<ClipNotification>())
@@ -539,6 +552,7 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
     }
 
     registerMonitoringSource(uuid: UUID.Bytes, node: AudioNode, numChannels: 1 | 2, destinationNode: AudioNode): void {
+        if (this.renderHealth.buffered) {return}
         this.#monitoringRouter!.registerSource(uuid, node, numChannels, destinationNode)
     }
 
