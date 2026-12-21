@@ -1,5 +1,5 @@
 import {EmptyExec, Provider} from "@opendaw/lib-std"
-import type {PlaybackRing} from "./PlaybackRing"
+import {PlaybackRing} from "./PlaybackRing"
 
 export namespace PlaybackPump {
     const blocksPerTurn = 8
@@ -11,10 +11,9 @@ export namespace PlaybackPump {
         channel.port1.onmessage = () => pending.resume()
         try {
             for (;;) {
-                const target = ring.target
-                for (let block = 0; block < target; block++) {
+                for (let block = 0; block < PlaybackRing.capacity; block++) {
                     const depth = ring.depth
-                    if (depth >= target || (block >= blocksPerTurn && depth >= target / 2)) {break}
+                    if (depth >= ring.target || (block >= blocksPerTurn && depth >= PlaybackRing.capacity / 2)) {break}
                     if (!render()) {return}
                 }
                 const wait = ring.waitForSpace()

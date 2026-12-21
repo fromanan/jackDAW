@@ -3,7 +3,7 @@ import {PlaybackPump} from "./PlaybackPump"
 import {PlaybackRing} from "./PlaybackRing"
 import {RenderHealth} from "@opendaw/studio-adapters"
 
-it("refills half the build reserve before yielding to other worker tasks", async () => {
+it("keeps command turns bounded while filling the larger build reserve", async () => {
     const buffer = new SharedArrayBuffer(RenderHealth.playbackBytes)
     const health = new RenderHealth()
     health.attachPlayback(buffer)
@@ -15,7 +15,7 @@ it("refills half the build reserve before yielding to other worker tasks", async
     channel.port1.addEventListener("message", () => turns.push(ring.depth))
     ring.pull(audio, audio, 0)
     await PlaybackPump.run(ring, () => ring.depth < 72 && ring.push(audio, audio))
-    expect(turns).toEqual([64, 72])
+    expect(turns).toEqual([16, 24, 32, 40, 48, 56, 64, 72])
 })
 
 afterEach(() => {
@@ -69,8 +69,11 @@ it("closes both ports and surfaces a render failure", async () => {
     expect(closeWriter).toHaveBeenCalledTimes(1)
 })
 
-it("bounds catch-up at 32 blocks even when playback cannot reach the priming threshold", async () => {
-    const buffer = new SharedArrayBuffer(PlaybackRing.bytes)
+it.each([false, true])("bounds depleted catch-up at 32 blocks with build reserve %s", async reserve => {
+    const buffer = new SharedArrayBuffer(RenderHealth.playbackBytes)
+    const health = new RenderHealth()
+    health.attachPlayback(buffer)
+    health.buildReserve = reserve
     const writer = new PlaybackRing(buffer)
     const reader = new PlaybackRing(buffer)
     const audio = new Float32Array(PlaybackRing.frames)
@@ -87,4 +90,30 @@ it("bounds catch-up at 32 blocks even when playback cannot reach the priming thr
         return true
     })
     expect(turns).toEqual([32])
+})
+
+it("stops filling at normal capacity when the build ends during a turn", async () => {
+    const buffer = new SharedArrayBuffer(RenderHealth.playbackBytes)
+    const health = new RenderHealth()
+    health.attachPlayback(buffer)
+    health.buildReserve = true
+    const ring = new PlaybackRing(buffer)
+    const audio = new Float32Array(PlaybackRing.frames)
+    ring.pull(audio, audio, 0)
+    while (ring.depth < 30) {ring.push(audio, audio)}
+    const depthAtYield: Array<number> = []
+    await PlaybackPump.run(ring, () => {
+        if (depthAtYield.length > 0) {return false}
+        expect(ring.depth).toBeLessThan(32)
+        ring.push(audio, audio)
+        if (ring.depth === 32) {
+            health.buildReserve = false
+            queueMicrotask(() => {
+                depthAtYield.push(ring.depth)
+                for (let block = 1; block <= 4; block++) {ring.pull(audio, audio, block * PlaybackRing.frames)}
+            })
+        }
+        return true
+    })
+    expect(depthAtYield).toEqual([32])
 })
