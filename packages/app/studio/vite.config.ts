@@ -9,20 +9,29 @@ import {BuildInfo} from "./src/BuildInfo"
 import {existsSync} from "node:fs"
 import {relative, sep} from "node:path"
 import {DevServerDiagnostics} from "./dev/DevServerDiagnostics"
+import {StudioProfile} from "./dev/StudioProfile"
 import {PlaybackProtection} from "./dev/PlaybackProtection"
 import {DevUpdateProtocol} from "./src/service/DevUpdateProtocol"
+import type {Exec} from "../../lib/std/src/lang"
+import {DevCheckpoint} from "./dev/DevCheckpoint"
+import {DevEvents} from "./dev/DevEvents"
 import {HotModules} from "./dev/HotModules"
 import {DevChanges} from "./dev/DevChanges"
+import {OfflineStudio} from "./dev/OfflineStudio"
 
-export default defineConfig(({command}) => {
+export default defineConfig(config => {
+    const {command} = config
+    const profile = StudioProfile.resolve(config)
     if (!/^[\p{L}\p{N}][\p{L}\p{N} .-]*$/u.test(Branding.ProjectName)) {
         throw new Error("ProjectName must start with a letter or number and use letters, numbers, spaces, dots or hyphens.")
     }
     const uuid = generateUUID()
-    const diagnostics = DevServerDiagnostics.create()
+    const session = {generation: uuid}
+    const diagnostics = DevServerDiagnostics.create(profile)
     const state = {revision: 0, shared: 0}
     const hotModules = HotModules.create(__dirname)
     const changes = DevChanges.create()
+    const events: {close?: Exec} = {}
     const refresh = new Map<string, DevUpdateProtocol.Refresh>()
     const scoped = new Map<DevUpdateProtocol.Scope, number>()
     const owners = new Map<string, DevUpdateProtocol.Scope>()
@@ -119,22 +128,23 @@ export default defineConfig(({command}) => {
             }
         },
         plugins: [
+            OfflineStudio.create(__dirname),
             AgentLibraryServer.plugin,
             {
                 name: "studio-branding",
                 transformIndexHtml: {order: "pre", handler: html => Branding.render(html)}
             },
-            command === "serve" && diagnostics.plugin,
+            diagnostics.plugin,
             {
                 name: "studio-hot-modules", enforce: "pre", apply: "serve",
                 transform(code, id) {
                     const [file] = id.split("?")
-                    if (isAbsolute(file) && !file.includes("/node_modules/") && /\.(?:[cm]?[jt]sx?|sass|scss|css|json|wasm)$/.test(file)) {
+                    if (isAbsolute(file) && !file.includes("/node_modules/") && /\.(?:[cm]?[jt]sx?|sass|scss|css|json|svg|wasm)$/.test(file)) {
                         changes.observe(file)
                     }
                     return hotModules.transform(code, id)
                 },
-                closeBundle: changes.close
+                closeBundle() {events.close?.(); changes.close()}
             },
             {
                 name: "opendaw-dev-revision",
@@ -146,7 +156,7 @@ export default defineConfig(({command}) => {
                         return {
                             html: html.replace('<script type="module" src="/@vite/client"></script>', ""),
                             tags: [{
-                                tag: "meta", attrs: {name: DevUpdateProtocol.BaselineMeta, content: `${uuid}:${state.revision}`},
+                                tag: "meta", attrs: {name: DevUpdateProtocol.BaselineMeta, content: `${session.generation}:${state.revision}`},
                                 injectTo: "head"
                             }]
                         }
@@ -166,15 +176,31 @@ export default defineConfig(({command}) => {
                     const source = `./${stylesheet.slice(stylesheet.lastIndexOf("/") + 1)}?inline`
                     return code.replace(`"${source}"`, `"${source}&${DevUpdateProtocol.RevisionQuery}=${revision}"`)
                 },
-                configureServer(server) {
-                    for (const file of ["index.html", "public/agent-recovery.js", "public/manifesto.md"]) {
+                async configureServer(server) {
+                    const checkpoint = DevCheckpoint.create(__dirname, server.config.cacheDir, changes, hotModules)
+                    const [previous] = await checkpoint.restore().catch(error => {
+                        console.warn("Starting a fresh reload session", error)
+                        return []
+                    })
+                    if (previous) {
+                        session.generation = previous.generation
+                        state.revision = previous.revision
+                        state.shared = previous.shared
+                        previous.changed.forEach(([scope, revision]) => scoped.set(scope, revision))
+                        previous.refresh.forEach(entry => refresh.set(entry.path, entry))
+                        server.watcher.add(Array.from(changes.observed.keys()))
+                    }
+                    for (const file of ["index.html", "vite.config.ts", "public/agent-recovery.js", "public/manifesto.md"]) {
                         changes.observe(resolve(__dirname, file))
                     }
                     server.watcher.add([
                         resolve(__dirname, "../../studio/core/dist"),
                         resolve(__dirname, "../../studio/core-wasm/dist")
                     ])
+                    const channel = DevEvents.install(server)
+                    events.close = channel.close
                     const publish = (file: string): void => {
+                        queueMicrotask(channel.publish)
                         const path = `/${relative(__dirname, file).split(sep).join("/")}`
                         const owner = owners.get(path)
                         const revision = ++state.revision
@@ -192,15 +218,23 @@ export default defineConfig(({command}) => {
                         refresh.set(source, {path: source, revision, reason})
                         console.debug("[Studio] Full refresh required", path)
                     }
+                    checkpoint.changed.forEach(publish)
                     server.watcher.on("all", (event, file) => changes.watch(event, file, publish))
                     PlaybackProtection.install(server)
                     server.middlewares.use(DevUpdateProtocol.RevisionRoute, (_request, response) => {
                         response.setHeader("Content-Type", "application/json")
                         response.setHeader("Cache-Control", "no-store")
                         const snapshot: DevUpdateProtocol.Snapshot = {
-                            generation: uuid, ...state, changed: Array.from(scoped), hot: Array.from(hotModules.hot),
+                            generation: session.generation, ...state, changed: Array.from(scoped), hot: Array.from(hotModules.hot),
                             refresh: Array.from(refresh.values())
                         }
+                        if (checkpoint.needsIndex(snapshot)) {
+                            server.moduleGraph.fileToModulesMap.forEach((_, file) => {
+                                if (/\.s[ac]ss$/.test(file) && !file.includes("/node_modules/")) {changes.observe(file)}
+                            })
+                            changes.observed.forEach((_, file) => hotModules.index(server, file))
+                        }
+                        checkpoint.save(snapshot)
                         response.end(JSON.stringify(snapshot))
                     })
                 }
