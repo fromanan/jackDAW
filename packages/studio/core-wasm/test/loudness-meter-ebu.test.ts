@@ -1,6 +1,6 @@
 // EBU Tech 3341 / 3342 minimum-requirements signals against LoudnessMeter (by naomiaro, from PR 430)
 import {describe, expect, it} from "vitest"
-import {LoudnessMeter} from "../src/analysis-dsp"
+import {LoudnessMeter} from "./helpers/LoudnessMeter"
 
 const QUANTUM = 128
 const LEAD_SECONDS = 1.0

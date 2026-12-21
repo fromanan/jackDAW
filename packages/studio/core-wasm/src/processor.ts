@@ -10,7 +10,7 @@ import "./worklet-scope" // MUST be first: shims `self`/`location` for inlined w
 import {OutputGuard} from "./OutputGuard"
 import {RenderView} from "./RenderView"
 import {Exec, int, isDefined, Nullable, panic, SyncStream, Terminable, Terminator, tryCatch, UUID} from "@opendaw/lib-std"
-import {AudioAnalyser, AudioData, LowBandAnalyser, PcmData, ppqn, QuantumClock, RenderQuantum} from "@opendaw/lib-dsp"
+import {AudioData, PcmData, ppqn, QuantumClock, RenderQuantum} from "@opendaw/lib-dsp"
 import {Communicator, Messenger} from "@opendaw/lib-runtime"
 import {Address} from "@opendaw/lib-box"
 import {LiveStreamBroadcaster} from "@opendaw/lib-fusion"
@@ -42,8 +42,6 @@ import {
     WclapStatus
 } from "@opendaw/studio-adapters"
 import {HRClock} from "../../core-processors/src/HRClock"
-import {PeakBroadcaster} from "../../core-processors/src/PeakBroadcaster"
-import {GonioCapture, LoudnessMeter, StereoAnalyser} from "./analysis-dsp"
 import {EngineExports, FieldKind, readSignalGraph, takeNotices, takeReportMessage} from "./engine-exports"
 import {WasmMidiDrain} from "./midi-drain"
 import {RecordingStartEdge} from "./recording-start-edge"
@@ -69,8 +67,6 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
     readonly #outputGuard = new OutputGuard()
     readonly #leftView = new RenderView()
     readonly #rightView = new RenderView()
-    readonly #chLeftView = new RenderView()
-    readonly #chRightView = new RenderView()
     readonly #stagingView = new RenderView()
     readonly #monitorViews: ReadonlyArray<RenderView>
     readonly #memory: WebAssembly.Memory
@@ -92,21 +88,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
     readonly #broadcaster: LiveStreamBroadcaster
     readonly #scriptBridges: ScriptBridges
     readonly #broadcastSubs: Array<Terminable> = []
-    readonly #peaks: PeakBroadcaster
-    readonly #analyser: AudioAnalyser
-    readonly #lowBand: LowBandAnalyser = new LowBandAnalyser(sampleRate)
-    readonly #stereo: StereoAnalyser = new StereoAnalyser()
-    readonly #gonio: GonioCapture = new GonioCapture(GONIO_PAIRS)
-    readonly #loudness: LoudnessMeter = new LoudnessMeter(sampleRate)
-    readonly #stereoValues: Float32Array = new Float32Array(5)
-    readonly #gonioValues: Float32Array = new Float32Array(GONIO_PAIRS * 2)
-    readonly #loudnessValues: Float32Array = new Float32Array(5)
-    #spectrumActive: boolean = false
-    #spectrumLowActive: boolean = false
-    #waveformActive: boolean = false
-    #stereoActive: boolean = false
-    #gonioActive: boolean = false
-    #loudnessActive: boolean = false
+    #analysisMask = 0
     readonly #midi: WasmMidiDrain = new WasmMidiDrain()
     readonly #wclap: WclapBridges
     readonly #pendingResources: Set<Promise<unknown>> = new Set()
@@ -210,41 +192,27 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
             }
         })
         this.#broadcaster = this.#terminator.own(LiveStreamBroadcaster.create(messenger, "engine-live-data"))
-        this.#peaks = this.#terminator.own(new PeakBroadcaster(this.#broadcaster, EngineAddresses.PEAKS))
-        this.#analyser = new AudioAnalyser()
-        const spectrum = new Float32Array(this.#analyser.numBins())
-        const waveform = new Float32Array(this.#analyser.numBins())
-        const spectrumLow = new Float32Array(LowBandAnalyser.NUM_BINS)
+        const meter = (address: typeof EngineAddresses.PEAKS, kind: number, size: number) => {
+            const values = new Float32Array(size)
+            const view = new RenderView()
+            return this.#broadcaster.broadcastFloats(address, values, subscribed => {
+                if (subscribed && kind === 32 && (this.#analysisMask & kind) === 0) {engine.master_read(64)}
+                this.#analysisMask = subscribed ? this.#analysisMask | kind : this.#analysisMask & ~kind
+                if (!subscribed) {return}
+                const pointer = engine.master_read(kind)
+                values.set(view.get(this.#memory.buffer, pointer, size))
+            })
+        }
         const heap = new Float32Array(3)
         this.#preferences = new PreferencesClient(messenger.channel("engine-preferences"), EngineSettingsSchema.parse({}))
         this.#terminator.ownAll(
-            this.#broadcaster.broadcastFloats(EngineAddresses.SPECTRUM, spectrum, (hasSubscribers) => {
-                this.#spectrumActive = hasSubscribers
-                if (!hasSubscribers) {return}
-                spectrum.set(this.#analyser.bins())
-                this.#analyser.decay = true
-            }),
-            this.#broadcaster.broadcastFloats(EngineAddresses.SPECTRUM_LOW, spectrumLow, (hasSubscribers) => {
-                this.#spectrumLowActive = hasSubscribers
-                if (!hasSubscribers) {return}
-                spectrumLow.set(this.#lowBand.bins())
-                this.#lowBand.decay = true
-            }),
-            this.#broadcaster.broadcastFloats(EngineAddresses.WAVEFORM, waveform, (hasSubscribers) => {
-                this.#waveformActive = hasSubscribers
-                if (!hasSubscribers) {return}
-                waveform.set(this.#analyser.waveform())
-            }),
-            this.#broadcaster.broadcastFloats(EngineAddresses.STEREO, this.#stereoValues,
-                (hasSubscribers) => {this.#stereoActive = hasSubscribers}),
-            this.#broadcaster.broadcastFloats(EngineAddresses.GONIO, this.#gonioValues,
-                (hasSubscribers) => {this.#gonioActive = hasSubscribers}),
-            this.#broadcaster.broadcastFloats(EngineAddresses.LOUDNESS, this.#loudnessValues,
-                (hasSubscribers) => {
-                    if (hasSubscribers && !this.#loudnessActive) {this.#loudness.reset()}
-                    this.#loudnessActive = hasSubscribers
-                    if (hasSubscribers) {this.#loudness.fill(this.#loudnessValues)}
-                }),
+            meter(EngineAddresses.PEAKS, 0, 4),
+            meter(EngineAddresses.SPECTRUM, 1, 512),
+            meter(EngineAddresses.SPECTRUM_LOW, 2, 64),
+            meter(EngineAddresses.WAVEFORM, 4, 512),
+            meter(EngineAddresses.STEREO, 8, 5),
+            meter(EngineAddresses.GONIO, 16, GONIO_PAIRS * 2),
+            meter(EngineAddresses.LOUDNESS, 32, 5),
             // [heap_used, heap_claimed, committed memory] in bytes (f32 loses sub-KB precision — irrelevant
             // for display). Subscription-gated like the other telemetry: no subscriber, no export calls.
             this.#broadcaster.broadcastFloats(EngineAddresses.HEAP, heap, (hasSubscribers) => {
@@ -508,17 +476,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         const right = this.#rightView.get(buffer, pointer + frames * Float32Array.BYTES_PER_ELEMENT, frames)
         const counts = this.#outputGuard.copy(left, right, mainOutput)
         const health = this.#health
-        const analysisPointer = engine.analysis_ptr()
-        const chLeft = this.#chLeftView.get(buffer, analysisPointer, frames)
-        const chRight = this.#chRightView.get(buffer, analysisPointer + frames * Float32Array.BYTES_PER_ELEMENT, frames)
-        this.#peaks.process(chLeft, chRight)
-        if (!health.constrained && (this.#spectrumActive || this.#waveformActive)) {
-            this.#analyser.process(chLeft, chRight, 0, RenderQuantum)
-        }
-        if (!health.constrained && this.#spectrumLowActive) {this.#lowBand.process(chLeft, chRight, 0, RenderQuantum)}
-        if (this.#stereoActive) {this.#stereo.process(chLeft, chRight, this.#stereoValues)}
-        if (!health.constrained && this.#gonioActive) {this.#gonio.process(chLeft, chRight, this.#gonioValues)}
-        if (this.#loudnessActive) {this.#loudness.process(chLeft, chRight)}
+        engine.master_process(health.constrained ? this.#analysisMask & 40 : this.#analysisMask)
         this.#syncBroadcasts()
         this.#broadcaster.flush()
         this.#stateSender.tryWrite()
@@ -699,7 +657,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         if (reset || !wasTransporting) {
             this.#engine.stop_faded() // rewinds to 0, resets every plugin (voices, tails, detectors) after a faded quantum
             this.#playbackTimestamp = 0.0
-            this.#peaks.clear()
+            this.#engine.master_read(128)
         }
     }
 

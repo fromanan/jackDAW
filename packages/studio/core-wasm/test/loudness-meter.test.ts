@@ -1,6 +1,6 @@
 // EBU Tech 3341 compliance of the Analysis panel's LoudnessMeter (issues 426, 427, 428).
 import {describe, expect, it} from "vitest"
-import {LoudnessMeter} from "../src/analysis-dsp"
+import {LoudnessMeter} from "./helpers/LoudnessMeter"
 
 const BLOCK = 128
 

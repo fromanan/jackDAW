@@ -20,6 +20,7 @@ pub mod groove;
 pub mod hit_envelope;
 pub mod lfo;
 pub mod low_band_analyser;
+pub mod loudness;
 pub mod meter;
 pub mod noise;
 pub mod osc;

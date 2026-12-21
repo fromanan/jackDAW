@@ -49,6 +49,8 @@ export type EngineExports = {
     bind: () => number
     render: () => void
     output_ptr: () => number
+    master_process(mask: number): void
+    master_read(kind: number): number
     analysis_ptr: () => number // the master mix without the metronome
     output_len: () => number
     heap_used: () => number
@@ -242,6 +244,7 @@ export const withUnsignedPointers = (raw: EngineExports): EngineExports => ({
     input_ptr: () => raw.input_ptr() >>> 0,
     input_reserve: length => raw.input_reserve(length) >>> 0,
     output_ptr: () => raw.output_ptr() >>> 0,
+    master_read: kind => raw.master_read(kind) >>> 0,
     analysis_ptr: () => raw.analysis_ptr() >>> 0,
     engine_state_ptr: () => raw.engine_state_ptr() >>> 0,
     click_allocate: (frameCount, channels) => raw.click_allocate(frameCount, channels) >>> 0,

@@ -24,6 +24,17 @@ pub struct LowBandAnalyser {
 }
 
 impl LowBandAnalyser {
+    pub fn new(sample_rate: f32) -> Self {
+        let mut value = Self {
+            analyser: AudioAnalyser::new(0.9), ring: [0.0; FFT_SIZE], side_ring: [0.0; FFT_SIZE],
+            coeff: BiquadCoeff::new(), filter: BiquadStack::new(FILTER_SECTIONS),
+            side_filter: BiquadStack::new(FILTER_SECTIONS), decimation: 1, hop: HOP,
+            phase: 0, write_index: 0, since_update: 0
+        };
+        value.init(sample_rate, 0.9);
+        value
+    }
+
     pub fn init(&mut self, sample_rate: f32, decay_factor: f32) {
         self.analyser.init(decay_factor);
         self.ring.fill(0.0);

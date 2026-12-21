@@ -14,7 +14,7 @@
 //! ALLOCATOR: talc (`WasmDynamicTalc`), a reclaiming allocator that grows linear memory via
 //! `memory.grow` on demand and frees blocks back for reuse. Single-threaded build, so no lock.
 
-#![cfg_attr(not(test), no_std)]
+#![cfg_attr(all(target_family = "wasm", not(test)), no_std)]
 
 extern crate alloc;
 
@@ -25,7 +25,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
-#[cfg(not(test))]
+#[cfg(all(target_family = "wasm", not(test)))]
 use core::cell::UnsafeCell;
 use bindings::value_collection::ValueCollection;
 use crate::tempo_map::{SharedTempoMap, TempoMap};
@@ -453,6 +453,11 @@ mod metronome;
 #[cfg(all(target_family = "wasm", feature = "heap-guard"))]
 mod heap_guard;
 mod playhead_history;
+pub mod master;
+#[cfg(not(target_family = "wasm"))]
+pub fn copy_native_output(block: &mut [f32; RENDER_QUANTUM * 2]) {
+    block.copy_from_slice(unsafe { OUTPUT.get() });
+}
 mod monitor;
 mod frozen;
 use metronome::Metronome;
@@ -494,15 +499,15 @@ const INPUT_CAPACITY: usize = 1 << 20; // initial input scratch (1 MiB); grows o
 /// A process-global cell for the single-threaded wasm module: an `UnsafeCell` asserted `Sync`, the
 /// same shape talc uses for its allocator. SAFETY rests on the engine being driven by one thread,
 /// with no overlapping `&mut` to the same cell.
-#[cfg(not(test))]
+#[cfg(all(target_family = "wasm", not(test)))]
 struct Shared<T>(UnsafeCell<T>);
 
 // SAFETY: only the audio thread runs engine code, so there is never concurrent access (the shared
 // memory lets the main thread write sample data, but it never executes the engine).
-#[cfg(not(test))]
+#[cfg(all(target_family = "wasm", not(test)))]
 unsafe impl<T> Sync for Shared<T> {}
 
-#[cfg(not(test))]
+#[cfg(all(target_family = "wasm", not(test)))]
 impl<T> Shared<T> {
     const fn new(value: T) -> Self {
         Self(UnsafeCell::new(value))
@@ -516,19 +521,14 @@ impl<T> Shared<T> {
     }
 }
 
-/// The same cell under `cargo test`, backed by ONE INSTANCE PER THREAD.
-///
-/// The harness runs tests on parallel threads, which breaks the single-thread premise above: they raced on
-/// these cells and killed the whole run with a bare SIGSEGV / SIGTRAP and no failing test named. A test owns
-/// its own `Engine` anyway, so per-thread instances are what it already assumes it has. Each thread's value is
-/// leaked on first touch, so `get` can hand out a reference that outlives the `LocalKey` borrow.
-#[cfg(test)]
+// Native callbacks and parallel tests own separate thread-local state.
+#[cfg(any(not(target_family = "wasm"), test))]
 struct Shared<T: 'static>(fn() -> *mut T);
 
-#[cfg(test)]
+#[cfg(any(not(target_family = "wasm"), test))]
 unsafe impl<T> Sync for Shared<T> {}
 
-#[cfg(test)]
+#[cfg(any(not(target_family = "wasm"), test))]
 impl<T: 'static> Shared<T> {
     const fn per_thread(resolve: fn() -> *mut T) -> Self {
         Self(resolve)
@@ -540,21 +540,19 @@ impl<T: 'static> Shared<T> {
     }
 }
 
-/// Declares a `Shared` static: one process-global cell in a real build, one per thread under test. The
-/// initialiser is written once and used by both.
 macro_rules! shared_static {
     ($(#[$meta:meta])* $vis:vis static $name:ident: $ty:ty = $init:expr;) => {
-        #[cfg(not(test))]
+        #[cfg(all(target_family = "wasm", not(test)))]
         $(#[$meta])*
         $vis static $name: $crate::Shared<$ty> = $crate::Shared::new($init);
 
-        #[cfg(test)]
+        #[cfg(any(not(target_family = "wasm"), test))]
         $(#[$meta])*
         $vis static $name: $crate::Shared<$ty> = $crate::Shared::per_thread(|| {
             std::thread_local! {
-                static CELL: *mut $ty = alloc::boxed::Box::into_raw(alloc::boxed::Box::new($init));
+                static CELL: core::cell::UnsafeCell<$ty> = core::cell::UnsafeCell::new($init);
             }
-            CELL.with(|cell| *cell)
+            CELL.with(core::cell::UnsafeCell::get)
         });
     };
 }
@@ -857,10 +855,10 @@ shared_static! {
 // The note-bits slot of the unit CURRENTLY reconciling (its instruments capture it at construction —
 // composite slots share their unit's slot). Set around `reconcile_one`'s chain work, cleared after.
 shared_static! {
-    #[cfg(not(test))]
+    #[cfg(all(target_family = "wasm", not(test)))]
 static CURRENT_UNIT_NOTE_BITS: Option<engine_env::telemetry::BroadcastSlot> = None;
 }
-#[cfg(test)]
+#[cfg(any(not(target_family = "wasm"), test))]
 std::thread_local! {
     // Tests run on parallel threads; the production engine is single-threaded, so the Shared cell is only
     // sound there. Per-thread isolation keeps the tests deterministic (the PARAMS_SIGNAL pattern): the
@@ -870,16 +868,16 @@ std::thread_local! {
 }
 
 pub(crate) fn current_unit_note_bits() -> Option<engine_env::telemetry::BroadcastSlot> {
-    #[cfg(not(test))]
+    #[cfg(all(target_family = "wasm", not(test)))]
     { unsafe { CURRENT_UNIT_NOTE_BITS.get() }.clone() }
-    #[cfg(test)]
+    #[cfg(any(not(target_family = "wasm"), test))]
     { CURRENT_UNIT_NOTE_BITS.with(|cell| cell.borrow().clone()) }
 }
 
 pub(crate) fn set_current_unit_note_bits(slot: Option<engine_env::telemetry::BroadcastSlot>) {
-    #[cfg(not(test))]
+    #[cfg(all(target_family = "wasm", not(test)))]
     unsafe { *CURRENT_UNIT_NOTE_BITS.get() = slot; }
-    #[cfg(test)]
+    #[cfg(any(not(target_family = "wasm"), test))]
     CURRENT_UNIT_NOTE_BITS.with(|cell| *cell.borrow_mut() = slot);
 }
 
@@ -3301,6 +3299,7 @@ pub extern "C" fn apply_updates(len: usize) -> i32 {
 /// `play`), and a metronome.
 #[no_mangle]
 pub extern "C" fn init(sample_rate: f32) {
+    master::init(sample_rate);
     let engine = Engine::new(sample_rate);
     unsafe {
         *ENGINE.get() = Some(engine);
@@ -4346,7 +4345,7 @@ pub extern "C" fn map_modulator_parameter(kind: u32, key: u32, unit: f32) -> f32
         })
 }
 
-#[cfg(not(test))]
+#[cfg(all(target_family = "wasm", not(test)))]
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
     use core::fmt::Write;
