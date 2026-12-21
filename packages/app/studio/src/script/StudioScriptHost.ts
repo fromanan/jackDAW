@@ -1,3 +1,4 @@
+import {MelodyArchive} from "@/service/MelodyArchive"
 import {Files} from "@opendaw/lib-dom"
 import {RouteLocation} from "@opendaw/lib-jsx"
 import {Arrays, DefaultObservableValue, Option, Optional, panic, RuntimeNotifier, UUID} from "@opendaw/lib-std"
@@ -33,6 +34,7 @@ export namespace StudioScriptHost {
                 pendingSamples.forEach(uuid => project.trackUserCreatedSample(uuid))
                 pendingSamples.clear()
                 service.projectProfileService.setProject(project, name ?? "Scripted Project")
+                await MelodyArchive.capture(service.profile)
             },
             applyUpdates: (updates: ReadonlyArray<UpdateTask<BoxIO.TypeMap>>, checksum: Int8Array): void =>
                 service.optProject.match({
@@ -43,6 +45,7 @@ export namespace StudioScriptHost {
                             return
                         }
                         project.editing.modify(() => applyUpdateTasks(project.boxGraph, updates))
+                        if (updates.length > 0) {void MelodyArchive.capture(service.profile)}
                         RouteLocation.get().navigateTo("/create")
                     }
                 }),
@@ -72,6 +75,7 @@ export namespace StudioScriptHost {
             listSamples: async (): Promise<ReadonlyArray<Sample>> => service.sampleService.list(),
             renderMixdown: async (buffer: ArrayBufferLike, {sampleRate}: MixdownOptions): Promise<AudioData> => {
                 const project = Project.load(service, buffer as ArrayBuffer)
+                await MelodyArchive.save(project.boxGraph, "Script mixdown").catch(MelodyArchive.warn)
                 const abortController = new AbortController()
                 const progress = new DefaultObservableValue(0.0)
                 const dialog = RuntimeNotifier.progress({

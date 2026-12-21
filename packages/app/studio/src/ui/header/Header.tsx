@@ -1,3 +1,4 @@
+import {MelodyArchive} from "@/service/MelodyArchive"
 import {Branding} from "@/Branding"
 import css from "./Header.sass?inline"
 import {Icon} from "@/ui/components/Icon.tsx"
@@ -62,6 +63,11 @@ export const Header = ({lifecycle, service}: Construct) => {
                         peaksInDb[1] = gainToDb(r)
                     }))
         })
+    }))
+    lifecycle.own(service.engine.isPlaying.subscribe(playing => {
+        if (playing.getValue() && service.hasProfile && !service.profile.saved()) {
+            void MelodyArchive.capture(service.profile)
+        }
     }))
     const {preferences} = service.engine
     const transport: HTMLElement = <TransportGroup lifecycle={lifecycle} service={service}/>
