@@ -152,7 +152,7 @@ export const Footer = ({lifecycle, service}: Construct) => {
                                 AudioPerformance.sample(service, stats)
                                 const native = NativeOutput.status(service).unwrapOrNull()
                                 if (isNotNull(native)) {
-                                    value.textContent = String(native.underruns ?? "…")
+                                    value.textContent = "N/A"
                                     component.title = native.details
                                     return
                                 }

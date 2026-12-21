@@ -1,30 +1,19 @@
-import {isDefined, isNotNull, Nullable, Option, RuntimeNotifier, Terminator, tryCatch} from "@opendaw/lib-std"
+import {isDefined, isNotNull, Nullable, Option, RuntimeNotifier, Terminator} from "@opendaw/lib-std"
 import {MenuItem} from "@opendaw/studio-core"
 import type {StudioService} from "@/service/StudioService"
 import {Dialogs} from "@/ui/components/dialogs"
 import {AudioHealth} from "./AudioHealth"
-import tapSource from "./NativeTap.js?raw"
+import {NativeProject} from "@opendaw/studio-core-wasm"
 
 export namespace NativeOutput {
     type Backend = "WASAPI" | "ASIO"
     type Device = {label: string, rate: number}
     type Stats = {
-        type: "stats", underruns: number, lostFrames: number, overflows: number, late: number,
-        driverErrors: number, playbackUs: number, timestamps: number,
-        blocks: number, active: number, queueUs: number, frames: number, callbacks: number
+        type: "stats", position: number, playing: boolean, tempo: number, late: number, intervals: number,
+        driverErrors: number, playbackUs: number, timestamps: number, active: number, renderNs: number, callbacks: number
     }
     type Reply = {type: "devices", devices: Array<Device>} | {type: "ready"} | {type: "error", message: string} | Stats
-    const installed = new WeakMap<AudioContext, Promise<void>>()
-    const install = (context: AudioContext) => {
-        const existing = installed.get(context)
-        if (isDefined(existing)) {return existing}
-        const url = URL.createObjectURL(new Blob([tapSource], {type: "text/javascript"}))
-        const pending = context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url))
-        installed.set(context, pending)
-        pending.catch(() => installed.delete(context))
-        return pending
-    }
-    type Status = {label: string, details: string, underruns: Nullable<number>}
+    type Status = {label: string, details: string}
     const outputs = new WeakMap<StudioService, Status>()
     export const status = (service: StudioService) => Option.wrap(outputs.get(service))
     const menus = new WeakMap<StudioService, MenuItem>()
@@ -33,11 +22,10 @@ export namespace NativeOutput {
         if (isDefined(previous)) {return previous}
         const {engine, audioContext} = service
         const state: Status & {session: Nullable<Terminator>} =
-            {session: null, underruns: null, label: "Browser Audio", details: ""}
+            {session: null, label: "Browser Audio", details: ""}
         const browser = () => {
             state.session?.terminate()
             outputs.delete(service)
-            state.underruns = null
             state.session = null
             state.label = "Browser Audio"
             state.details = ""
@@ -48,12 +36,13 @@ export namespace NativeOutput {
             if (!["localhost", "127.0.0.1"].includes(location.hostname) || location.port !== "8082" || location.protocol !== "http:") {
                 return RuntimeNotifier.notify({message: "Native audio requires local Studio on port 8082.", icon: "Info"})
             }
-            if (!crossOriginIsolated || typeof Atomics.waitAsync !== "function") {
-                return RuntimeNotifier.notify({message: "Native audio requires an isolated browser with Atomics.waitAsync.", icon: "Info"})
+            const profile = service.projectProfileService.getValue()
+            if (profile.isEmpty() || engine.worklet.isEmpty()) {
+                return RuntimeNotifier.notify({message: "Open a project before selecting native playback.", icon: "Info"})
             }
-            const buffer = new SharedArrayBuffer(16 + 32 * 1024)
-            const header = new Int32Array(buffer, 0, 4)
-            const worker = new Worker(new URL("./NativeSender.worker.ts", import.meta.url), {type: "module"})
+            const project = profile.unwrap("native project").project
+            const node = engine.worklet.unwrap("native transport")
+            const socket = new WebSocket("ws://127.0.0.1:8792/jackdaw/v2")
             const session = new Terminator()
             state.session = session
             const fail = (message: string) => {
@@ -61,43 +50,18 @@ export namespace NativeOutput {
                 browser()
                 RuntimeNotifier.notify({message: message + " Browser Audio is active.", icon: "Warning"})
             }
-            const timeout = {id: setTimeout(() => fail("Native audio host unavailable."), 20000)}
-            session.own({terminate: () => {
-                clearTimeout(timeout.id)
-                Atomics.store(header, 3, 1)
-                worker.terminate()
-            }})
-            const route = async () => {
-                await install(audioContext)
-                if (state.session !== session) {return}
-                const tap = new AudioWorkletNode(audioContext, "jackdaw-native-tap", {
-                    processorOptions: buffer, channelCount: 2, channelCountMode: "explicit", outputChannelCount: [2]
-                })
-                tap.onprocessorerror = () => fail("Native output processor failed.")
-                tap.connect(audioContext.destination)
-                const source = new Terminator()
-                const attach = () => {
-                    source.terminate()
-                    engine.worklet.ifSome(node => {
-                        node.connect(tap, 0)
-                        node.disconnect(audioContext.destination, 0)
-                        source.own({terminate: () => {
-                            if (!engine.worklet.contains(node)) {return}
-                            node.connect(audioContext.destination, 0)
-                            const result = tryCatch(() => node.disconnect(tap, 0))
-                            if (result.status === "failure") {console.warn("Native output cleanup", result.error)}
-                        }})
-                    })
-                }
-                session.ownAll(engine.subscribeWorkletChanged(() => {
-                    const result = tryCatch(attach)
-                    if (result.status === "failure") {fail(String(result.error))}
-                }), source, {terminate: () => tap.disconnect()})
-                attach()
-                state.label = backend
-                outputs.set(service, state)
-                RuntimeNotifier.notify({message: backend + " · " + state.details, icon: "Info"})
+            const timeout = {id: setTimeout(() => fail("Native audio host unavailable."), 10000)}
+            const route: {transport: Nullable<ReturnType<typeof node.externalTransport>>, waiting: boolean} =
+                {transport: null, waiting: false}
+            const command = (code: number, position = 0) => {
+                if (socket.readyState !== WebSocket.OPEN) {return fail("Native audio disconnected.")}
+                socket.send(JSON.stringify([code, position]))
             }
+            session.ownAll({terminate: () => {
+                clearTimeout(timeout.id)
+                socket.close()
+            }}, engine.subscribeWorkletChanged(() => fail("Project engine changed.")),
+            service.projectProfileService.subscribe(() => fail("Project changed.")))
             const receive = async (reply: Reply) => {
                 if (state.session !== session) {return}
                 clearTimeout(timeout.id)
@@ -113,24 +77,56 @@ export namespace NativeOutput {
                     if (selected.isEmpty()) {return browser()}
                     const index = selected.unwrap("output device")
                     state.details = choices.find(choice => choice.value === index)?.text ?? backend
-                    timeout.id = setTimeout(() => fail("Output device did not start."), 15000)
-                    worker.postMessage({type: "select", index, rate: audioContext.sampleRate, ms: AudioHealth.active().ms})
+                    timeout.id = setTimeout(() => fail("Native graph did not start."), 90000)
+                    socket.send(JSON.stringify([index, audioContext.sampleRate, AudioHealth.active().ms]))
+                    const snapshot = {sent: false}
+                    session.own(NativeProject.observe(project.boxGraph, bytes => {
+                        if (snapshot.sent) {return fail("Project edited. Reconnect to load the new graph.")}
+                        socket.send(bytes)
+                        snapshot.sent = true
+                    }))
                     return
                 }
-                if (reply.type === "ready") {return route()}
-                state.underruns = reply.underruns
-                const queue = reply.queueUs / Math.max(1, reply.blocks) / 1000
-                const period = reply.frames / Math.max(1, reply.callbacks) * 1000 / audioContext.sampleRate
+                if (reply.type === "ready") {
+                    if (engine.isRecording.getValue() || engine.isPlaying.getValue()) {return fail("Transport already running.")}
+                    const position = node.position.getValue()
+                    const transport = node.externalTransport({
+                        play: () => command(1, node.position.getValue()),
+                        stop: reset => command(reset ? 0 : 2),
+                        setPosition: value => command(3, value),
+                        release: fail
+                    })
+                    session.own(transport)
+                    route.transport = transport
+                    command(3, position)
+                    state.label = backend
+                    outputs.set(service, state)
+                    const poll = () => {
+                        if (route.waiting || socket.readyState !== WebSocket.OPEN) {return}
+                        route.waiting = true
+                        socket.send("poll")
+                        timeout.id = setTimeout(() => fail("Native host stopped responding."), 10000)
+                    }
+                    const timer = setInterval(poll, 50)
+                    session.own({terminate: () => clearInterval(timer)})
+                    poll()
+                    RuntimeNotifier.notify({message: backend + " · " + state.details, icon: "Info"})
+                    return
+                }
+                route.waiting = false
+                route.transport?.update(reply.position, reply.playing, reply.tempo)
                 const delay = reply.timestamps > 0 ? (reply.playbackUs / reply.timestamps / 1000).toFixed(2) + " ms" : "N/A"
-                const drops = reply.overflows + Atomics.load(header, 2)
-                state.details = state.details.split("\n")[0] + "\nDriver callback " + period.toFixed(2) +
-                    " ms · Mean queue " + queue.toFixed(2) + " ms\nUnderruns " + reply.underruns + " · Dropped blocks " +
-                    drops + " · Late callbacks " + reply.late + "\nDriver estimate " + delay + " · Driver errors " +
-                    reply.driverErrors + "\nNon-silent blocks " + reply.active
+                const render = reply.renderNs / Math.max(1, reply.callbacks) / 1e6
+                state.details = state.details.split("\n")[0] + "\nDriver estimate " + delay +
+                    " · Mean render " + render.toFixed(3) + " ms\nDriver errors " + reply.driverErrors +
+                    " · Late callbacks " + reply.late + " · Long intervals " + reply.intervals +
+                    "\nNon-silent blocks " + reply.active + " · Hardware underrun count unavailable"
             }
-            worker.onmessage = ({data}: MessageEvent<Reply>) => {void receive(data).catch(error => fail(String(error)))}
-            worker.onerror = event => fail(event.message || "Audio worker failed.")
-            worker.postMessage({type: "start", backend, buffer})
+            socket.onopen = () => socket.send(backend)
+            socket.onmessage = event => {
+                void Promise.resolve().then(() => receive(JSON.parse(event.data))).catch(error => fail(String(error)))
+            }
+            socket.onclose = () => fail("Native audio disconnected. Start the JackDAW audio host and try again.")
         }
         const item = MenuItem.default({label: "Audio Backend"}).setRuntimeChildrenProcedure(parent => {
             const selectable = !engine.isRecording.getValue() && !engine.isPlaying.getValue()
