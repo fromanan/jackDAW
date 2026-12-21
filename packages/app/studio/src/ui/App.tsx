@@ -6,9 +6,6 @@ import {Footer} from "@/ui/Footer"
 import {RoomStatus} from "@/ui/RoomStatus"
 import {ChatOverlay} from "@/ui/ChatOverlay"
 import {Header} from "@/ui/header/Header"
-import {ImprintPage} from "@/ui/pages/ImprintPage.tsx"
-import {PrivacyPage} from "@/ui/pages/PrivacyPage"
-import {ManifestoPage} from "@/ui/pages/ManifestoPage"
 import {DemoModeRoute, DevicePreviewRoute} from "@/service/StudioNavigation"
 import {SampleEditorRoute} from "@/service/SampleEditorService"
 import {DevScopedUpdates} from "@/service/DevScopedUpdates"
@@ -28,6 +25,9 @@ const lazyPage = (load: Provider<Promise<PageFactory<StudioService>>>): PageFact
 }
 
 const DashboardPage = lazyPage(() => import("@/ui/pages/stats/DashboardPage").then(module => module.DashboardPage))
+const ImprintPage = lazyPage(() => import("@/ui/pages/ImprintPage").then(module => module.ImprintPage))
+const PrivacyPage = lazyPage(() => import("@/ui/pages/PrivacyPage").then(module => module.PrivacyPage))
+const ManifestoPage = lazyPage(() => import("@/ui/pages/ManifestoPage").then(module => module.ManifestoPage))
 
 const OpenBundlePage = lazyPage(() => import("@/ui/pages/OpenBundlePage").then(module => module.OpenBundlePage))
 const CodeEditorPage = lazyPage(() => import("@/ui/pages/CodeEditorPage").then(module => module.CodeEditorPage))

@@ -1,4 +1,4 @@
-import {ByteArrayInput, EmptyProcedure, isDefined, Optional, Option, Progress, tryCatch, UUID} from "@opendaw/lib-std"
+import {Arrays, ByteArrayInput, EmptyProcedure, isDefined, Optional, Option, Progress, tryCatch, UUID} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {PresetHeader, ProjectSkeleton} from "@opendaw/studio-adapters"
 import {BoxIO} from "@opendaw/studio-boxes"
@@ -26,7 +26,9 @@ export namespace WclapUpdates {
 
     // a replaced build leaves the index, the newer entry keeps its id (and every older one) in supersedes
     export const find = async (): Promise<ReadonlyArray<Outdated>> => {
-        const [stored, published] = await Promise.all([WclapStorage.list(), WclapCatalog.get().all()])
+        const stored = await WclapStorage.list()
+        if (stored.length === 0) {return Arrays.empty()}
+        const published = await WclapCatalog.get().all()
         const successors = new Map<string, WclapIndexEntry>()
         published.forEach(entry => entry.supersedes.forEach(id => successors.set(id, entry)))
         return stored.flatMap(id => {

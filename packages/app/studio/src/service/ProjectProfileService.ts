@@ -2,7 +2,6 @@ import {
     DefaultObservableValue,
     EmptyProcedure,
     Errors,
-    isDefined,
     MutableObservableOption,
     ObservableValue,
     Observer,
@@ -78,7 +77,7 @@ export class ProjectProfileService {
     }
 
     async publishSaved(profile: ProjectProfile): Promise<void> {
-        if (!import.meta.env.DEV) {return}
+        if (!import.meta.env.DEV && !import.meta.env.BASE_URL.startsWith("/__jackdaw/")) {return}
         const result = await Promises.tryCatch(import("@/script/AgentLibrary")
             .then(({AgentLibrary}) => AgentLibrary.publish(profile.uuid)))
         if (result.status === "rejected") {
@@ -216,12 +215,8 @@ export class ProjectProfileService {
             RuntimeNotifier.notify({message: "Could not load project.", icon: "Warning"})
             return
         }
-        if (isDefined(afterWorkspacePaint)) {
-            await WclapMissing.prepare(skeleton.boxGraph)()
-            trace("plugins checked")
-        } else {
-            await this.#prepareAssets(skeleton.boxGraph, trace)
-        }
+        await WclapMissing.prepare(skeleton.boxGraph)()
+        trace("plugins checked")
         const cover = await pendingCover
         trace("cover loaded")
         const constructed = tryCatch(() => Project.fromSkeleton(this.#env, skeleton))
@@ -232,18 +227,23 @@ export class ProjectProfileService {
         }
         trace("project constructed")
         const profile = this.#createProfile(uuid, constructed.value, meta, cover, true)
-        if (isDefined(afterWorkspacePaint)) {
-            const isCurrent = () => this.#profile.contains(profile)
-            const preparation = afterWorkspacePaint.then(async () => {
-                if (isCurrent()) {await this.#prepareMedia(skeleton.boxGraph, trace, isCurrent)}
-            }).catch(error => {
-                console.warn("Could not check restored project media", error)
-                if (isCurrent()) {
-                    RuntimeNotifier.notify({message: "Could not check restored project media.", icon: "Warning"})
-                }
-            })
-            this.#assetPreparation.set(profile, preparation)
-        }
+        const isCurrent = () => this.#profile.contains(profile)
+        const painted = afterWorkspacePaint ?? new Promise<void>(resolve => {
+            const fallback = window.setTimeout(resolve, 250)
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                clearTimeout(fallback)
+                resolve()
+            }))
+        })
+        const preparation = painted.then(async () => {
+            if (isCurrent()) {await this.#prepareMedia(skeleton.boxGraph, trace, isCurrent)}
+        }).catch(error => {
+            console.warn("Could not check project media", error)
+            if (isCurrent()) {
+                RuntimeNotifier.notify({message: "Could not check project media.", icon: "Warning"})
+            }
+        })
+        this.#assetPreparation.set(profile, preparation)
         this.#profile.wrap(profile)
         trace("profile installed")
     }

@@ -87,7 +87,7 @@ export class PresetService {
 
     constructor(readonly service: StudioService) {
         PresetStorage.readIndex().catch(reason => console.warn("PresetStorage.readIndex failed", reason))
-        this.#cloudReady = OpenPresetAPI.get().list().then(
+        this.#cloudReady = Promise.resolve().then(() => service.firstWorkspacePaint).then(() => OpenPresetAPI.get().list()).then(
             value => {this.#cloudIndex.setValue(value)},
             reason => {console.warn("OpenPresetAPI.list failed", reason)})
     }
