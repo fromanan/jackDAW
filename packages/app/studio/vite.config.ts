@@ -101,7 +101,9 @@ export default defineConfig(config => {
         customLogger: command === "serve" ? diagnostics.logger : undefined,
         server: {
             port: 8080,
-            warmup: {clientFiles: ["./src/main.ts", "./src/boot.ts"]},
+            ...((process.env.JACKDAW_OFFLINE_VERSION ?? "") !== ""
+                ? {preTransformRequests: false}
+                : {warmup: {clientFiles: ["./src/main.ts", "./src/boot.ts"]}}),
             host: certsExist ? true : "localhost", // network-reachable only over HTTPS
             https: command === "serve" && certsExist ? {
                 key: readFileSync(resolve(__dirname, "../../../certs/localhost-key.pem")),

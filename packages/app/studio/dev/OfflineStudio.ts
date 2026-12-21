@@ -20,7 +20,7 @@ export namespace OfflineStudio {
             const source = readFileSync(resolve(root, "dev/offline.js"), "utf8")
             return [{tag: "script", injectTo: "head-prepend", children: `{const runningBase = ""; ${source}}`}]
         },
-        configureServer(server) {
+        async configureServer(server) {
             const prepared = process.env.JACKDAW_OFFLINE_VERSION || ""
             if (prepared !== "" && !/^[a-f0-9-]{36}$/.test(prepared)) {throw new Error("Invalid offline version")}
             const version = prepared || randomUUID()
@@ -68,7 +68,9 @@ export namespace OfflineStudio {
                 throw error
             })
             const deployed = /^\/work\/(blue|green|src)\//.test(root)
-            if (deployed) {
+            if (prepared !== "") {
+                await prepare()
+            } else if (deployed) {
                 server.httpServer?.once("listening", () => void prepare().catch(() => console.warn("Keeping previous snapshot")))
             }
             server.httpServer?.once("close", () => {
@@ -78,8 +80,11 @@ export namespace OfflineStudio {
             })
             server.middlewares.use((request, response, next) => {
                 const [path, query] = (request.url ?? "").split("?")
-                const workspace = (path === "/" || path === "/create") && request.headers.host === "localhost:8082"
-                    && request.headers["sec-fetch-mode"] === "navigate" && typeof state.ready === "string"
+                const workspace = (path === "/" || path === "/create" || path === "/index.html")
+                    && (request.method === "GET" || request.method === "HEAD")
+                    && (prepared !== "" ? /^localhost(?::\d+)?$/.test(request.headers.host ?? "")
+                        : request.headers.host === "localhost:8082" && request.headers["sec-fetch-mode"] === "navigate")
+                    && typeof state.ready === "string"
                     && !new URLSearchParams(query).has("dev")
                 if (!workspace && !path.startsWith("/__jackdaw/")) {return next()}
                 response.setHeader("Cache-Control", "no-store")
@@ -99,6 +104,9 @@ export namespace OfflineStudio {
                 }
                 const file = files?.get(workspace ? base + "index.html" : path)
                 if (typeof file !== "string") {return response.writeHead(404).end()}
+                if (!workspace && extname(file) !== ".html") {
+                    response.setHeader("Cache-Control", "private, max-age=31536000, immutable")
+                }
                 response.setHeader("Content-Type", types.get(extname(file)) ?? "application/octet-stream")
                 createReadStream(file).on("error", error => response.destroy(error)).pipe(response)
             })
