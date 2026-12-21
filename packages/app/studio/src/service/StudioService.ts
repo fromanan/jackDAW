@@ -1,3 +1,4 @@
+import {ProjectPosition} from "@/service/ProjectPosition"
 import {WorkspacePreferences} from "@/ui/workspace/WorkspacePreferences"
 import {AudioHealth} from "@/audio/AudioHealth"
 import {DevReload} from "@/service/DevReload"
@@ -772,6 +773,7 @@ ${String(detail)}`,
                     }),
                     timelineBox.durationInPulses.catchupAndSubscribe(owner => range.maxUnits = owner.getValue() + PPQN.Bar)
                 )
+                ProjectPosition.install(lifeTime, profile, range)
                 this.#navigation.onProjectOpened()
                 Promise.all([this.audioModulesReady, this.#projectProfileService.whenAssetsPrepared(profile)]).then(([result]) => {
                     if (!this.#projectProfileService.getValue().contains(profile)) {return}

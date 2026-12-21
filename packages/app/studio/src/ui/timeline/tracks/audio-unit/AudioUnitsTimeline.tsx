@@ -1,3 +1,4 @@
+import {ProjectPosition} from "@/service/ProjectPosition"
 import css from "./AudioUnitsTimeline.sass?inline"
 import {asInstanceOf, DefaultObservableValue, int, isInstanceOf, isNotNull, Lifecycle, Option, UUID} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
@@ -44,6 +45,8 @@ export const AudioUnitsTimeline = ({lifecycle, service}: Construct) => {
     const {range} = service.timeline
     const {editing, boxGraph, rootBoxAdapter, userEditingManager, boxAdapters, api} = service.project
     const scrollModel = new ScrollModel()
+    const profile = service.profile
+    let preserveOffset = true
     const createButtons: HTMLElement = (
         <div className="create-buttons" onInit={element => TourAnchors.register(lifecycle, element, "presets")}>
             <CreateTrackButtons lifecycle={lifecycle} service={service}/>
@@ -232,8 +235,17 @@ export const AudioUnitsTimeline = ({lifecycle, service}: Construct) => {
         AnimationFrame.add(() => {
             // The ResizeObserver only tracks the visible size changes, not off-screen content,
             // so we take a simple approach to catch all changes.
-            scrollModel.visibleSize = scrollContainer.clientHeight
-            scrollModel.contentSize = scrollContainer.scrollHeight
+            const height = scrollContainer.clientHeight
+            const content = scrollContainer.scrollHeight
+            if (height === 0 || content === 0) {return}
+            if (preserveOffset || height !== scrollModel.visibleSize || content !== scrollModel.contentSize) {
+                const top = ProjectPosition.scroll(profile)
+                preserveOffset = true
+                scrollModel.visibleSize = height
+                scrollModel.contentSize = content
+                scrollModel.position = top
+                preserveOffset = false
+            }
         }),
         scrollModel.subscribe(({contentSize}) => {
             element.style.setProperty("--rest-top", `${contentSize === 0 ? 0 : contentSize}px`)
@@ -246,8 +258,15 @@ export const AudioUnitsTimeline = ({lifecycle, service}: Construct) => {
             service.project.audioUnitSelection.deselectAll()
         }, {capture: true}),
         Events.subscribe(element, "wheel",(event: WheelEvent) => scrollModel.position += event.deltaY, {passive: false}),
-        scrollModel.subscribe(() => scrollContainer.scrollTop = scrollModel.position),
-        Events.subscribe(scrollContainer, "scroll", () => scrollModel.position = scrollContainer.scrollTop),
+        scrollModel.subscribe(() => {
+            scrollContainer.scrollTop = scrollModel.position
+            if (!preserveOffset && scrollModel.visibleSize > 0) {ProjectPosition.setScroll(profile, scrollModel.position)}
+        }),
+        Events.subscribe(scrollContainer, "scroll", () => {
+            if (Math.abs(scrollModel.position - scrollContainer.scrollTop) >= 0.5) {
+                scrollModel.position = scrollContainer.scrollTop
+            }
+        }),
         installAutoScroll(scrollContainer, (_deltaX, deltaY) => scrollModel.position += deltaY,
             {padding: [24, 0, 24, 0], ignorePointerSelector: Config.AutoScrollIgnore})
     )

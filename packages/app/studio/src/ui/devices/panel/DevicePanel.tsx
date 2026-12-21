@@ -307,6 +307,7 @@ export const DevicePanel = ({lifecycle, service}: Construct) => {
             chainLifeTime.terminate()
             freezeLifecycle.terminate()
             option.ifSome(({project}) => {
+                project.deviceSelection.selected().forEach(device => pendingReveal.wrap(device.uuid))
                 freezeLifecycle.own(project.audioUnitFreeze.subscribe(() => updateFrozenState()))
                 project.userEditingManager.audioUnit.catchupAndSubscribe((target) => {
                     chainLifeTime.terminate()

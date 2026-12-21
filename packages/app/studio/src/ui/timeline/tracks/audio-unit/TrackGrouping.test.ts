@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from "vitest"
-import {asInstanceOf, Option, Terminable, UUID} from "@opendaw/lib-std"
+import {asInstanceOf, Option, Terminable, Terminator, UUID} from "@opendaw/lib-std"
 import {Key, Shortcut, ShortcutDefinitions} from "@opendaw/lib-dom"
 import {AudioUnitGroups, InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
 import {AudioUnitBox} from "@opendaw/studio-boxes"
@@ -35,6 +35,56 @@ const expectSelected = (project: Project, expected: ReadonlyArray<AudioUnitBox>)
 }
 
 describe("track selection", () => {
+    it("restores separate project positions, track focus and selected devices", async context => {
+        const {ProjectMeta, ProjectProfile, TimelineRange} = await import("@opendaw/studio-core")
+        const {Devices} = await import("@opendaw/studio-adapters")
+        const {ProjectPosition} = await import("@/service/ProjectPosition")
+        const project = await setup()
+        const [first, second] = createUnits(project, 2)
+        const instrument = project.editing.modify(() =>
+            project.api.createAnyInstrument(InstrumentFactories.Neon)).unwrap("instrument")
+        const device = project.boxAdapters.adapterFor(instrument.instrumentBox, Devices.isAny)
+        const profile = new ProjectProfile(UUID.generate(), project, ProjectMeta.init("First"), Option.None, true)
+        const other = new ProjectProfile(UUID.generate(), await setup(), ProjectMeta.init("Other"), Option.None, true)
+        const values = new Map<string, string>()
+        vi.stubGlobal("localStorage", {
+            getItem: (key: string) => values.get(key),
+            setItem: (key: string, value: string) => values.set(key, value)
+        })
+        vi.stubGlobal("window", Object.assign(new EventTarget(), {setTimeout, clearTimeout}))
+        vi.stubGlobal("document", new EventTarget())
+        context.onTestFinished(() => vi.unstubAllGlobals())
+        const life = new Terminator()
+        const range = new TimelineRange()
+        range.maxUnits = 10000
+        ProjectPosition.install(life, profile, range)
+        range.showUnitInterval(1200, 2400)
+        ProjectPosition.setScroll(profile, 187)
+        project.userEditingManager.audioUnit.edit(first.editing)
+        project.audioUnitSelection.deselectAll()
+        project.audioUnitSelection.select(first)
+        project.deviceSelection.select(device)
+        life.terminate()
+        ProjectPosition.install(life, other, range)
+        range.showUnitInterval(0, 5000)
+        ProjectPosition.setScroll(other, 31)
+        life.terminate()
+        project.userEditingManager.audioUnit.edit(second.editing)
+        project.audioUnitSelection.deselectAll()
+        project.deviceSelection.deselectAll()
+        ProjectPosition.install(life, profile, range)
+        expect(range.unitMin).toBeCloseTo(1200)
+        expect(range.unitMax).toBeCloseTo(2400)
+        expect(ProjectPosition.scroll(profile)).toBe(187)
+        expect(project.userEditingManager.audioUnit.isEditing(first.editing)).toBe(true)
+        expectSelected(project, [first])
+        expect(project.deviceSelection.isSelected(device)).toBe(true)
+        life.terminate()
+        ProjectPosition.install(life, other, range)
+        expect(range.unitMax).toBeCloseTo(5000)
+        expect(ProjectPosition.scroll(other)).toBe(31)
+        life.terminate()
+    })
     it("selects only the pressed track and adds or removes with toggle", async () => {
         const project = await setup()
         const [a, b, c, d] = createUnits(project, 4)
