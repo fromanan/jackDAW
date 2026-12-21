@@ -31,9 +31,24 @@ In Studio choose Connect Agent, Local Relay, Connect. Keep that tab open in the 
 
 The user can opt into on-demand launch by creating an empty file at `%USERPROFILE%\.mythic\opendaw-local\background-enabled`. Remove that file to prevent further launches. It does not close a running session. Only enable it for trusted local MCP clients and a trusted Jackdaw development server.
 
-Call `open_studio` when disconnected. The relay reuses any attached Studio. Otherwise it waits up to ten minutes for the local development build on port 8082 and launches Helium with a fresh temporary profile. The default relay port is required. A single-use launch ticket expires after two minutes. No sign-in or desktop control is needed. The relay does not start Docker.
+Call `open_studio` when disconnected. The relay reuses any attached Studio. Otherwise it waits up to ten minutes for the local development build on port 8082 and launches Chromium Headless Shell directly with a fresh temporary profile. The default relay port is required. A single-use launch ticket expires after two minutes. No sign-in or desktop control is needed. The relay does not start Docker.
 
-For an explicit Edge compatibility run only, set `OPENDAW_TEST_BROWSER=edge` on the owning relay process. Missing Helium never triggers an Edge fallback. Save work before ending the relay. The browser helper removes its profile after browser exit and stops the browser on relay exit or after two minutes without a Studio connection.
+Background automation and offline mixdowns default to Headless Shell. A mixdown uses the Studio holding the project, so an already connected session keeps its browser. For a fresh real-browser session set `OPENDAW_TEST_BROWSER=helium` on the owning relay. Reserve `OPENDAW_TEST_BROWSER=edge` for explicit compatibility runs. There is no browser fallback. Save work before ending the relay. Ending a task releases the editing lease. The browser helper removes its profile after browser exit and stops the browser on relay exit or after two minutes without a Studio connection.
+
+### Browser setup and test commands
+
+From the repository root run `npm ci --prefix scripts/mcp` and `npm --prefix scripts/mcp run install:shell` on Windows x64. Playwright Core is a development dependency. The relay needs only the installed shell binary and its normal runtime dependencies. Use the default per-user Playwright cache or set the same absolute `PLAYWRIGHT_BROWSERS_PATH` for installation and the relay. Keep the shell revision in browser.mjs aligned with the pinned Playwright version.
+
+| Command from repository root | Coverage |
+| --- | --- |
+| `npm test` | Node relay tests, workspace tests including Vitest, and Rust tests without launching a browser |
+| `npm --prefix scripts/mcp run test:browser` | Direct worker launch against a loopback page and profile cleanup |
+| `npm run test:ui` | Playwright with Headless Shell opens Studio and creates a project |
+| `npm run test:audio` | Disposable Helium with a muted 48 kHz AudioWorklet probe |
+| `npm run test:visual` | Visible disposable Helium captures the editor. Set `JACKDAW_SCREENSHOT` to retain the PNG |
+| `npm run test:edge` | Explicit Edge compatibility check |
+
+The four Studio checks require Jackdaw at `http://127.0.0.1:8082/`. Each opens a separate Playwright browser with temporary storage. They leave the shared MCP connection alone.
 
 Poll `agent_status` for connected, waiting, starting, failed or unavailable. After connecting, check `get_context` before acting. A fresh workspace can have no project. This profile does not share a personal browser's library or unsaved changes. Never assume the earlier project has reopened. Open only a user-authorized project. Closing the browser does not cause it to respawn until an agent requests it.
 

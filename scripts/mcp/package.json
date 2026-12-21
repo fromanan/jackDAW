@@ -4,7 +4,14 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "dev": "node dev.mjs"
+    "dev": "node dev.mjs",
+    "test": "node --test browser.test.mjs dev.test.mjs relay.test.mjs",
+    "install:shell": "playwright-core install chromium --only-shell",
+    "test:browser": "node --test browser.integration.mjs",
+    "test:ui": "node studio.integration.mjs ui",
+    "test:audio": "node studio.integration.mjs audio",
+    "test:visual": "node studio.integration.mjs visual",
+    "test:edge": "node studio.integration.mjs edge"
   },
   "publishConfig": {
     "access": "public"
@@ -25,5 +32,8 @@
   },
   "dependencies": {
     "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "playwright-core": "1.63.0"
   }
 }
