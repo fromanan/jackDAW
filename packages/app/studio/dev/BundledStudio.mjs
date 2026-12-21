@@ -19,6 +19,9 @@ const cache = resolve(root, "../../../node_modules/.vite/opendaw-studio-bundled"
 await mkdir(cache, {recursive: true})
 const outDir = values.offline ? join(cache, values.offline) : await mkdtemp(join(cache, "snapshot-"))
 process.env.NODE_ENV = "production"
+if (values.offline && !process.env.JACKDAW_PROFILE && !process.env.VITE_JACKDAW_PROFILE) {
+    process.env.JACKDAW_PROFILE = "local"
+}
 const config = {root, mode: "production", base: values.offline ? `/__jackdaw/${values.offline}/` : "/"}
 await build({
     ...config,

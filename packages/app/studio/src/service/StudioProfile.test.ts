@@ -32,12 +32,12 @@ it("maps deployment targets and honors explicit overrides", () => {
     expect(() => StudioProfile.resolve(bundle, {JACKDAW_VERBOSE: "yes"})).toThrow("0 or 1")
 })
 
-it.each(["stage", "prod"])("builds and serves a %s page with matching diagnostics", async mode => {
+it.each(["local", "stage", "prod"])("builds and serves a %s page with matching diagnostics", async profile => {
     const root = await mkdtemp(join(tmpdir(), "jackdaw-profile-"))
     vi.stubEnv("JACKDAW_LOG_DIR", root)
-    const diagnostics = DevServerDiagnostics.create(StudioProfile.resolve({...bundle, mode}, {}))
+    const diagnostics = DevServerDiagnostics.create(StudioProfile.resolve(bundle, {JACKDAW_PROFILE: profile}))
     vi.unstubAllEnvs()
-    const config = {root, configFile: false, mode, plugins: [diagnostics.plugin]} as const
+    const config = {root, configFile: false, mode: "production", plugins: [diagnostics.plugin]} as const
     await mkdir(join(root, "dev")).then(async () => {
         await copyFile("dev/BootDiagnostics.js", join(root, "dev/BootDiagnostics.js"))
         await writeFile(join(root, "index.html"), "<html><head></head><body></body></html>")
@@ -46,13 +46,13 @@ it.each(["stage", "prod"])("builds and serves a %s page with matching diagnostic
         await fetch(server.resolvedUrls?.local[0] ?? "", {headers: {"Sec-Fetch-Dest": "document"}})
             .then(async response => {
                 const html = await response.text()
-                expect(html).toContain(`name="jackdaw-profile" content="${mode}"`)
-                expect(html.includes("studio-boot-ready")).toBe(mode === "stage")
-                expect(response.headers.has("server-timing")).toBe(mode === "stage")
+                expect(html).toContain(`name="jackdaw-profile" content="${profile}"`)
+                expect(html.includes("studio-boot-ready")).toBe(profile !== "prod")
+                expect(response.headers.has("server-timing")).toBe(profile !== "prod")
             }).finally(() => server.close())
         await diagnostics.drain()
         const output = await readFile(join(root, "server.log"), "utf8")
-        expect(output).toContain(`profile=${mode}`)
-        expect(output.includes("socket #1 connected")).toBe(mode === "stage")
+        expect(output).toContain(`profile=${profile}`)
+        expect(output.includes("socket #1 connected")).toBe(profile !== "prod")
     }).finally(() => rm(root, {recursive: true}))
 })

@@ -18,6 +18,10 @@ The page exposes its canonical profile in the jackdaw-profile meta tag. The serv
 
 ## Reviewing a failed boot
 
+Docker keeps full verbose GET request logs on disk. It skips duplicate console output for ordinary assets while retaining document, event stream, slow and error summaries. A 504 can now include Vite's fixed reason for stale optimized dependencies, processing failures or a server going away. Look for bursts immediately before a script failure and check both slots if a release changed.
+
+Local offline snapshots use the local profile unless explicitly overridden. The Vite logger runs before the snapshot middleware so network document requests receive a Server-Timing ID. A fully cached offline navigation without that header has no matching server request. See the [startup investigation](jackdaw-startup-recovery.md) for the baseline and recovery rules.
+
 On Windows open `%LOCALAPPDATA%\Jackdaw\logs`. Other local systems use `~/Jackdaw/logs`. The Docker supervisor's blue and green servers use separate directories in the persistent volume under `/work/control/logs/blue` and `/work/control/logs/green`. The startup line prints the directory. Set `JACKDAW_LOG_DIR` in the server environment to override it. Give simultaneous servers separate directories.
 
 Read `client.log` for browser startup events received by Vite. Match the run UUID and page number to the document request in `server.log`. Both files use US Eastern timestamps. Check `.1` for the previous file through `.4` for the oldest retained backup. Each channel rotates independently before an append batch would exceed 5 MiB. Restarts retain the existing files. On disk errors the console warns and Studio continues. An abrupt process exit can lose queued records.

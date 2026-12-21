@@ -11,10 +11,19 @@ import {StudioProfile} from "../../dev/StudioProfile"
 it("correlates an early module failure with the HTML request and rejects arbitrary reports", async () => {
     const directory = await mkdtemp(join(tmpdir(), "jackdaw-boot-"))
     vi.stubEnv("JACKDAW_LOG_DIR", directory)
+    vi.stubEnv("JACKDAW_PLAYBACK_LEASE", join(directory, "playback"))
     const diagnostics = DevServerDiagnostics.create(StudioProfile.resolve({command: "serve", mode: "development"}, {}))
     vi.unstubAllEnvs()
     const server = await createServer({
-        configFile: false, plugins: [diagnostics.plugin], optimizeDeps: {noDiscovery: true},
+        configFile: false, optimizeDeps: {noDiscovery: true},
+        plugins: [diagnostics.plugin, {
+            name: "startup-fixtures",
+            configureServer(server) {
+                server.middlewares.use("/src/healthy.js", (_request, response) => response.end("export {}"))
+                server.middlewares.use("/src/stale.js", (_request, response) =>
+                    response.writeHead(504, "Outdated Optimize Dep").end())
+            }
+        }],
         server: {host: "127.0.0.1", port: 0, hmr: false, watch: null}
     })
     const log = vi.spyOn(console, "log").mockImplementation(() => {})
@@ -39,16 +48,21 @@ it("correlates an early module failure with the HTML request and rejects arbitra
         expect((await post(reports[1])).status).toBe(204)
         expect((await post(reports[1], "cross-site")).status).toBe(400)
         expect((await post(reports[1] + "secret")).status).toBe(400)
+        expect((await fetch(origin + "src/healthy.js")).status).toBe(200)
+        expect((await fetch(origin + "src/stale.js?v=secret")).status).toBe(504)
         const output = log.mock.calls.flat().join(" ")
         expect(output).toContain("client page #1 script")
         expect(output).toContain("socket #1 connected")
-        expect(output).toContain("HTTP 200")
+        expect(output).toContain("Outdated Optimize Dep")
+        expect(output).not.toContain("healthy.js")
         expect(output).not.toContain("secret")
         await diagnostics.drain()
         const serverLog = await readFile(join(directory, "server.log"), "utf8")
         const clientLog = await readFile(join(directory, "client.log"), "utf8")
         expect(serverLog).toContain("socket #1 connected")
         expect(serverLog).toContain("request #1")
+        expect(serverLog).toContain("GET /src/healthy.js")
+        expect(serverLog).toContain("Outdated Optimize Dep")
         expect(clientLog).toContain("client page #1 script")
         expect(clientLog).toContain(serverLog.split("] [")[1].split("]")[0])
         expect(serverLog + clientLog).not.toContain("secret")

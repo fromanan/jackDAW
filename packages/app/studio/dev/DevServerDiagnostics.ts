@@ -25,6 +25,7 @@ export namespace DevServerDiagnostics {
         const base = createLogger()
         const state = {nextId: 0, nextSocket: 0, client: ""}
         const directory = process.env.JACKDAW_LOG_DIR || logDirectory()
+        const supervised = Boolean(process.env.JACKDAW_PLAYBACK_LEASE)
         const files = {server: new RotatingLog(directory, "server"), client: new RotatingLog(directory, "client")}
         const run = randomUUID()
         const clock = new Intl.DateTimeFormat("en-CA", {
@@ -144,13 +145,21 @@ export namespace DevServerDiagnostics {
                 const asset = /^\/src\/[\w./-]+\.(?:js|ts|tsx|css|sass)$/.test(context.path) ? context.path : label
                 const summary = () => requestLabel({...context, path: asset}) +
                     (verbose ? ` socket #${sockets.get(request.socket) ?? "unknown"}` : "")
-                if (verbose || page || stream) {trace(`begin ${summary()}`)}
+                const fileOnly = supervised && !page && !stream && request.method === "GET"
+                if (verbose || page || stream) {
+                    const message = `begin ${summary()}`
+                    if (fileOnly) {record("server", message)} else {trace(message)}
+                }
                 response.once("close", () => {
                     if (!response.writableFinished) {trace(`disconnected ${summary()}`)}
                 })
                 response.once("finish", () => {
-                    if (verbose || page || stream || response.statusCode >= 400 || performance.now() - context.started > 3000) {
-                        trace(`HTTP ${response.statusCode} ${summary()}`)
+                    const important = response.statusCode >= 400 || performance.now() - context.started > 3000
+                    if (verbose || page || stream || important) {
+                        const reason = response.statusCode === 504 && ["Outdated Optimize Dep", "Outdated Request",
+                            "Optimize Deps Processing Error"].includes(response.statusMessage) ? ` (${response.statusMessage})` : ""
+                        const message = `HTTP ${response.statusCode} ${summary()}${reason}`
+                        if (fileOnly && !important) {record("server", message)} else {trace(message)}
                     }
                     if (response.statusCode >= 500 && !context.reported) {
                         base.error(`[openDAW dev] HTTP ${response.statusCode} for ${requestLabel(context)}`)

@@ -128,13 +128,13 @@ export default defineConfig(config => {
             }
         },
         plugins: [
+            diagnostics.plugin,
             OfflineStudio.create(__dirname),
             AgentLibraryServer.plugin,
             {
                 name: "studio-branding",
                 transformIndexHtml: {order: "pre", handler: html => Branding.render(html)}
             },
-            diagnostics.plugin,
             {
                 name: "studio-hot-modules", enforce: "pre", apply: "serve",
                 transform(code, id) {
