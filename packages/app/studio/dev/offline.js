@@ -12,6 +12,17 @@
             || !paths.every(path => path.startsWith(base))) {throw new Error("Invalid Studio snapshot")}
         return {base, paths}
     }
+    const install = async (cache, {base, paths}) => {
+        const batchSize = 4
+        if (paths.length <= batchSize) {return cache.addAll(paths)}
+        const index = base + "index.html"
+        const cached = new Set((await cache.keys()).map(request => new URL(request.url).pathname))
+        const pending = paths.filter(path => path !== index && !cached.has(path))
+        for (let offset = 0; offset < pending.length; offset += batchSize) {
+            await cache.addAll(pending.slice(offset, offset + batchSize))
+        }
+        await cache.addAll([index])
+    }
     const prepare = async () => navigator.locks.request("jackdaw-update", {ifAvailable: !runningBase}, async lock => {
         if (!lock || !navigator.onLine) {return}
         const worker = "/agent-recovery.js"
@@ -26,11 +37,11 @@
             const active = await (await cache.match("/__jackdaw/preferred"))?.text()
             if (runningBase && runningBase !== base && !await cache.match(runningBase + "index.html")) {
                 const running = await manifest(runningBase)
-                await cache.addAll(running.paths)
+                await install(cache, running)
             }
             const installed = await cache.match(base + "index.html")
             if (active === base && installed && await (await cache.match("/__jackdaw/current"))?.text() === base) {return}
-            if (!installed) {await cache.addAll(paths)}
+            if (!installed) {await install(cache, {base, paths})}
             await cache.put("/__jackdaw/current", new Response(base))
             await cache.put("/__jackdaw/preferred", new Response(base))
             console.info("Jackdaw ready offline", base)
@@ -93,7 +104,7 @@
         }
         window.addEventListener("studio-boot-ready", settled, {once: true})
         window.addEventListener("load", () => {
-            if (runningBase) {settled()} else if (!boot.started) {setTimeout(settled, 15000)}
+            if (!boot.started) {setTimeout(settled, 15000)}
         }, {once: true})
     }
 }

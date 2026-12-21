@@ -73,14 +73,16 @@ const release = (digit: string) => {
 it("pins a late first load before publishing and retries a failed candidate without reloading", async () => {
     const running = release("1")
     const next = release("2")
+    next.paths.push(...Array.from({length: 6}, (_, index) => next.base + index + ".js"))
     const entries = new Map<string, Response>()
     const attempts: Array<string> = []
     const addAll = vi.fn(async (paths: Array<string>) => {
         attempts.push(paths[0])
-        if (attempts.length === 2) {throw new Error("interrupted")}
+        if (attempts.length === 3) {throw new Error("interrupted")}
         for (const path of paths) {entries.set(path, new Response(path))}
     })
     const cache = {
+        keys: async () => Array.from(entries.keys(), path => new Request(new URL(path, origin))),
         match: async (key: string) => entries.get(key)?.clone(),
         put: async (key: string, response: Response) => entries.set(key, response), addAll
     }
@@ -101,20 +103,26 @@ it("pins a late first load before publishing and retries a failed candidate with
         caches: {open: async () => cache},
         fetch: async (path: string) => Response.json(path === running.base + "manifest" ? running : next)
     })
-    window.dispatchEvent(new Event("load"))
+    window.dispatchEvent(new Event("studio-boot-ready"))
     await Promise.resolve()
     await expect(updates[0]).rejects.toThrow("interrupted")
     expect(entries.has(running.base + "editor.js")).toBe(true)
     expect(entries.has("/__jackdaw/preferred")).toBe(false)
+    expect(entries.has("/__jackdaw/current")).toBe(false)
+    expect(entries.has(next.base + "index.html")).toBe(false)
+    expect(entries.has(next.base + "editor.js")).toBe(true)
     window.dispatchEvent(new Event("online"))
     await updates[1]
     expect(await entries.get("/__jackdaw/preferred")?.clone().text()).toBe(next.base)
     expect(entries.has(running.base + "editor.js")).toBe(true)
-    expect(addAll).toHaveBeenCalledTimes(3)
+    expect(addAll.mock.calls.map(([paths]) => paths.length)).toEqual([3, 4, 4, 4, 1])
+    expect(attempts[2]).toBe(attempts[3])
+    expect(attempts[4]).toBe(next.base + "index.html")
+    expect(next.paths.every(path => entries.has(path))).toBe(true)
     entries.set("/__jackdaw/current", new Response(running.base))
     window.dispatchEvent(new Event("focus"))
     await updates[2]
     expect(await entries.get("/__jackdaw/current")?.text()).toBe(next.base)
-    expect(addAll).toHaveBeenCalledTimes(3)
+    expect(addAll).toHaveBeenCalledTimes(5)
     expect(reload).not.toHaveBeenCalled()
 })
