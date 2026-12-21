@@ -1,7 +1,5 @@
-# Studio jackdaw icon
+# Studio jackdaw icons
 
-Draw the jackdaw as SVG paths with a JD monogram shaped like an eighth note. Keep both existing icon URLs so the loader, mobile page and tab share the artwork. Mark the live earcup with a green light.
+Use the close-up with charcoal headphones for browser tabs. The live version adds a green light to the earcup. Keep the full bird with the JD eighth note in jackdaw.svg for the loading screen and mobile page.
 
-At 32 pixels and below, use a slimmer, muted cream note with more navy around it, thicken the band and use the full earcup as the live light. Keep the detailed artwork above that size.
-
-Check both SVGs at 16, 24, 32 and 56 pixels. Confirm the loader references the normal icon and the tab switches between normal and live assets.
+Compare both favicons at 16, 24 and 32 pixels. Check that entering a room selects favicon-live.svg and leaving restores favicon.svg. Verify the full note on both pages.

@@ -26,7 +26,7 @@ if (Browser.isMobile() && mobileContest !== null) {
     const className = Html.adoptStyleSheet(mobileCss, "Mobile")
     document.body.innerHTML = `<div class="${className}">
         <div>
-            <img class="logo" src="/favicon.svg" alt="${Branding.ProjectName} logo">
+            <img class="logo" src="/jackdaw.svg" alt="${Branding.ProjectName} logo">
             <h1>${Branding.ProjectName}</h1>
             <p class="claim">Create Music Online</p>
             <img class="screenshot" src="/images/studio-meta.jpg" alt="The ${Branding.ProjectName} Studio timeline, devices and mixer running in a web browser.">
