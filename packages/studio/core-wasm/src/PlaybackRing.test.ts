@@ -2,6 +2,42 @@ import {expect, it, vi} from "vitest"
 import {PlaybackRing} from "./PlaybackRing"
 import {RenderHealth} from "@opendaw/studio-adapters"
 
+it("covers a 154 ms build stall without extending priming or dropping queued samples", () => {
+    const buffer = new SharedArrayBuffer(RenderHealth.playbackBytes)
+    const health = new RenderHealth()
+    health.attachPlayback(buffer)
+    const writer = new PlaybackRing(buffer)
+    const reader = new PlaybackRing(buffer)
+    const left = new Float32Array(128)
+    const right = new Float32Array(128)
+    health.buildPressure = true
+    health.buildReserve = false
+    expect(reader.primeDepth).toBe(16)
+    expect(writer.target).toBe(64)
+    for (let block = 0; block < writer.target; block++) {
+        expect(writer.push(left.fill(block), right.fill(-block))).toBe(true)
+    }
+    for (let block = 0; block < 58; block++) {
+        reader.pull(left, right, block * 128)
+        expect(left[127]).toBe(block)
+        expect(right[127]).toBe(-block)
+    }
+    expect(reader.gaps).toBe(0)
+    health.playbackProtection = true
+    expect(writer.target).toBe(80)
+    expect(reader.primeDepth).toBe(16)
+    health.playbackProtection = false
+    expect(writer.target).toBe(64)
+    health.buildReserve = true
+    expect(writer.target).toBe(writer.limit)
+    health.buildPressure = false
+    health.playbackProtection = true
+    expect(writer.target).toBe(80)
+    health.playbackProtection = false
+    expect(writer.target).toBe(32)
+    expect(writer.depth).toBe(6)
+})
+
 it("holds the first sample through startup and hands off to the current reserve", context => {
     const now = vi.spyOn(performance, "now").mockReturnValue(100)
     context.onTestFinished(() => {now.mockRestore()})

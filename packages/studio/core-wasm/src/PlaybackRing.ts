@@ -29,6 +29,8 @@ export class PlaybackRing {
     get target(): number {
         const requested = this.#reserve.length > 0 ? Atomics.load(this.#reserve, 0) : 0
         if (requested === 0) {return PlaybackRing.capacity}
+        if (requested === 2) {return Math.min(this.limit, 64)}
+        if (requested === 3) {return Math.min(this.limit, 80)}
         return requested === 1 ? this.limit : Math.min(this.limit, 128)
     }
     get primeDepth(): number {

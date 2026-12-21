@@ -6,7 +6,9 @@ describe("audio output policy", () => {
         expect(AudioHealth.buildReserve(true, true, false)).toBe(false)
         expect(AudioHealth.buildReserve(true, true, true)).toBe(true)
         expect(AudioHealth.buildReserve(true, false, false)).toBe(true)
-        expect(AudioHealth.buildReserve(false, false, true)).toBe(false)
+        expect(AudioHealth.buildReserve(false, false, true)).toBe(true)
+        expect(AudioHealth.buildReserve(false, true, true)).toBe(true)
+        expect(AudioHealth.buildReserve(false, true, false)).toBe(false)
     })
     it("keeps pressure protection active through heap fluctuations until collection", () => {
         expect(AudioHealth.heapPressure(false, 69, 100)).toBe(false)

@@ -25,11 +25,13 @@ export class RenderHealth {
         this.#startupUntil = performance.now() + (phase === "loading" ? 10000 : 3000)
         this.buildReserve = true
     }
-    set buildReserve(active: boolean) {
+    set buildReserve(active: boolean) {this.setPlaybackReserve(active ? 1 : this.buildPressure ? 2 : 0)}
+    set playbackProtection(active: boolean) {this.setPlaybackReserve(active ? 3 : this.buildPressure ? 2 : 0)}
+    private setPlaybackReserve(reserve: number): void {
         const buffer = this.#playback.buffer
         if (buffer.byteLength !== RenderHealth.playbackBytes) {return}
         const startup = performance.now() < this.#startupUntil
-        Atomics.store(new Int32Array(buffer, buffer.byteLength - 4), 0, startup ? this.#startupDepth : Number(active))
+        Atomics.store(new Int32Array(buffer, buffer.byteLength - 4), 0, startup ? this.#startupDepth : reserve)
     }
     get buffer(): SharedArrayBuffer {return this.#data.buffer}
     get adaptive(): boolean {return Atomics.load(this.#data, 1) === 1}

@@ -23,7 +23,8 @@ export namespace AudioPerformance {
     const reserve = {build: false, single: false, until: 0}
     const updateReserve = (health: RenderHealth) => {
         health.buildPressure = reserve.build
-        health.buildReserve = AudioHealth.buildReserve(reserve.build, reserve.single, performance.now() < reserve.until)
+        const recovering = performance.now() < reserve.until
+        health.playbackProtection = AudioHealth.buildReserve(reserve.build, reserve.single, recovering)
     }
     const enabled = () => localStorage.getItem(AudioHealth.modeKey) === "on"
     const capture = (service: StudioService, stats: Stats, health: Nullable<RenderHealth>) => {
@@ -70,7 +71,6 @@ export namespace AudioPerformance {
         } else if (isNotNull(health)) {
             lease.generation++
             reserve.build = false
-            reserve.until = 0
         }
         const previous = history.at(-1)
         if (isNotNull(health)) {
@@ -78,7 +78,9 @@ export namespace AudioPerformance {
             const memory = Reflect.get(performance, "memory")
             health.heapPressure = entry.playing && !recording && health.buffered && (automatic || AudioHealth.active().ms >= 40)
                 && isDefined(memory) && AudioHealth.heapPressure(health.heapPressure, memory.usedJSHeapSize, memory.jsHeapSizeLimit)
-            if (reserve.build && (entry.render?.pcmGaps ?? 0) > (previous?.render?.pcmGaps ?? 0)) {
+            if (!entry.playing || recording) {
+                reserve.until = 0
+            } else if (previous?.playing && (entry.render?.pcmGaps ?? 0) > (previous.render?.pcmGaps ?? 0)) {
                 reserve.until = performance.now() + 5000
             }
             updateReserve(health)
