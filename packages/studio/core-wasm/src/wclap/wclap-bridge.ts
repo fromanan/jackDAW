@@ -128,7 +128,12 @@ export type WclapSampleResolver = {
     input_reserve(length: number): number
 }
 type NoteOut = { offset: number, on: boolean, key: number, velocity: number }
-type NoteSpan = { serial: number, position: number, notes: ReadonlyArray<NoteOut> }
+type NoteSpan = { serial: number, position: number, count: number, notes: Array<NoteOut> }
+
+const createNoteSpan = (): NoteSpan => ({
+    serial: NaN, position: 0, count: 0,
+    notes: Array.from({length: MAX_PULLED_NOTES}, () => ({offset: 0, on: false, key: 0, velocity: 0}))
+})
 type PendingParam = { kind: number, value: number, modulation: number }
 type Booted = { memory: WebAssembly.Memory, table: WebAssembly.Table, malloc: (size: number) => number, entry: number }
 
@@ -160,7 +165,7 @@ class Plugin {
     // restart would swallow the new notes
     resetCheck: boolean = false
     references: number = 1 // every composite cell holds its own replica of a unit-level MIDI effect, one plugin for all
-    collected: Nullable<Array<NoteOut>> = null // the notes the plugin sends during a note effect's process call
+    collected: Nullable<NoteSpan> = null // the notes the plugin sends during a note effect's process call
     lastSpan: Nullable<NoteSpan> = null
     // host-side values per clap id, kept before the plugin is up and pushed with its first process call
     readonly pendingParams = new Map<number, PendingParam>()
@@ -626,6 +631,7 @@ export class WclapBridges {
         if (!isDefined(found)) {throw new Error(`plugin id ${plugin.clapId} not in bundle`)}
         const features = this.#cstrList(memory, this.#u32(memory, descriptorOf(found) + ClapAbi.PluginDescriptor.FEATURES))
         loaded.noteEffect = features.includes(ClapAbi.Feature.NOTE_EFFECT)
+        plugin.lastSpan = loaded.noteEffect ? createNoteSpan() : null
         loaded.plugin = this.#call(loaded, factory + ClapAbi.PluginFactory.CREATE_PLUGIN, factory, host, idPtr)
         if (loaded.plugin === 0) {throw new Error("create_plugin returned null")}
         if (this.#call(loaded, loaded.plugin + ClapAbi.Plugin.INIT, loaded.plugin) === 0) {
@@ -1068,8 +1074,10 @@ export class WclapBridges {
         const plugin = this.#plugins.get(handle)
         if (!isDefined(plugin) || isNull(plugin.loaded)) {return -1}
         const loaded = plugin.loaded
-        const last = plugin.lastSpan
-        if (isNotNull(last) && last.serial === serial && last.position === position) {return this.#writeRecords(last.notes, outPtr, outMax)}
+        const span = plugin.lastSpan ??= createNoteSpan()
+        if (span.serial === serial && span.position === position) {return this.#writeRecords(span, outPtr, outMax)}
+        span.serial = NaN
+        span.count = 0
         return this.#contain(plugin, -1, () => {
             if (plugin.restartRequested) {this.#restart(plugin, loaded)}
             this.#deliverSamples(plugin, loaded)
@@ -1081,14 +1089,14 @@ export class WclapBridges {
             this.#writeEvents(plugin, loaded, view)
             this.#writeInputNotes(loaded, view, inPtr, inCount, frames)
             this.#silenceUnfedInputs(loaded)
-            const notes: Array<NoteOut> = []
-            plugin.collected = notes
+            plugin.collected = span
             const status = this.#processBlock(loaded)
             plugin.collected = null
             this.#afterProcess(plugin, loaded)
             if (status === ClapAbi.ProcessStatus.ERROR) {return -1}
-            plugin.lastSpan = {serial, position, notes}
-            return this.#writeRecords(notes, outPtr, outMax)
+            span.serial = serial
+            span.position = position
+            return this.#writeRecords(span, outPtr, outMax)
         })
     }
 
@@ -1115,18 +1123,26 @@ export class WclapBridges {
     }
 
     // A note the plugin sends (CLAP or MIDI 1 dialect) at its sample offset
-    #collect(notes: Array<NoteOut>, view: DataView, eventPtr: number, type: number): void {
-        const offset = view.getUint32(eventPtr + ClapAbi.EventHeader.TIME, true)
+    #collect(span: NoteSpan, view: DataView, eventPtr: number, type: number): void {
+        if (span.count >= span.notes.length) {return}
+        const note = span.notes[span.count]
         if (type === ClapAbi.EventType.NOTE_ON || type === ClapAbi.EventType.NOTE_OFF || type === ClapAbi.EventType.NOTE_CHOKE) {
             const key = view.getInt16(eventPtr + ClapAbi.NoteEvent.KEY, true)
             if (key < 0 || key > 127) {return}
-            notes.push({offset, on: type === ClapAbi.EventType.NOTE_ON, key, velocity: view.getFloat64(eventPtr + ClapAbi.NoteEvent.VELOCITY, true)})
+            note.on = type === ClapAbi.EventType.NOTE_ON
+            note.key = key
+            note.velocity = view.getFloat64(eventPtr + ClapAbi.NoteEvent.VELOCITY, true)
         } else if (type === ClapAbi.EventType.MIDI) {
             const status = view.getUint8(eventPtr + ClapAbi.MidiEvent.DATA) & 0xf0
             const key = view.getUint8(eventPtr + ClapAbi.MidiEvent.DATA + 1) & 0x7f
             const velocity = view.getUint8(eventPtr + ClapAbi.MidiEvent.DATA + 2) & 0x7f
-            if (status === 0x90 || status === 0x80) {notes.push({offset, on: status === 0x90 && velocity > 0, key, velocity: velocity / 127})}
-        }
+            if (status !== 0x90 && status !== 0x80) {return}
+            note.on = status === 0x90 && velocity > 0
+            note.key = key
+            note.velocity = velocity / 127
+        } else {return}
+        note.offset = view.getUint32(eventPtr + ClapAbi.EventHeader.TIME, true)
+        span.count++
     }
 
     #recordView(pointer: number, count: number): DataView {
@@ -1137,12 +1153,12 @@ export class WclapBridges {
     }
 
     // The plugin's notes as abi::EventRecords (kind, pitch, velocity, offset), the device sets position and id
-    #writeRecords(notes: ReadonlyArray<NoteOut>, outPtr: number, outMax: number): number {
-        const count = Math.min(notes.length, outMax)
+    #writeRecords(span: NoteSpan, outPtr: number, outMax: number): number {
+        const count = Math.min(span.count, outMax)
         if (count === 0) {return 0}
         const records = this.#recordView(outPtr, count)
         for (let index = 0; index < count; index++) {
-            const {offset, on, key, velocity} = notes[index]
+            const {offset, on, key, velocity} = span.notes[index]
             const record = outPtr + index * RECORD_SIZE
             records.setFloat64(record, 0, true)
             records.setUint32(record + 8, offset, true)
@@ -1319,7 +1335,7 @@ export class WclapBridges {
         const loaded = plugin.loaded
         loaded.steadyTime = 0
         loaded.pendingNotes.length = 0
-        plugin.lastSpan = null
+        if (isNotNull(plugin.lastSpan)) {plugin.lastSpan.serial = NaN}
         this.#contain(plugin, undefined, () =>
             this.#onAudioThread(() => this.#call(loaded, loaded.plugin + ClapAbi.Plugin.RESET, loaded.plugin)))
         plugin.resetCheck = true
@@ -1356,6 +1372,7 @@ export class WclapBridges {
         const result = tryCatch(exec)
         if (result.status === "success") {return result.value}
         this.#inProcess = false
+        plugin.collected = null
         plugin.generation++
         plugin.loading = false
         plugin.loaded = null

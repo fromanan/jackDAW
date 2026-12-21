@@ -472,6 +472,31 @@ describe("wclap bridge", () => {
         return played(host)
     }
 
+    it("replays the same MIDI span for composite cells and clears it on reset or the next span", async () => {
+        const bytes = new Uint8Array(readFileSync(path.resolve(__dirname, "assets", "note-lab.wasm")))
+        const host = createHost({files: [{path: "module.wasm", bytes}]})
+        const handle = load(host, "studio.opendaw.note-lab", "note-lab")
+        await Promise.all(host.loads)
+        expect(host.statuses.at(-1)?.state).toBe("ready")
+        const notes = new DataView(host.memory.buffer)
+        notes.setUint32(IN0 + 8, 7, true)
+        notes.setUint32(IN0 + 12, 0, true)
+        notes.setUint32(IN0 + 20, 60, true)
+        notes.setFloat32(IN0 + 24, 0.75, true)
+        const pull = (serial: number, input: number, output: number, limit: number) =>
+            host.imports.host_wclap_process_notes(handle, serial, IN0, input, output, limit, 128, 120, 0, 4)
+        expect(pull(1, 1, OUT0, 0)).toBe(0)
+        expect(pull(1, 0, OUT1, 1)).toBe(1)
+        expect(notes.getUint32(OUT1 + 8, true)).toBe(7)
+        expect(notes.getUint32(OUT1 + 20, true)).toBe(60)
+        expect(pull(2, 0, OUT0, 1)).toBe(0)
+        notes.setUint32(IN0 + 20, 65, true)
+        expect(pull(3, 1, OUT0, 1)).toBe(1)
+        expect(notes.getUint32(OUT0 + 20, true)).toBe(65)
+        host.imports.host_wclap_reset(handle)
+        expect(pull(3, 0, OUT1, 1)).toBe(0)
+    })
+
     it("uses existing DataViews across steady audio callbacks", async () => {
         const [host, handle] = loadAudioPorts("out1x1")
         await ready(host, handle)
