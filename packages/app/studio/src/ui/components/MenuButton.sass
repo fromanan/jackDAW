@@ -44,8 +44,8 @@ component
 
   &.framed
     border-radius: 0.25em
-    border: 0.5px solid var(--color)
-    box-shadow: 0 0 3px -1px var(--color)
+    border: 1px solid color-mix(in srgb, var(--color) 32%, transparent)
+    background-color: var(--studio-surface)
     min-height: 1.5em
 
     > label
@@ -55,5 +55,5 @@ component
     color: var(--color-active)
 
     &.framed
-      border: 0.5px solid var(--color-active)
-      box-shadow: 0 0 3px -1px var(--color-active)
+      border: 1px solid var(--color-active)
+      background-color: color-mix(in srgb, var(--color-active) 12%, var(--color-background))

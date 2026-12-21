@@ -2,7 +2,7 @@
 
 component
   --color: var(--color-dark)
-  --color-active: var(--color-blue)
+  --color-active: var(--studio-accent-bright)
 
   appearance: none
   margin: 0
@@ -39,6 +39,10 @@ component
     pointer-events: all
     position: relative
     column-gap: 0.5em
+    border-radius: 4px
+
+    &:hover
+      background-color: var(--studio-hover)
 
     *
       pointer-events: none
@@ -52,8 +56,8 @@ component
   &.framed
     > input:not([type="radio"]) + label
       border-radius: 0.25em
-      border: 0.5px solid var(--color)
-      box-shadow: 0 0 3px -1px var(--color)
+      border: 1px solid color-mix(in srgb, var(--color) 32%, transparent)
+      background-color: var(--studio-surface)
 
       > span
         padding: 0 0.5em
@@ -75,8 +79,8 @@ component
     > input:checked + label, > input[type="button"]:active + label, &.active > input[type="button"] + label
       color: var(--color-active)
       border-radius: 0.25em
-      border: 0.5px solid var(--color-active)
-      box-shadow: 0 0 3px -1px var(--color-active)
+      border: 1px solid var(--color-active)
+      background-color: color-mix(in srgb, var(--color-active) 12%, var(--color-background))
 
       &:after
         content: ""

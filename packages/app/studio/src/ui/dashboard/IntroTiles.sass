@@ -3,13 +3,19 @@
 component
   display: flex
   flex-direction: column
-  margin-top: 1em
+  margin-top: 0.5em
+  padding-top: 1.25em
+  border-top: 1px solid var(--studio-edge)
   row-gap: 1.5em
 
   > .tiles
     display: grid
     grid-template-columns: repeat(5, minmax($col-min, 1fr))
     column-gap: $col-gap
+
+    @media (max-width: 1150px)
+      grid-template-columns: repeat(2, minmax(0, 1fr))
+      row-gap: 1.5em
 
   .tile
     display: flex
@@ -41,4 +47,4 @@ component
     > .tile-text
       font-size: $fs-m
       line-height: 1.5
-      color: var(--color-shadow)
+      color: color-mix(in srgb, var(--color-dark) 60%, var(--color-shadow))

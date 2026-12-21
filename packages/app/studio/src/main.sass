@@ -3,8 +3,8 @@
 
 html, body
   font-size: 16px
-  font-family: Rubik, sans-serif
-  font-weight: 300
+  font-family: Rubik, system-ui, sans-serif
+  font-weight: 400
   font-variant-numeric: tabular-nums
   text-rendering: optimizeLegibility
   margin: 0
@@ -20,6 +20,14 @@ html, body
   color: var(--color-bright)
   background-color: var(--color-background)
   touch-action: pan-x pan-y
+
+::selection
+  background-color: var(--studio-accent)
+  color: var(--studio-ink)
+
+:where(button, a, [tabindex]):focus-visible
+  outline: 2px solid var(--studio-accent-bright)
+  outline-offset: 2px
 
 canvas
   outline: none

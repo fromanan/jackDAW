@@ -5,7 +5,9 @@ component
   flex-direction: row
   column-gap: 0.75em
   padding: 0.25em 0.75em
-  border-radius: 0.25em
+  border-radius: var(--studio-radius)
+  background-color: var(--color-background)
+  box-shadow: inset 0 0 0 1px var(--studio-edge)
 
   .no-project &
     opacity: 0.6
@@ -37,6 +39,6 @@ component
           visibility: hidden
 
       &:nth-child(2)
-        color: hsl(from var(--display-stroke) h s l / 0.75)
-        font-size: 8px
+        color: var(--color-dark)
+        font-size: 9px
         line-height: 1em

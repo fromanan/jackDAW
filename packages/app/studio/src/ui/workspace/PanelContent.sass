@@ -13,6 +13,9 @@ component
   background: var(--color-background)
   font-size: 0.85em
 
+  > [data-class="button"]
+    color: var(--studio-accent-bright)
+
   > span:only-child:before
     content: ""
     display: inline-block
@@ -20,5 +23,6 @@ component
     height: 1em
     vertical-align: middle
     margin-right: 0.6em
+    color: var(--studio-accent)
     background: repeating-linear-gradient(90deg, currentColor 0 12%, transparent 12% 22%)
     clip-path: polygon(0 35%, 22% 35%, 22% 15%, 44% 15%, 44% 0, 66% 0, 66% 25%, 88% 25%, 88% 40%, 100% 40%, 100% 60%, 88% 60%, 88% 75%, 66% 75%, 66% 100%, 44% 100%, 44% 85%, 22% 85%, 22% 65%, 0 65%)

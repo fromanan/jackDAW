@@ -194,14 +194,14 @@
   border: none
   border-radius: 0.5em
   color: var(--color-bright)
-  box-shadow: 0 0 0 0.5px rgba(white, 0.1), 0 2em 1.5em 0 rgba(black, 0.3)
+  box-shadow: 0 0 0 1px var(--studio-edge), 0 4px 12px rgba(black, 0.24), 0 18px 48px rgba(black, 0.36)
   z-index: 9999
 
   @if $semitransparent
-    backdrop-filter: blur(2px)
+    backdrop-filter: blur(8px)
     background-color: color-mix(in srgb, var(--color-panel-background-dark), transparent 5%)
   @else
-    background-color: var(--color-panel-background-dark)
+    background-color: var(--studio-surface)
 
 $library-triangle-hit: 6px
 $library-marker-opacity: 0.8

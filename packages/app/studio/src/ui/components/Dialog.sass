@@ -12,7 +12,7 @@ component
     max-width: 98vw
 
   &::backdrop
-    background: rgba(black, 0.3)
+    background: color-mix(in srgb, var(--studio-ink) 65%, transparent)
 
   &.error::backdrop
     background: rgba(255, 0, 0, 0.04)
@@ -58,7 +58,7 @@ component
     pointer-events: none
 
     &:focus-visible + label
-      outline: 1px solid var(--color-blue)
+      outline: 2px solid var(--studio-accent)
 
   &.delayed, &.delayed::backdrop
     visibility: hidden
