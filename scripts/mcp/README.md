@@ -31,7 +31,9 @@ In Studio choose Connect Agent, Local Relay, Connect. Keep that tab open in the 
 
 The user can opt into on-demand launch by creating an empty file at `%USERPROFILE%\.mythic\opendaw-local\background-enabled`. Remove that file to prevent further launches. It does not close a running session. Only enable it for trusted local MCP clients and a trusted Jackdaw development server.
 
-Call `open_studio` when disconnected. The relay reuses any attached Studio. Otherwise it waits up to ten minutes for the local development build on port 8082 and launches installed Edge in a dedicated background profile under `%USERPROFILE%\.mythic\opendaw-local\edge`. The default relay port is required. A single-use launch ticket expires after two minutes. No sign-in or desktop control is needed. The relay does not start Docker.
+Call `open_studio` when disconnected. The relay reuses any attached Studio. Otherwise it waits up to ten minutes for the local development build on port 8082 and launches Helium with a fresh temporary profile. The default relay port is required. A single-use launch ticket expires after two minutes. No sign-in or desktop control is needed. The relay does not start Docker.
+
+For an explicit Edge compatibility run only, set `OPENDAW_TEST_BROWSER=edge` on the owning relay process. Missing Helium never triggers an Edge fallback. Save work before ending the relay. The browser helper removes its profile after browser exit and stops the browser on relay exit or after two minutes without a Studio connection.
 
 Poll `agent_status` for connected, waiting, starting, failed or unavailable. After connecting, check `get_context` before acting. A fresh workspace can have no project. This profile does not share a personal browser's library or unsaved changes. Never assume the earlier project has reopened. Open only a user-authorized project. Closing the browser does not cause it to respawn until an agent requests it.
 

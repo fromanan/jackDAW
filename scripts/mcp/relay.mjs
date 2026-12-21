@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // MCP server over stdio for an agent, the studio connects in over a WebSocket and provides tools and texts
-import {spawn} from "node:child_process"
+import {browserPath, startBrowserWorker} from "./browser.mjs"
 import {setTimeout as delay} from "node:timers/promises"
 import {createInterface} from "node:readline"
 import {randomUUID} from "node:crypto"
@@ -106,8 +106,20 @@ const publish = () => {
 }
 const unavailable = text => ({content: [{type: "text", text}], isError: true})
 const launch = {state: "idle", ticket: null, expires: 0}
-const edge = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
-const enabled = () => process.platform === "win32" && port === 8790 && existsSync(edge)
+const stopBrowser = () => {
+    clearTimeout(launch.timer)
+    if (launch.worker?.connected) {launch.worker.disconnect()}
+    launch.worker = null
+    launch.ticket = null
+}
+const expireBrowser = () => {
+    clearTimeout(launch.timer)
+    launch.timer = setTimeout(() => {
+        stopBrowser()
+        launch.state = "failed"
+    }, 120000).unref()
+}
+const enabled = () => process.platform === "win32" && port === 8790 && existsSync(browserPath())
     && existsSync(join(directory, "background-enabled"))
 const success = text => ({content: [{type: "text", text}], isError: false})
 const startBrowser = async () => {
@@ -131,24 +143,23 @@ const startBrowser = async () => {
         launch.ticket = ticket
         launch.expires = Date.now() + 120000
         launch.state = "starting"
-        const child = spawn(edge, ["--headless=new", `--user-data-dir=${join(directory, "edge")}`,
-            "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
-            `http://127.0.0.1:8082/#jackdaw-launch=${ticket}`], {stdio: "ignore", windowsHide: true})
-        const fail = () => {
-            if (launch.ticket !== ticket) {return}
-            launch.ticket = null
-            launch.state = "failed"
-        }
-        child.on("error", fail)
-        child.unref()
-        setTimeout(fail, 120000).unref()
+        const worker = startBrowserWorker(directory, `http://127.0.0.1:8082/#jackdaw-launch=${ticket}`)
+        launch.worker = worker
+        worker.on("error", error => log(error.message))
+        worker.once("close", () => {
+            if (launch.worker !== worker) {return}
+            stopBrowser()
+            launch.state = studio === null ? "failed" : "idle"
+        })
+        expireBrowser()
         return
     }
     launch.state = studio === null ? "unavailable" : "idle"
 }
 const openStudio = () => {
     if (agent !== null) {return success("Already connected. Check get_context for the project.")}
-    if (!enabled()) {return unavailable("Background launch is disabled or Edge is unavailable.")}
+    if (!enabled()) {return unavailable("Background launch is disabled or the selected browser is unavailable.")}
+    if (launch.worker && studio === null) {return success("Waiting for the background Studio to connect.")}
     if (studio === null && !["waiting", "starting"].includes(launch.state)) {
         launch.state = "waiting"
         startBrowser().catch(error => {
@@ -223,13 +234,14 @@ const listen = () => {
             socket.close(1013, "A studio is already connected")
             return
         }
-        launch.ticket = null
+        if (launch.ticket !== null) {stopBrowser()}
         launch.state = "idle"
         studio = socket
         log("studio connected")
         socket.on("message", data => {
             const message = JSON.parse(String(data))
             if (message.type === "agent") {
+                clearTimeout(launch.timer)
                 agent = {id: randomUUID(), automation: message.automation, refresh: message.refresh, instructions: message.instructions, tools: message.tools}
                 toolsChanged()
             } else if (message.type === "tool-result") {
@@ -240,6 +252,7 @@ const listen = () => {
         })
         socket.on("close", () => {
             studio = null
+            if (launch.worker) {expireBrowser()}
             agent = null
             pending.forEach(resolve => resolve({text: "The studio disconnected.", isError: true}))
             pending.clear()
