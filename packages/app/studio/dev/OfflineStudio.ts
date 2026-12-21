@@ -1,6 +1,6 @@
 import {execFile} from "node:child_process"
 import {randomUUID} from "node:crypto"
-import {createReadStream, readFileSync} from "node:fs"
+import {createReadStream, existsSync, readFileSync} from "node:fs"
 import {readdir, readFile, rm} from "node:fs/promises"
 import {extname, resolve} from "node:path"
 import {promisify} from "node:util"
@@ -44,7 +44,8 @@ export namespace OfflineStudio {
             const previous = async () => {
                 const slot = resolve(root, "../../..")
                 if (prepared === "" || !/^\/work\/(blue|green)$/.test(slot)) {return}
-                const other = slot === "/work/blue" ? "/work/green" : "/work/blue"
+                const alternate = slot === "/work/blue" ? "/work/green" : "/work/blue"
+                const other = existsSync(resolve(alternate, ".offline-version")) ? alternate : "/opt/seed/studio"
                 const prior = (await readFile(resolve(other, ".offline-version"), "utf8")).trim()
                 if (!/^[a-f0-9-]{36}$/.test(prior) || prior === version) {return}
                 await index(resolve(other, "node_modules/.vite/opendaw-studio-bundled", prior), `/__jackdaw/${prior}/`)

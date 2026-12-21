@@ -48,6 +48,14 @@ const close = () => {
 }
 process.once("SIGTERM", close)
 process.once("SIGINT", close)
-if (["blue", "green"].includes(state.slot)) {await serving.promote(state.slot)}
+const savedSlot = ["blue", "green"].includes(state.slot)
+const restored = savedSlot && await serving.promote(state.slot)
+if (!restored && work === "/work" && existsSync("/opt/seed/studio/.offline-version")) {
+    await serving.promote("seed")
+}
+if (state.vite !== "running" && state.slot) {
+    console.error("Saved release failed readiness checks, waiting for builder")
+    save({slot: null, vite: "stopped"})
+}
 rmSync(socket, {force: true})
 server.listen(socket)

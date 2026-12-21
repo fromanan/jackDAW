@@ -1,0 +1,20 @@
+services:
+  jackdaw:
+    image: ${JACKDAW_PREPARED_IMAGE:-jackdaw/studio-dev:prepared}
+  builder:
+    build: !reset null
+    image: ${JACKDAW_PREPARED_IMAGE:-jackdaw/studio-dev:prepared}
+    environment:
+      JACKDAW_BUILD_JOBS: ${JACKDAW_BUILD_JOBS:-2}
+  health:
+    image: ${JACKDAW_PREPARED_IMAGE:-jackdaw/studio-dev:prepared}
+  tests:
+    image: ${JACKDAW_PREPARED_IMAGE:-jackdaw/studio-dev:prepared}
+  snapshot:
+    profiles: ["snapshot"]
+    image: ${JACKDAW_BASE_IMAGE:-jackdaw/studio-dev:dev}
+    entrypoint: ["node", "/app/snapshot.mjs"]
+    network_mode: none
+    read_only: true
+    volumes:
+      - jackdaw-work:/snapshot:ro

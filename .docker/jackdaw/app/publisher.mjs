@@ -24,7 +24,7 @@ export const publisher = ({work, save}) => {
             if (reply) {
                 if (reply.code !== 200) {throw new Error("Live slot unavailable")}
                 const {slot, vite} = JSON.parse(reply.body)
-                if (slot && !["blue", "green"].includes(slot)) {throw new Error("Invalid live slot")}
+                if (slot && !["blue", "green", "seed"].includes(slot)) {throw new Error("Invalid live slot")}
                 save({slot, vite})
                 return slot
             }

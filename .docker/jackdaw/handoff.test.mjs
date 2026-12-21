@@ -59,8 +59,18 @@ const stop = async child => {
     await once(child, "exit")
 }
 const live = split ? start("runtime") : null
+const ready = () => fetch("http://127.0.0.1:8082/__jackdaw-ready").then(response => response.status)
+if (live) {
+    await until(async () => await ready().catch(() => 0) === 503)
+    const response = await fetch("http://127.0.0.1:8082/create", {headers: {"Sec-Fetch-Dest": "document"}})
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get("cache-control"), "no-store")
+    assert.match(await response.text(), /__jackdaw-ready/)
+    assert.equal((await fetch("http://127.0.0.1:8082/")).status, 503)
+}
 const initial = start()
 await until(async () => await page().catch(() => "") === "first")
+assert.equal(await ready(), 204)
 write("packages/broken", "1")
 write("packages/app/studio/version", "second")
 await until(() => state().phase === "building")

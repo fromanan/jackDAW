@@ -30,10 +30,13 @@ const STATE = join(CONTROL, "state.json")
 const REQUEST = join(CONTROL, "rebuild.json")
 const BUILD_LOG = join(CONTROL, "last-build.log")
 const INSTALL_STAMP = join(CONTROL, "install.sha256")
+const SEED = "/opt/seed"
 const PORT = process.env.JACKDAW_PORT ?? "8082"
 const SYNC_SECONDS = Math.max(1, Number(process.env.JACKDAW_SYNC_SECONDS ?? "2"))
 const FILTER = "/app/sync.filter"
 const STUDIO = "@opendaw/app-studio"
+const concurrency = process.env.JACKDAW_BUILD_JOBS ?? "2"
+if (!["1", "2"].includes(concurrency)) {throw new Error("JACKDAW_BUILD_JOBS must be 1 or 2")}
 
 const eastern = (date = new Date()) => date.toLocaleString("en-US", {
     timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
@@ -121,6 +124,7 @@ const sync = async () => {
     }
     mkdirSync(MIRROR, {recursive: true})
     mkdirSync(SRC, {recursive: true})
+    const started = Date.now()
     const result = await promisify(execFile)("nice", [...background, "rsync",
         "-rlt", "--delete", "--itemize-changes", "--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r",
         `--filter=merge ${FILTER}`, `${CHECKOUT}/`, `${MIRROR}/`
@@ -137,6 +141,7 @@ const sync = async () => {
             .map(entry => relative(MIRROR, join(entry.parentPath, entry.name)))
     changed.forEach(copyToSrc)
     if (!seeded) {writeFileSync(SEEDED, eastern())}
+    if (!state.lastSync) {log(`Initial checkout sync: ${changed.length} files in ${Date.now() - started} ms`)}
     save({lastSync: eastern(), lastSyncChanges: changed.length})
     return changed
 }
@@ -148,6 +153,19 @@ const lockHash = () => createHash("sha256")
 
 const needsInstall = () => !existsSync(join(SRC, "node_modules"))
     || (existsSync(INSTALL_STAMP) ? readFileSync(INSTALL_STAMP, "utf8").trim() : "") !== lockHash()
+
+const restore = async () => {
+    if (existsSync(SEEDED) || !existsSync(join(SEED, "studio/.offline-version"))) {return}
+    const started = Date.now()
+    const copy = (from, to, ...options) => promisify(execFile)("nice", [...background, "rsync",
+        "-a", ...options, join(SEED, from) + "/", to + "/"])
+    await copy("mirror", MIRROR)
+    await copy("studio", SRC, "--exclude=/.offline-version", "--exclude=.vite/")
+    await copy("cache/cargo-registry", join(WORK, "cargo-registry"))
+    writeFileSync(INSTALL_STAMP, readFileSync(join(SEED, "cache/install.sha256")))
+    writeFileSync(SEEDED, eastern())
+    log(`Restored checkout mirror, dependencies, Turbo and Rust caches in ${Date.now() - started} ms`)
+}
 
 const install = async () => {
     save({phase: "installing"})
@@ -166,9 +184,9 @@ const install = async () => {
 const buildDependencies = async (fresh = true) => {
     const started = Date.now()
     save({phase: "building", lastStarted: eastern()})
-    log("Building the studio's dependencies")
+    log(`Building the studio's dependencies (jobs=${concurrency})`)
     const code = await step("build", "npx", ["turbo", "run", "build", `--filter=${STUDIO}^...`,
-        "--concurrency=1", "--output-logs=errors-only"], !fresh)
+        `--concurrency=${concurrency}`, "--output-logs=errors-only"], !fresh)
     const duration = Math.round((Date.now() - started) / 100) / 10
     const changes = {
         lastExit: code, lastFinished: eastern(), lastDurationSeconds: duration, builds: state.builds + 1
@@ -252,6 +270,7 @@ const main = async () => {
         if (!await serving.promote(state.slot)) {log("Saved release failed readiness checks")}
     }
     save({phase: "syncing"})
+    if (separate && WORK === "/work") {await restore()}
     const pending = new Set()
     const startup = {pending: true}
     const scans = scanSchedule(SYNC_SECONDS, () => existsSync(REQUEST))

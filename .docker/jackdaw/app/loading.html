@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Starting Jackdaw</title>
+<style>
+body { margin:0; height:100dvh; display:grid; place-items:center; background:#171a20; color:#f2f5fa; font:16px system-ui }
+main { width:min(82vw,26rem) }
+h1 { font-size:2rem; letter-spacing:-.04em }
+progress { width:100%; accent-color:#f5b75c }
+p { color:#c2c9d4; line-height:1.5 }
+</style>
+<main>
+<h1>Jackdaw</h1>
+<progress aria-label="Starting Studio"></progress>
+<p role="status">Starting Studio…</p>
+</main>
+<script>
+const statusLine = document.querySelector("p")
+const launch = location.protocol === "file:"
+const port = new URLSearchParams(location.search).get("port") ?? "8082"
+const address = launch ? "http://localhost:" + (/^\d{1,5}$/.test(port) ? port : "8082") + "/" : location.href
+const ping = () => new Promise(resolve => {
+    const image = new Image()
+    const timer = setTimeout(() => resolve(false), 3000)
+    image.onload = () => {clearTimeout(timer); resolve(true)}
+    image.onerror = () => {clearTimeout(timer); resolve(false)}
+    image.referrerPolicy = "no-referrer"
+    image.src = address + "__jackdaw-ready.svg"
+})
+const retry = async () => {
+    const ready = launch ? await ping() : await fetch("/__jackdaw-ready", {cache:"no-store", signal:AbortSignal.timeout(3000)})
+        .then(response => response.status === 204, () => false)
+    if (ready) {location.replace(address); return}
+    if (performance.now() > 15000) {
+        statusLine.textContent = "Still waiting for Studio. The first build can take several minutes. This page will reconnect automatically."
+    }
+    setTimeout(retry, performance.now() > 15000 ? 1000 : 250)
+}
+retry()
+</script>
+</html>

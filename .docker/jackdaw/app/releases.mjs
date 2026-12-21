@@ -68,8 +68,20 @@ export const startupWindow = (now = Date.now) => {
 
 export const releases = ({work, port, playback, log, killGroup, save, protectedPlayback}) => {
     const state = {active: null, candidate: null, closed: false}
+    const loading = readFileSync(new URL("./loading.html", import.meta.url))
     const server = createServer((incoming, outgoing) => {
         const target = state.active
+        if (incoming.url === "/__jackdaw-ready.svg" && target) {
+            return outgoing.writeHead(200, {"Cache-Control": "no-store", "Content-Type": "image/svg+xml"})
+                .end('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')
+        }
+        if (incoming.url === "/__jackdaw-ready") {
+            return outgoing.writeHead(target ? 204 : 503, {"Cache-Control": "no-store"}).end()
+        }
+        if (!target && incoming.method === "GET" && incoming.headers["sec-fetch-dest"] === "document" &&
+            ["/", "/create"].includes(incoming.url.split("?")[0])) {
+            return outgoing.writeHead(200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"}).end(loading)
+        }
         if (!target) {return outgoing.writeHead(503, {"Retry-After": "3"}).end("Starting Jackdaw")}
         const document = target.startups.track(incoming, outgoing)
         const path = incoming.url.replace(/^\/@fs\/work\/(?:src|blue|green)\//, `/@fs/work/${target.slot}/`)
@@ -103,13 +115,14 @@ export const releases = ({work, port, playback, log, killGroup, save, protectedP
         clearTimeout(timer)
     }
     const promote = async slot => {
-        const internal = slot === "blue" ? 18082 : 18083
-        const marker = join(work, slot, ".offline-version")
+        const internal = slot === "blue" ? 18082 : slot === "green" ? 18083 : 18084
+        const directory = slot === "seed" ? "/opt/seed/studio" : join(work, slot)
+        const marker = join(directory, ".offline-version")
         const version = existsSync(marker) ? readFileSync(marker, "utf8").trim() : ""
         if (version && !/^[a-f0-9-]{36}$/.test(version)) {throw new Error("Invalid offline version")}
         const child = spawn("npm", ["run", "dev", "--workspace", "@opendaw/app-studio", "--",
             "--host", "127.0.0.1", "--port", String(internal), "--strictPort"], {
-            cwd: join(work, slot), detached: true, stdio: "inherit",
+            cwd: directory, detached: true, stdio: "inherit",
             env: {...process.env, JACKDAW_PLAYBACK_LEASE: playback, JACKDAW_OFFLINE_VERSION: version}
         })
         const target = {child, slot, port: internal, requests: new Set(), startups: startupWindow(), exited: false}

@@ -32,6 +32,44 @@ Settings (put them in a `.env` file beside `compose.yaml`, or set them in the sh
 | `JACKDAW_HOST_PORT` | `8082` | host port, bound to 127.0.0.1 |
 | `JACKDAW_SYNC_SECONDS` | `2` | active scan delay, doubling up to 60 seconds when quiet |
 
+## Prepared local startup
+
+From this folder, start a previously prepared image with
+`docker compose -f compose.yaml -f prepared.yaml up -d --no-build`. Open
+[loading.html](app/loading.html) in a browser any time, including before
+Docker binds the port. It retries localhost and switches to Studio once the
+router is ready. For a custom host port append `?port=18849` to the file URL.
+Navigating directly to localhost during server startup also shows a waiting
+page. Health checks continue to return 503 until Studio is available.
+
+To prepare an image, use a separate project and a free loopback port. These
+PowerShell commands use the checkout and a private build volume. Keep the
+checkout stable through packaging. Use a fresh project name if the example
+name is already in use.
+
+```powershell
+$env:JACKDAW_HOST_PORT = "18849"
+docker compose -p jackdaw-pack up -d --build builder jackdaw
+docker compose -p jackdaw-pack exec -T builder rebuild
+# Continue only after a successful release.
+docker compose -p jackdaw-pack stop builder jackdaw
+node prepare.mjs jackdaw-pack
+Remove-Item Env:JACKDAW_HOST_PORT
+```
+
+The default output is `jackdaw/studio-dev:prepared`. Keep it local. It contains
+workspace source, installed packages, the release bundle, the checkout mirror,
+Turbo results, Rust targets and the Cargo registry. Never publish this image.
+Use JACKDAW_BASE_IMAGE and JACKDAW_PREPARED_IMAGE to select different local tags.
+The snapshot service reads only the stopped project's volume. Reuse that
+project for subsequent packaging to keep its caches.
+
+The router prefers a saved working slot and otherwise starts the image release.
+The builder restores the mirror and caches on a new volume, checks the checkout
+for changes and publishes in the background. During refresh the running release
+can lag the checkout. Prepared Compose accepts JACKDAW_BUILD_JOBS=1 or 2
+(default 2). This bounds Turbo tasks. Rust builds still use one Cargo job.
+
 ## Service boundaries
 
 The live `jackdaw` service runs the HTTP router and Vite on port 8082. Its build tree and checkout are unavailable. The `builder` service owns checkout scans, installs, dependency builds and offline packaging. It requests promotion through a Unix socket on the shared volume. The live router records its active slot separately from builder progress and starts the last working slot on restart.
