@@ -1,3 +1,4 @@
+mod bridge;
 use cpal::traits::{DeviceTrait, HostTrait};
 use jackdaw_native_audio::{device, host, start_engine, Block, Result, Stats};
 use std::{
@@ -7,6 +8,9 @@ use std::{
 };
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
+    if args.get(1).is_some_and(|command| command == "serve") {
+        return bridge::serve();
+    }
     let backend = host(args.get(1).map_or("wasapi", String::as_str))?;
     let Some(name) = args.get(2) else {
         for dev in backend.output_devices()? {
