@@ -6,14 +6,14 @@ component
   > .default-screen
     position: relative
 
-    > svg
+    > svg:not([data-graph])
       top: 0
       left: 0
       width: 100%
       height: 100%
       position: absolute
 
-    > canvas
+    > svg[data-graph]
       top: 1em
       left: 1em
       width: calc(100% - 2em)

@@ -1,4 +1,5 @@
-import {asDefined, Lifecycle, ObservableValue, quantizeFloor} from "@opendaw/lib-std"
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
+import {Lifecycle, ObservableValue, quantizeFloor} from "@opendaw/lib-std"
 import {deferNextFrame, Html} from "@opendaw/lib-dom"
 import {ppqn, PPQN} from "@opendaw/lib-dsp"
 import {createElement} from "@opendaw/lib-jsx"
@@ -12,16 +13,15 @@ type Construct = {
 }
 
 export const Timeline = ({lifecycle, position, tracks}: Construct) => {
-    const canvas: HTMLCanvasElement = <canvas/>
-    const context = asDefined(canvas.getContext("2d"))
+    const canvas: SVGSVGElement = <svg data-graph=""/>
+    const context = new DeviceGraphics(canvas)
     const unitMin = -PPQN.Quarter * 12
     const unitMax = PPQN.Quarter * 12
     const mapping = (unit: number) => (unit - unitMin) / (unitMax - unitMin)
     const redraw = deferNextFrame(() => {
-        const {width, height} = canvas
+        const {clientWidth: width, clientHeight: height} = canvas
         const ppqn = position.getValue()
-        context.resetTransform()
-        context.clearRect(0, 0, width, height)
+        context.begin(width, height)
         const heightHalf = height / 2
         for (const [index, track] of tracks.collection.adapters()
             .toSorted((a, b) => a.indexField.getValue() - b.indexField.getValue()).entries()) {
@@ -32,7 +32,6 @@ export const Timeline = ({lifecycle, position, tracks}: Construct) => {
                 if (xn >= 1) {
                     context.fillStyle = `hsl(${region.hue}, 60%, 60%)`
                     context.fillRect(x0, 4 + index * heightHalf, xn, heightHalf / 2)
-                    context.fill()
                 }
             }
         }
@@ -52,12 +51,9 @@ export const Timeline = ({lifecycle, position, tracks}: Construct) => {
                 }
             }
         }
+        context.end()
     })
-    lifecycle.own(Html.watchResize(canvas, () => {
-        canvas.width = canvas.clientWidth * devicePixelRatio
-        canvas.height = canvas.clientHeight * devicePixelRatio
-        redraw.request()
-    }))
+    lifecycle.own(Html.watchResize(canvas, redraw.request))
     lifecycle.own(position.subscribe(() => redraw.request()))
     lifecycle.own(tracks.subscribeAnyChange(redraw.request))
     return canvas

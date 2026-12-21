@@ -1,9 +1,10 @@
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
 import {Colors} from "@opendaw/studio-enums"
 import {OpenDrumSynth} from "@/ui/devices/instruments/OpenDrum/OpenDrumSynth"
 
 /** Paints a hit's picture and a dot on its level curve per sounding hit (`positions` in seconds, -1 ends the list). */
 export namespace OpenDrumDisplay {
-    export const paint = (context: CanvasRenderingContext2D, width: number, height: number, pixelRatio: number,
+    export const paint = (context: DeviceGraphics, width: number, height: number, pixelRatio: number,
                           picture: OpenDrumSynth.Picture, positions: Float32Array): void => {
         const middle = height / 2
         const columns = OpenDrumSynth.Columns

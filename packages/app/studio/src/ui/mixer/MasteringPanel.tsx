@@ -1,6 +1,7 @@
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
 import css from "./MasteringPanel.sass?inline"
 import {
-    Arrays, asDefined, asInstanceOf, clamp, DefaultObservableValue, DefaultParameter, EmptyExec, Errors, isDefined, Lifecycle,
+    Arrays, asInstanceOf, clamp, DefaultObservableValue, DefaultParameter, EmptyExec, Errors, isDefined, Lifecycle,
     MutableObservableOption, Option, Optional, panic, RuntimeNotifier, StringMapping, Subscription, Terminator, unitValue,
     UUID, ValueGuide, ValueMapping
 } from "@opendaw/lib-std"
@@ -339,7 +340,7 @@ export const MasteringPanel = ({lifecycle, service, outputUnit}: Construct) => {
         const sideCurve: SVGPathElement = <path className="side"/>
         const thumb: HTMLElement = <div className="thumb"/>
         const amountValue: HTMLElement = <span className="value">–</span>
-        const spectrum: HTMLCanvasElement = <canvas/>
+        const spectrum: SVGSVGElement = <svg data-graph=""/>
         const meters = [
             renderMeter("Peak", ["-60", "0"]), renderMeter("LUFS Short-Term", ["-60", "0"]),
             renderMeter("LUFS Integrated", ["-60", "0"]), renderMeter("Correlation", ["-1", "+1"])
@@ -357,7 +358,7 @@ export const MasteringPanel = ({lifecycle, service, outputUnit}: Construct) => {
         drawCurves()
         if (isDefined(adapter)) {
             const {amount} = adapter.namedParameter
-            const spectrumContext = asDefined(spectrum.getContext("2d"))
+            const spectrumContext = new DeviceGraphics(spectrum)
             const spectrumLow = new Float32Array(LowBandAnalyser.NUM_BINS)
             const editAmount = (): void => {
                 const rect = amountValue.getBoundingClientRect()

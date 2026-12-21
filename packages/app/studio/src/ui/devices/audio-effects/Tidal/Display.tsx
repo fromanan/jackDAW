@@ -1,9 +1,10 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./Display.sass?inline"
 import {Html} from "@opendaw/lib-dom"
 import {Arrays, Lifecycle, TAU} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
 import {TidalDeviceBoxAdapter} from "@opendaw/studio-adapters"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {TidalComputer} from "@opendaw/lib-dsp"
 import {LiveStreamReceiver} from "@opendaw/lib-fusion"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
@@ -20,12 +21,12 @@ export const Display = ({lifecycle, adapter, liveStreamReceiver}: Construct) => 
     const computer = new TidalComputer()
     return (
         <div className={className}>
-            <canvas onInit={canvas => {
+            <svg data-graph="" onInit={canvas => {
                 let processorPhase = 0.0
                 const {depth, slope, symmetry, offset, channelOffset} = adapter.namedParameter
                 const uMin = -0.5
                 const uMax = 1.5
-                const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+                const painter = lifecycle.own(new DevicePainter(canvas, painter => {
                     const {context, actualWidth, actualHeight, devicePixelRatio} = painter
                     const fullOffset = offset.getControlledValue() / 360.0
                     const channelPhase: number = channelOffset.getControlledValue() / 360.0
@@ -55,7 +56,7 @@ export const Display = ({lifecycle, adapter, liveStreamReceiver}: Construct) => 
                         const ud = fullOffset + phaseOffset
                         const x0 = valueToX(u0)
                         const x1 = valueToX(u1)
-                        const path = new Path2D()
+                        const path = new DevicePath()
                         path.moveTo(x0, valueToY(computer.compute(u0 + ud)))
                         for (let x = x0; x <= x1; x++) {
                             path.lineTo(x, valueToY(computer.compute(xToValue(x) + ud)))

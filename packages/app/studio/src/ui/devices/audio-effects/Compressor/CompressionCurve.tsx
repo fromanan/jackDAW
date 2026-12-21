@@ -1,9 +1,10 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./CompressionCurve.sass?inline"
 import {AnimationFrame, Html} from "@opendaw/lib-dom"
 import {Lifecycle, TAU} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
 import {CompressorDeviceBoxAdapter} from "@opendaw/studio-adapters"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {Vertical} from "@/ui/devices/audio-effects/Compressor/Vertical"
 import {GainComputer} from "@opendaw/lib-dsp/ctagdrc"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
@@ -25,7 +26,7 @@ export const CompressionCurve = ({lifecycle, adapter, values}: Construct) => {
     const computer = new GainComputer()
     return (
         <div className={className}>
-            <canvas
+            <svg data-graph=""
                 style={{
                     top: `${padding}px`,
                     left: `${padding}px`,
@@ -35,7 +36,7 @@ export const CompressionCurve = ({lifecycle, adapter, values}: Construct) => {
                     outline: `1px solid ${gridColor}`
                 }}
                 onInit={canvas => {
-                    const canvasPainter = lifecycle.own(new CanvasPainter(canvas, painter => {
+                    const canvasPainter = lifecycle.own(new DevicePainter(canvas, painter => {
                         const {context, devicePixelRatio} = painter
                         context.scale(devicePixelRatio, devicePixelRatio)
                         context.save()
@@ -52,7 +53,7 @@ export const CompressionCurve = ({lifecycle, adapter, values}: Construct) => {
                         context.stroke()
 
                         const drawPath = (x0: number, x1: number, stroke: boolean): void => {
-                            const path2D = new Path2D()
+                            const path2D = new DevicePath()
                             for (let x = x0; x <= x1; x++) {
                                 const db = scale.normToUnit(1.0 - x / size)
                                 const cp = computer.applyCompression(-db) - db

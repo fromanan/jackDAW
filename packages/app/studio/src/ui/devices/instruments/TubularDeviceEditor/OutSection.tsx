@@ -14,7 +14,7 @@ export const OutSection = (construct: SectionConstruct) => {
     const {project} = service
     const {editing} = project
     const {cutoff, resonance, volume, voicingMode, tune, transpose} = adapter.namedParameter
-    const spectrum: HTMLCanvasElement = <canvas onInit={canvas => lifecycle.own(createSpectrumRenderer(
+    const spectrum: SVGSVGElement = <svg data-graph="" onInit={canvas => lifecycle.own(createSpectrumRenderer(
         canvas, adapter.spectrum, project.liveStreamReceiver, project.engine.sampleRate))}/>
     return (
         <div className={`${className} rows-3`}>

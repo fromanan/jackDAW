@@ -1,3 +1,4 @@
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
 import {int} from "@opendaw/lib-std"
 import {Colors} from "@opendaw/studio-enums"
 import {Fonts} from "@/ui/Fonts"
@@ -14,7 +15,7 @@ export namespace EuclidCircle {
         readonly rate: string
     }
 
-    export const paint = (context: CanvasRenderingContext2D, width: number, height: number,
+    export const paint = (context: DeviceGraphics, width: number, height: number,
                           {steps, repeats, fade, playing, caption, rate}: Picture): void => {
         const size = Math.min(width, height)
         const centerX = width / 2

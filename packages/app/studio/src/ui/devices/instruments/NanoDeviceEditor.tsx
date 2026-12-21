@@ -1,3 +1,4 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./NanoDeviceEditor.sass?inline"
 import {asInstanceOf, Lifecycle, Terminable, Terminator} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
@@ -5,7 +6,7 @@ import {Html} from "@opendaw/lib-dom"
 import {DeviceEditor} from "@/ui/devices/DeviceEditor.tsx"
 import {MenuItems} from "@/ui/devices/menu-items.ts"
 import {DeviceHost, InstrumentFactories, NanoDeviceBoxAdapter} from "@opendaw/studio-adapters"
-import {CanvasPainter, MenuItem} from "@opendaw/studio-core"
+import {MenuItem} from "@opendaw/studio-core"
 import {IconSymbol} from "@opendaw/studio-enums"
 import {DevicePeakMeter} from "@/ui/devices/panel/DevicePeakMeter.tsx"
 import {AudioFileBox} from "@opendaw/studio-boxes"
@@ -48,8 +49,8 @@ export const NanoDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Cons
             <span>drop audio here</span>
         </div>
     )
-    const waveformCanvas: HTMLCanvasElement = (<canvas/>)
-    const playbackCanvas: HTMLCanvasElement = (<canvas style={{pointerEvents: "none"}}/>)
+    const waveformCanvas: SVGSVGElement = (<svg data-graph=""/>)
+    const playbackCanvas: SVGSVGElement = (<svg data-graph="" className="playheads"/>)
     const display: HTMLElement = (
         <div className="display">
             {waveformCanvas}
@@ -58,7 +59,7 @@ export const NanoDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Cons
             {fileNameLabel}
         </div>
     )
-    const waveformPainter = new CanvasPainter(waveformCanvas, painter => paintWaveform(painter, adapter))
+    const waveformPainter = new DevicePainter(waveformCanvas, painter => paintWaveform(painter, adapter))
     const sampleSelector = new SampleSelector(service, SampleSelectStrategy.forDeviceFile(adapter.box.file))
     const loaderTerminator = new Terminator()
     const controls: ControlContext = {lifecycle, editing, midiLearning, deviceHost}

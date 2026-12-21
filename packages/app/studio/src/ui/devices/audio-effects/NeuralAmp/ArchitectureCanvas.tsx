@@ -1,8 +1,9 @@
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
 import {createElement} from "@opendaw/lib-jsx"
 import {Html} from "@opendaw/lib-dom"
 import {Colors} from "@opendaw/studio-enums"
 import {NamModel, NamModelLayerConfig} from "@opendaw/nam-wasm"
-import {isDefined, isNull, Lifecycle} from "@opendaw/lib-std"
+import {isDefined, Lifecycle} from "@opendaw/lib-std"
 
 type Construct = {
     lifecycle: Lifecycle
@@ -21,18 +22,16 @@ const isLayerGated = (layer: NamModelLayerConfig): boolean => {
 export const ArchitectureCanvas = ({lifecycle, model}: Construct) => {
     const layers = model.config?.layers
     if (!isDefined(layers) || layers.length === 0) return (<div className="empty">No layers</div>)
-    const canvas: HTMLCanvasElement = (<canvas/>)
+    const canvas: SVGSVGElement = (<svg data-graph=""/>)
     lifecycle.own(Html.watchResize(canvas, () => {
         if (!canvas.isConnected) return
         const width = canvas.clientWidth
         if (width === 0) return
         const dpr = window.devicePixelRatio
         const height = 72
-        canvas.width = width * dpr
-        canvas.height = height * dpr
         canvas.style.height = `${height}px`
-        const ctx = canvas.getContext("2d")
-        if (isNull(ctx)) return
+        const ctx = new DeviceGraphics(canvas)
+        ctx.begin(width * dpr, height * dpr)
         ctx.scale(dpr, dpr)
         const maxChannels = Math.max(...layers.map(layer => layer.channels))
         const layerCount = layers.length
@@ -44,7 +43,6 @@ export const ArchitectureCanvas = ({lifecycle, model}: Construct) => {
         const green = Colors.green.toString()
         const orange = Colors.orange.toString()
         const shadow = Colors.shadow.toString()
-        ctx.clearRect(0, 0, width, height)
         ctx.font = "9px Rubik"
         ctx.textAlign = "center"
         ctx.textBaseline = "top"
@@ -92,6 +90,7 @@ export const ArchitectureCanvas = ({lifecycle, model}: Construct) => {
         ctx.fill()
         ctx.fillStyle = shadow
         ctx.fillText("Out", outX + ioWidth / 2, centerY + ioHeight / 2 + 2)
+        ctx.end()
     }))
     return canvas
 }

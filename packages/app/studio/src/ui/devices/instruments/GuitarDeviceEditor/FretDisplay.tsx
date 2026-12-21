@@ -1,10 +1,11 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./FretDisplay.sass?inline"
 import {clamp, int, isDefined, Lifecycle, Nullable, Terminator} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
 import {Events, Html} from "@opendaw/lib-dom"
 import {Guitar, Harmony, MidiKeys} from "@opendaw/lib-dsp"
 import {GuitarDeviceBoxAdapter} from "@opendaw/studio-adapters"
-import {CanvasPainter, ContextMenu, MenuItem, Project} from "@opendaw/studio-core"
+import {ContextMenu, MenuItem, Project} from "@opendaw/studio-core"
 import {Colors} from "@opendaw/studio-enums"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 
@@ -46,8 +47,8 @@ export const FretDisplay = ({lifecycle, project, adapter, selector}: Construct) 
         return fretted.length === 0 || Math.max(...fretted) <= Frets - 1 ? 1 : clamp(Math.min(...fretted), 1, MaxBase)
     }
     const live = {frets: new Array<int>(Guitar.Strings).fill(Guitar.Muted) as ReadonlyArray<int>, lit: 0}
-    const canvas: HTMLCanvasElement = <canvas/>
-    const painter = lifecycle.own(new CanvasPainter(canvas, ({devicePixelRatio, context, actualWidth, actualHeight}) => {
+    const canvas: SVGSVGElement = <svg data-graph=""/>
+    const painter = lifecycle.own(new DevicePainter(canvas, ({devicePixelRatio, context, actualWidth, actualHeight}) => {
         const {tab, lit, base, open, custom} = shown
         const top = Margin.top * devicePixelRatio
         const left = Margin.left * devicePixelRatio

@@ -1,8 +1,9 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./Display.sass?inline"
 import {Html} from "@opendaw/lib-dom"
 import {Lifecycle, TAU} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {AutomatableParameterFieldAdapter} from "@opendaw/studio-adapters"
 import {LiveStreamReceiver} from "@opendaw/lib-fusion"
 import {Address} from "@opendaw/lib-box"
@@ -20,8 +21,8 @@ type Construct = {
 export const EnvelopeDisplay = ({lifecycle, sustain, receiver, address}: Construct) => {
     const envValues = new Float32Array(32).fill(-1)
     return (
-        <canvas className={className} onInit={canvas => {
-            const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+        <svg data-graph="" className={className} onInit={canvas => {
+            const painter = lifecycle.own(new DevicePainter(canvas, painter => {
                 const {context, actualWidth, actualHeight, devicePixelRatio} = painter
                 const padding = devicePixelRatio * 2
                 const top = padding
@@ -35,7 +36,7 @@ export const EnvelopeDisplay = ({lifecycle, sustain, receiver, address}: Constru
                 }
                 const s = sustain.getControlledValue()
                 context.lineWidth = devicePixelRatio
-                const path = new Path2D()
+                const path = new DevicePath()
                 path.moveTo(0, valueToY(adsr(0, s)))
                 for (let x = 1; x <= actualWidth; x++) {
                     path.lineTo(x, valueToY(adsr(x / actualWidth, s)))

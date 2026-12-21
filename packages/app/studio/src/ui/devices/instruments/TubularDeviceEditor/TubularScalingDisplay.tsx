@@ -1,7 +1,7 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import {clamp, Editing, Lifecycle} from "@opendaw/lib-std"
 import {Events} from "@opendaw/lib-dom"
 import {createElement} from "@opendaw/lib-jsx"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {TubularDeviceBoxAdapter} from "@opendaw/studio-adapters"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 
@@ -16,19 +16,18 @@ type Construct = {
 // break point moves horizontally, an end moves vertically through zero (flipping the curve's sign), shift
 // = fine.
 export const TubularScalingDisplay = ({lifecycle, editing, operator}: Construct) => {
-    const canvas: HTMLCanvasElement = <canvas/>
+    const canvas: SVGSVGElement = <svg data-graph=""/>
     const {breakPoint, leftDepth, rightDepth, leftCurve, rightCurve} = operator
     const shape = (curve: number, distance: number): number => {
         const magnitude = curve === 0 || curve === 3 ? distance : (Math.exp(distance * 4.0) - 1.0) / (Math.exp(4.0) - 1.0)
         return curve < 2 ? -magnitude : magnitude
     }
-    const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+    const painter = lifecycle.own(new DevicePainter(canvas, painter => {
         const {context, actualWidth, actualHeight, devicePixelRatio} = painter
         const padding = devicePixelRatio * 3
         const mid = actualHeight / 2
         const amplitude = mid - padding
         const split = breakPoint.getValue() / 99.0
-        context.clearRect(0, 0, actualWidth, actualHeight)
         context.lineWidth = devicePixelRatio
         context.setLineDash([2, 3])
         context.strokeStyle = "rgba(255, 255, 255, 0.08)"

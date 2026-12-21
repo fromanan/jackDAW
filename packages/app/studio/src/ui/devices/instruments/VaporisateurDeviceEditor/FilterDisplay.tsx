@@ -1,8 +1,9 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./Display.sass?inline"
 import {Html} from "@opendaw/lib-dom"
 import {int, Lifecycle} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {AutomatableParameterFieldAdapter, VaporisateurSettings} from "@opendaw/studio-adapters"
 import {BiquadCoeff, gainToDb} from "@opendaw/lib-dsp"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
@@ -22,8 +23,8 @@ export const FilterDisplay = ({lifecycle, cutoff, resonance, order}: Construct) 
     let magResponse = new Float32Array(0)
     let phaseResponse = new Float32Array(0)
     return (
-        <canvas className={className} onInit={canvas => {
-            const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+        <svg data-graph="" className={className} onInit={canvas => {
+            const painter = lifecycle.own(new DevicePainter(canvas, painter => {
                 const {context, actualWidth, actualHeight, devicePixelRatio} = painter
                 const oversampling = 4
                 const invOversampling = 1.0 / oversampling
@@ -48,7 +49,7 @@ export const FilterDisplay = ({lifecycle, cutoff, resonance, order}: Construct) 
                 }
                 coeff.getFrequencyResponse(frequency, magResponse, phaseResponse)
                 context.lineWidth = devicePixelRatio
-                const path = new Path2D()
+                const path = new DevicePath()
                 path.moveTo(0, gainToY(magResponse[0]))
                 for (let x = 1; x < oversampledWidth; x++) {
                     const y = gainToY(magResponse[x])

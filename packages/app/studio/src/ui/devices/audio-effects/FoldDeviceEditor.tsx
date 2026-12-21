@@ -1,3 +1,4 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./FoldDeviceEditor.sass?inline"
 import {DeviceHost, FoldDeviceBoxAdapter} from "@opendaw/studio-adapters"
 import {Lifecycle, TAU} from "@opendaw/lib-std"
@@ -7,7 +8,7 @@ import {MenuItems} from "@/ui/devices/menu-items.ts"
 import {DevicePeakMeter} from "@/ui/devices/panel/DevicePeakMeter.tsx"
 import {Html} from "@opendaw/lib-dom"
 import {StudioService} from "@/service/StudioService"
-import {CanvasPainter, EffectFactories} from "@opendaw/studio-core"
+import {EffectFactories} from "@opendaw/studio-core"
 import {dbToGain, wavefold} from "@opendaw/lib-dsp"
 import {ControlBuilder} from "@/ui/devices/ControlBuilder"
 import {RadioGroup} from "@/ui/components/RadioGroup"
@@ -46,8 +47,8 @@ export const FoldDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Cons
                                                   {value: 2, element: (<span>8</span>)}
                                               ]}/>
                               </div>
-                              <canvas onInit={canvas => {
-                                  const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+                              <svg data-graph="" onInit={canvas => {
+                                  const painter = lifecycle.own(new DevicePainter(canvas, painter => {
                                       const scale = 16 // oversampling
                                       const {devicePixelRatio, context, actualWidth, actualHeight} = painter
                                       const w = actualWidth * scale

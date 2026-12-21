@@ -1,6 +1,7 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
 import {MidiKeys} from "@opendaw/lib-dsp"
 import {isAbsent, Optional} from "@opendaw/lib-std"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {Colors} from "@opendaw/studio-enums"
 import {Fonts} from "@/ui/Fonts"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
@@ -10,7 +11,7 @@ import {TunerPoint, TunerTiming, TunerViewState} from "./TunerViewState"
 
 export class TunerRenderer {
     readonly #state: TunerViewState
-    #context: Optional<CanvasRenderingContext2D>
+    #context: Optional<DeviceGraphics>
     #frame: TunerCanvasLayout.Frame
 
     constructor(state: TunerViewState) {
@@ -18,7 +19,7 @@ export class TunerRenderer {
         this.#frame = TunerCanvasLayout.fit(TunerLayout.minWidth, TunerLayout.height)
     }
 
-    paint(painter: CanvasPainter, now: number, histogram: boolean, strobe: boolean, frequency: boolean, reference: number): void {
+    paint(painter: DevicePainter, now: number, histogram: boolean, strobe: boolean, frequency: boolean, reference: number): void {
         const context = painter.context
         this.#context = context
         this.#frame = TunerCanvasLayout.fit(painter.actualWidth, painter.actualHeight, painter.devicePixelRatio)

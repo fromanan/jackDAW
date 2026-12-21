@@ -1,6 +1,7 @@
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
 import css from "./RevampDeviceEditor.sass?inline"
 import {DeviceHost, Parameters, RevampDeviceBoxAdapter} from "@opendaw/studio-adapters"
-import {asDefined, int, Lifecycle} from "@opendaw/lib-std"
+import {int, Lifecycle} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
 import {DeviceEditor} from "@/ui/devices/DeviceEditor.tsx"
 import {Column} from "@/ui/devices/Column.tsx"
@@ -40,9 +41,9 @@ type Construct = {
 
 export const RevampDeviceEditor = ({adapter, service, lifecycle, deviceHost}: Construct) => {
     const {project} = service
-    const curves: HTMLCanvasElement = <canvas/>
-    const spectrum: HTMLCanvasElement = <canvas/>
-    const spectrumContext = asDefined(spectrum.getContext("2d"))
+    const curves: SVGSVGElement = <svg data-graph=""/>
+    const spectrum: SVGSVGElement = <svg data-graph=""/>
+    const spectrumContext = new DeviceGraphics(spectrum)
     const spectrumScale = new LinearScale(-60.0, -3.0)
     const spectrumLow = new Float32Array(LowBandAnalyser.NUM_BINS)
     lifecycle.ownAll(

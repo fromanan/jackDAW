@@ -1,1 +1,1 @@
-export const LKR = [0.625, 2, 0.625]
+export const LKR = [0.75, 2, 0.75]

@@ -1,3 +1,4 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import {PreviewEnvelope} from "@/audio/PreviewEnvelope"
 import css from "./ChopDialog.sass?inline"
 import {createElement} from "@opendaw/lib-jsx"
@@ -7,12 +8,12 @@ import {
     StringMapping, Terminator, unitValue
 } from "@opendaw/lib-std"
 import {AudioData, MidiKeys} from "@opendaw/lib-dsp"
-import {Peaks, PeaksPainter} from "@opendaw/lib-fusion"
+import {Peaks} from "@opendaw/lib-fusion"
 import {AudioFileBox} from "@opendaw/studio-boxes"
 import {
     ChopMath, ChopMode, ChopModel, GridDivision, GridDivisions, PlayfieldChopSlice, PlayfieldDeviceBoxAdapter
 } from "@opendaw/studio-adapters"
-import {AudioContexts, CanvasPainter, ElementCapturing, TimelineRange, Workers} from "@opendaw/studio-core"
+import {AudioContexts, ElementCapturing, TimelineRange, Workers} from "@opendaw/studio-core"
 import {Colors, IconSymbol} from "@opendaw/studio-enums"
 import {Button} from "@/ui/components/Button"
 import {Dialog} from "@/ui/components/Dialog"
@@ -53,7 +54,7 @@ const openChopDialog = (
     const phase = new DefaultObservableValue<"preslice" | "edit">("preslice")
     const transientSeconds: Array<number> = []
 
-    const canvas: HTMLCanvasElement = (<canvas/>)
+    const canvas: SVGSVGElement = (<svg data-graph=""/>)
     const range = lifecycle.own(new TimelineRange())
     range.maxUnits = Math.max(1, audioData.numberOfFrames)
     range.showAll()
@@ -134,20 +135,19 @@ const openChopDialog = (
             : `${slices.length} slices → ${MidiKeys.toFullString(from)} … ${MidiKeys.toFullString(to)}`
     }
 
-    const painter = lifecycle.own(new CanvasPainter(canvas, ({context, actualWidth, actualHeight, width}) => {
+    const painter = lifecycle.own(new DevicePainter(canvas, ({context, actualWidth, actualHeight, width}) => {
         range.width = width
-        context.clearRect(0, 0, actualWidth, actualHeight)
         const {numChannels} = peaks
         const rowHeight = actualHeight / numChannels
         context.fillStyle = "rgba(255,255,255,0.55)"
         for (let channelIndex = 0; channelIndex < numChannels; channelIndex++) {
-            PeaksPainter.renderPixelStrips(context, peaks, channelIndex, {
+            context.waveform(peaks, channelIndex, {
                 u0: range.unitMin, u1: range.unitMax, x0: 0, x1: actualWidth, v0: 1.1, v1: -1.1,
                 y0: rowHeight * channelIndex, y1: rowHeight * (channelIndex + 1)
             })
         }
         const slices = model.slices(startKeyValue.getValue())
-        const dpr = devicePixelRatio
+        const dpr = 1
         context.font = `${Math.round(9 * dpr)}px sans-serif`
         context.textBaseline = "top"
         for (let index = 0; index < slices.length; index++) {

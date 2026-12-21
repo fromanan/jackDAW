@@ -1,4 +1,7 @@
-import {CanvasUnitPainter, Scale} from "@opendaw/studio-core"
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
+import {Scale} from "@opendaw/studio-core"
 import {int, isDefined, linear, Nullable, Optional, Terminable} from "@opendaw/lib-std"
 import {RevampDeviceBoxAdapter} from "@opendaw/studio-adapters"
 import {Bell, CurveRenderer, HighPass, HighShelf, LowPass, LowShelf} from "@/ui/devices/audio-effects/Revamp/Curves.ts"
@@ -6,13 +9,14 @@ import {ColorSets, curveSampleRate} from "./constants.ts"
 import {gainToDb, LowBandAnalyser} from "@opendaw/lib-dsp"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 
-export const plotSpectrum = (context: CanvasRenderingContext2D,
+export const plotSpectrum = (context: DeviceGraphics,
                              xAxis: Scale,
                              yAxis: Scale,
                              spectrum: Float32Array,
                              sampleRate: number,
                              low?: Optional<Float32Array>) => {
-    const {canvas} = context
+    const {root: canvas} = context
+    const level = (energy: number) => energy > 0 ? Math.max(0, yAxis.unitToNorm(gainToDb(energy))) : 0
     const freqStep = sampleRate / (spectrum.length << 1)
     const lowStep = LowBandAnalyser.binWidth(sampleRate)
     const firstLowBin = isDefined(low) ? Math.ceil(20.0 / lowStep) : 0
@@ -23,13 +27,14 @@ export const plotSpectrum = (context: CanvasRenderingContext2D,
         ? low[firstLowBin + index] : spectrum[firstBin + index - numLowBins]
     const frequencyAt = (index: int): number => index < numLowBins
         ? (firstLowBin + index) * lowStep : (firstBin + index - numLowBins) * freqStep
-    const width = canvas.width = canvas.clientWidth * devicePixelRatio
-    const height = canvas.height = canvas.clientHeight * devicePixelRatio
+    const width = canvas.clientWidth
+    const height = canvas.clientHeight
+    context.begin(width, height)
     let x0: int = 0 | 0
     let lastEnergy = energyAt(0)
     let currentEnergy = lastEnergy
-    const path2D = new Path2D()
-    path2D.moveTo(0, (1.0 - yAxis.unitToNorm(gainToDb(lastEnergy))) * height)
+    const path2D = new DevicePath()
+    path2D.moveTo(0, (1.0 - level(lastEnergy)) * height)
     for (let i = 1; i < numBins; ++i) {
         const energy = energyAt(i)
         if (currentEnergy < energy) {
@@ -43,8 +48,8 @@ export const plotSpectrum = (context: CanvasRenderingContext2D,
         if (x0 < x1) {
             const xn = x1 - x0
             const scale = 1.0 / xn
-            const y1 = yAxis.unitToNorm(gainToDb(lastEnergy))
-            const y2 = yAxis.unitToNorm(gainToDb(currentEnergy))
+            const y1 = level(lastEnergy)
+            const y2 = level(currentEnergy)
             for (let x = 1; x <= xn; ++x) {
                 path2D.lineTo(x0 + x, (1.0 - linear(y1, y2, x * scale)) * height)
             }
@@ -61,9 +66,10 @@ export const plotSpectrum = (context: CanvasRenderingContext2D,
     path2D.lineTo(0, height)
     path2D.closePath()
     context.fill(path2D)
+    context.end()
 }
 
-export const createCurveRenderer = (canvas: HTMLCanvasElement,
+export const createCurveRenderer = (canvas: SVGSVGElement,
                                     xAxis: Scale,
                                     yAxis: Scale,
                                     adapter: RevampDeviceBoxAdapter): Terminable => {
@@ -78,7 +84,7 @@ export const createCurveRenderer = (canvas: HTMLCanvasElement,
         new LowPass(lowPass, ColorSets[6], curveSampleRate)
     ]
     let responseArrays: Nullable<[Float32Array, Float32Array, Float32Array]> = null
-    const canvasPainter = new CanvasUnitPainter(canvas, xAxis, yAxis, painter => {
+    const canvasPainter = new DevicePainter(canvas, painter => {
         if (responseArrays === null || responseArrays[0].length !== painter.actualWidth) {
             const n = Math.ceil(painter.actualWidth)
             responseArrays = [new Float32Array(n), new Float32Array(n), new Float32Array(n)]
@@ -97,13 +103,13 @@ export const createCurveRenderer = (canvas: HTMLCanvasElement,
         }
         renderers.forEach(renderer => renderer.update(painter, frequencies, phaseResponse, totalResponse))
         context.strokeStyle = "rgba(255, 255, 255, 0.5)"
-        const curve = new Path2D()
+        const curve = new DevicePath()
         for (let x = 0; x < totalResponse.length; x++) {
             const y = Math.round(painter.unitToY(totalResponse[x])) - 0.5
             if (x === 0) {curve.moveTo(x, y)} else {curve.lineTo(x, y)}
         }
         context.stroke(curve)
-    })
+    }, yAxis)
     return Terminable.many(
         canvasPainter,
         ...renderers,

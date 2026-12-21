@@ -24,7 +24,10 @@ component
     white-space: nowrap
 
   > canvas
-    height: 100%
     aspect-ratio: 1280 / 720
     border-radius: 0.5em
     @include colors.panel-background-dark
+    height: min(100%, 11vw)
+
+    &:fullscreen
+      height: 100%

@@ -1,8 +1,9 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import {clamp, isDefined, Lifecycle, MutableObservableValue, Option, Optional} from "@opendaw/lib-std"
 import {Dragging, Events, Html} from "@opendaw/lib-dom"
 import {createElement} from "@opendaw/lib-jsx"
 import {DeviceHost, TunerDeviceBoxAdapter} from "@opendaw/studio-adapters"
-import {CanvasPainter, EffectFactories} from "@opendaw/studio-core"
+import {EffectFactories} from "@opendaw/studio-core"
 import {StudioService} from "@/service/StudioService"
 import {ParameterLabel} from "@/ui/components/ParameterLabel"
 import {DeviceEditor} from "@/ui/devices/DeviceEditor"
@@ -24,14 +25,14 @@ export const TunerDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Con
     const {editing} = project
     const {box} = adapter
     const {reference} = adapter.namedParameter
-    const canvas: HTMLCanvasElement = <canvas/>
+    const canvas: SVGSVGElement = <svg data-graph=""/>
     const state = new TunerViewState(box.historyCenter.getValue(), box.historySpan.getValue())
     const renderer = new TunerRenderer(state)
     const pending: {timer: Optional<number>} = {timer: undefined}
     const range = (): TunerRange => ({center: box.historyCenter.getValue(), span: box.historySpan.getValue()})
     const update = () => state.update(performance.now(), box.enabled.getValue(),
         reference.getControlledValue(), box.autoFollow.getValue(), range())
-    const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+    const painter = lifecycle.own(new DevicePainter(canvas, painter => {
         update()
         renderer.paint(painter, performance.now(), box.view.getValue() === 1, box.strobe.getValue(),
             box.showFrequency.getValue(), reference.getControlledValue())

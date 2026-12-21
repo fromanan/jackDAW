@@ -1,6 +1,7 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import {Lifecycle} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {AutomatableParameterFieldAdapter} from "@opendaw/studio-adapters"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 
@@ -13,8 +14,8 @@ type Construct = {
 // The output low-pass as a magnitude curve on a log axis (60 Hz to 19 kHz, Dexed's cutoff mapping),
 // 24 dB per octave with a resonance peak; flat when the cutoff is fully open (the filter is bypassed).
 export const TubularFilterDisplay = ({lifecycle, cutoff, resonance}: Construct) => {
-    const canvas: HTMLCanvasElement = <canvas/>
-    const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+    const canvas: SVGSVGElement = <svg data-graph=""/>
+    const painter = lifecycle.own(new DevicePainter(canvas, painter => {
         const {context, actualWidth, actualHeight, devicePixelRatio} = painter
         const padding = devicePixelRatio * 4
         const top = padding
@@ -27,7 +28,6 @@ export const TubularFilterDisplay = ({lifecycle, cutoff, resonance}: Construct) 
         const minDb = -48.0
         const maxDb = 18.0
         const dbToY = (db: number) => bottom - (db - minDb) / (maxDb - minDb) * (bottom - top)
-        context.clearRect(0, 0, actualWidth, actualHeight)
         context.lineWidth = devicePixelRatio
         context.setLineDash([2, 3])
         context.strokeStyle = "rgba(255, 255, 255, 0.08)"
@@ -36,7 +36,7 @@ export const TubularFilterDisplay = ({lifecycle, cutoff, resonance}: Construct) 
         context.lineTo(actualWidth, dbToY(0.0))
         context.stroke()
         context.setLineDash([])
-        const path = new Path2D()
+        const path = new DevicePath()
         for (let x = 0; x <= actualWidth; x++) {
             const frequency = 20.0 * Math.pow(1000.0, x / actualWidth)
             const octaves = Math.log2(frequency / hz)

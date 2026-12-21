@@ -1,3 +1,4 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./VelocityDeviceEditor.sass?inline"
 import {DeviceHost, VelocityDeviceBoxAdapter} from "@opendaw/studio-adapters"
 import {Arrays, int, Lifecycle, linear, TAU, unitValue} from "@opendaw/lib-std"
@@ -8,7 +9,7 @@ import {ControlBuilder} from "@/ui/devices/ControlBuilder.tsx"
 import {DeviceMidiMeter} from "@/ui/devices/panel/DeviceMidiMeter.tsx"
 import {Html} from "@opendaw/lib-dom"
 import {StudioService} from "@/service/StudioService"
-import {CanvasPainter, EffectFactories} from "@opendaw/studio-core"
+import {EffectFactories} from "@opendaw/studio-core"
 import {Icon} from "@/ui/components/Icon"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 import {Colors, IconSymbol} from "@opendaw/studio-enums"
@@ -37,8 +38,8 @@ export const VelocityDeviceEditor = ({lifecycle, service, adapter, deviceHost}: 
                           <div className={className}>
                               <div className="header">
                                   <div className="canvas">
-                                      <canvas onInit={canvas => {
-                                          const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+                                      <svg data-graph="" onInit={canvas => {
+                                          const painter = lifecycle.own(new DevicePainter(canvas, painter => {
                                               const {context, devicePixelRatio, width, height} = painter
                                               const pad = 4
                                               const right = width - pad

@@ -1,10 +1,11 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./ChordKeysDeviceEditor.sass?inline"
 import {AutomatableParameterFieldAdapter, ChordKeysDeviceBoxAdapter, DeviceHost} from "@opendaw/studio-adapters"
 import {int, isInstanceOf, Lifecycle} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
 import {Html} from "@opendaw/lib-dom"
 import {Harmony, MidiKeys} from "@opendaw/lib-dsp"
-import {CanvasPainter, EffectFactories} from "@opendaw/studio-core"
+import {EffectFactories} from "@opendaw/studio-core"
 import {Colors, IconSymbol} from "@opendaw/studio-enums"
 import {DeviceEditor} from "@/ui/devices/DeviceEditor.tsx"
 import {MenuItems} from "@/ui/devices/menu-items.ts"
@@ -46,9 +47,9 @@ export const ChordKeysDeviceEditor = ({lifecycle, service, adapter, deviceHost}:
     const degreeCells: ReadonlyArray<HTMLElement> = degreeNames.map((name, index) => (
         <div><span className="number">{String(index + 1)}</span>{name}</div>
     ))
-    const output: HTMLCanvasElement = <canvas/>
-    const painter = lifecycle.own(new CanvasPainter(output, ({context}) =>
-        ChordKeysKeyboard.draw(context, output.width, output.height, outputLow, Octaves, pitch => sounding.includes(pitch), () => "")))
+    const output: SVGSVGElement = <svg data-graph=""/>
+    const painter = lifecycle.own(new DevicePainter(output, ({context}) =>
+        ChordKeysKeyboard.draw(context, output.clientWidth, output.clientHeight, outputLow, Octaves, pitch => sounding.includes(pitch), () => "")))
     const select = (parameter: AutomatableParameterFieldAdapter<int>, names: ReadonlyArray<string>, wide: boolean) => (
         <div className={Html.buildClassList("parameter", "select", wide && "wide")}>
             <div className="name">{parameter.name}</div>

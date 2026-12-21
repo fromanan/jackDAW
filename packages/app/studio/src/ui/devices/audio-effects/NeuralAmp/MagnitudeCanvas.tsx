@@ -1,7 +1,8 @@
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
 import {createElement} from "@opendaw/lib-jsx"
 import {Html} from "@opendaw/lib-dom"
 import {Colors} from "@opendaw/studio-enums"
-import {isNull, Lifecycle} from "@opendaw/lib-std"
+import {Lifecycle} from "@opendaw/lib-std"
 
 type Construct = {
     lifecycle: Lifecycle
@@ -9,18 +10,16 @@ type Construct = {
 }
 
 export const MagnitudeCanvas = ({lifecycle, weights}: Construct) => {
-    const canvas: HTMLCanvasElement = <canvas/>
+    const canvas: SVGSVGElement = <svg data-graph=""/>
     lifecycle.own(Html.watchResize(canvas, () => {
         if (!canvas.isConnected) {return}
         const width = canvas.clientWidth
         if (width === 0) {return}
         const dpr = window.devicePixelRatio
         const height = 32
-        canvas.width = width * dpr
-        canvas.height = height * dpr
         canvas.style.height = `${height}px`
-        const ctx = canvas.getContext("2d")
-        if (isNull(ctx)) {return}
+        const ctx = new DeviceGraphics(canvas)
+        ctx.begin(width * dpr, height * dpr)
         ctx.scale(dpr, dpr)
         const segmentCount = 40
         const segmentSize = Math.floor(weights.length / segmentCount)
@@ -37,7 +36,6 @@ export const MagnitudeCanvas = ({lifecycle, weights}: Construct) => {
         const maxAvg = Math.max(...segments)
         const barW = width / segmentCount
         const purple = Colors.purple.toString()
-        ctx.clearRect(0, 0, width, height)
         ctx.fillStyle = purple
         for (let index = 0; index < segmentCount; index++) {
             const barHeight = (segments[index] / maxAvg) * height
@@ -45,6 +43,7 @@ export const MagnitudeCanvas = ({lifecycle, weights}: Construct) => {
             const y = height - barHeight
             ctx.fillRect(x, y, barW - 1, barHeight)
         }
+        ctx.end()
     }))
     return canvas
 }

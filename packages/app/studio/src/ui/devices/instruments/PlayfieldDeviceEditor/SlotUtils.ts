@@ -1,18 +1,17 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import {int} from "@opendaw/lib-std"
 import {PeaksPainter} from "@opendaw/lib-fusion"
-import {CanvasPainter} from "@opendaw/studio-core"
 
 import {NanoDeviceBoxAdapter, PlayfieldSampleBoxAdapter} from "@opendaw/studio-adapters"
 
 export namespace SlotUtils {
     export const color = (semitone: int) => `hsl(${semitone / 13 * 360}, 100%, 70%)`
 
-    export const waveform = ({context, width, height}: CanvasPainter,
+    export const waveform = ({context, width, height, devicePixelRatio}: DevicePainter,
                              sample: NanoDeviceBoxAdapter | PlayfieldSampleBoxAdapter,
                              semitone: int, forceBounds: boolean = false): void => sample.file().match({
-        none: () => context.clearRect(0, 0, width, height),
+        none: () => context.begin(width, height),
         some: file => {
-            context.clearRect(0, 0, width, height)
             file.getOrCreateLoader().peaks.ifSome(peaks => {
                 const {numFrames, numChannels} = peaks
                 const {sampleStart, sampleEnd} = sample.namedParameter
@@ -32,7 +31,7 @@ export namespace SlotUtils {
                     layout.x1 = x1
                     layout.y0 = rowHeight * channelIndex
                     layout.y1 = rowHeight * (channelIndex + 1)
-                    PeaksPainter.renderPixelStrips(context, peaks, channelIndex, layout)
+                    context.waveform(peaks, channelIndex, layout)
                 }
                 if (x0 > 0.0 || forceBounds) {
                     context.fillRect(Math.round(x0), 0, 1, height * devicePixelRatio)
@@ -49,7 +48,7 @@ export namespace SlotUtils {
                         layout.x1 = x0
                         layout.y0 = rowHeight * channelIndex
                         layout.y1 = rowHeight * (channelIndex + 1)
-                        PeaksPainter.renderPixelStrips(context, peaks, channelIndex, layout)
+                        context.waveform(peaks, channelIndex, layout)
                     }
                 }
                 if (u1 < numFrames) {
@@ -61,7 +60,7 @@ export namespace SlotUtils {
                         layout.x1 = wd
                         layout.y0 = rowHeight * channelIndex
                         layout.y1 = rowHeight * (channelIndex + 1)
-                        PeaksPainter.renderPixelStrips(context, peaks, channelIndex, layout)
+                        context.waveform(peaks, channelIndex, layout)
                     }
                 }
                 context.globalAlpha = 1.0
@@ -72,7 +71,7 @@ export namespace SlotUtils {
     export const SilenceLevel = 0.001
 
     // a pad's oscilloscope scaled to `peak`, a thin centre line while silent
-    export const scope = ({context, actualWidth, actualHeight, devicePixelRatio}: CanvasPainter, values: Float32Array,
+    export const scope = ({context, actualWidth, actualHeight, devicePixelRatio}: DevicePainter, values: Float32Array,
                           peak: number, semitone: int): void => {
         const center = actualHeight / 2
         context.strokeStyle = color(semitone)

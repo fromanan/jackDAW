@@ -1,8 +1,9 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./EnvelopeEditor.sass?inline"
 import {clamp, DefaultObservableValue, Editing, int, Lifecycle, Terminator} from "@opendaw/lib-std"
 import {Events, Html} from "@opendaw/lib-dom"
 import {createElement} from "@opendaw/lib-jsx"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 import {Address, Float32Field, Int32Field} from "@opendaw/lib-box"
 import {LiveStreamReceiver} from "@opendaw/lib-fusion"
@@ -81,7 +82,7 @@ export const EnvelopeEditor = ({lifecycle, editing, envelopes, lineIndex, receiv
             {levelValue}
         </div>
     )
-    const canvas: HTMLCanvasElement = (<canvas/>)
+    const canvas: SVGSVGElement = (<svg data-graph=""/>)
     const lane: HTMLElement = (<div className="lane"/>)
     const active = (): NeonEnvelope => envelopes[lineIndex.getValue() * 3 + tabIndex.getValue()]
     const handleX = (stage: int, rate: number): number => (stage + (99.0 - rate) / 99.0) / STAGES
@@ -146,7 +147,7 @@ export const EnvelopeEditor = ({lifecycle, editing, envelopes, lineIndex, receiv
             })
         })
     )
-    const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+    const painter = lifecycle.own(new DevicePainter(canvas, painter => {
         const {context, actualWidth, actualHeight, devicePixelRatio} = painter
         const envelope = active()
         const rates = rateFields(envelope).map(field => field.getValue())
@@ -158,7 +159,6 @@ export const EnvelopeEditor = ({lifecycle, editing, envelopes, lineIndex, receiv
         const bottom = actualHeight - padding
         const levelToY = (level: number) => bottom + (top - bottom) * (level / 99.0)
         const slot = actualWidth / STAGES
-        context.clearRect(0, 0, actualWidth, actualHeight)
         context.lineWidth = devicePixelRatio
         context.setLineDash([2, 3])
         context.strokeStyle = "rgba(255, 255, 255, 0.08)"
@@ -179,7 +179,7 @@ export const EnvelopeEditor = ({lifecycle, editing, envelopes, lineIndex, receiv
             context.stroke()
             context.setLineDash([])
         }
-        const path = new Path2D()
+        const path = new DevicePath()
         path.moveTo(0, levelToY(0))
         const endX = end * slot
         for (let stage = 0; stage < end; stage++) {

@@ -1,8 +1,9 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./WaveDisplay.sass?inline"
 import {Lifecycle} from "@opendaw/lib-std"
 import {Html} from "@opendaw/lib-dom"
 import {createElement} from "@opendaw/lib-jsx"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 import {AutomatableParameterFieldAdapter} from "@opendaw/studio-adapters"
 
@@ -58,19 +59,18 @@ const sample = (wave: number, x: number): number => {
 
 // A one-cycle glyph of the SELECTED CZ waveform (full-DCW shape) — the wave cells' icon.
 export const WaveDisplay = ({lifecycle, parameter, offValue}: Construct) => {
-    const canvas: HTMLCanvasElement = (<canvas className={className}/>)
-    const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+    const canvas: SVGSVGElement = (<svg data-graph="" className={className}/>)
+    const painter = lifecycle.own(new DevicePainter(canvas, painter => {
         const {context, actualWidth, actualHeight, devicePixelRatio} = painter
         const value = parameter.getControlledValue()
         const wave = offValue === true ? value - 1 : value
-        context.clearRect(0, 0, actualWidth, actualHeight)
         context.lineWidth = devicePixelRatio
         const padding = devicePixelRatio * 2
         const top = padding
         const bottom = actualHeight - padding
         const middle = actualHeight * 0.5
         const amplitude = middle - padding
-        const path = new Path2D()
+        const path = new DevicePath()
         if (wave < 0) {
             context.setLineDash([devicePixelRatio * 3, devicePixelRatio * 3])
             path.moveTo(0, middle)

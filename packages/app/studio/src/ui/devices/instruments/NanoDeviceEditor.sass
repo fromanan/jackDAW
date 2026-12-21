@@ -10,14 +10,14 @@ component
   @include mixins.Control
 
   div.name
-    color: var(--color-shadow)
+    color: var(--color-gray)
     margin: 0 0 0 0.375em
     font-size: 0.625em
     white-space: nowrap
 
   div.parameter-stack
     display: grid
-    grid-template-columns: 2.625em 40px
+    grid-template-columns: 3.125em 52px
     grid-template-rows: auto 18px 18px
     column-gap: 0.125em
     row-gap: 0.25em
@@ -67,21 +67,21 @@ component
     > div.label
       grid-column: 1 / -1
       align-self: start
-      padding: 1px 4px
-      font-size: 9px
+      padding: 3px 4px
+      font-size: 11px
       letter-spacing: 0.2px
       text-align: center
       white-space: nowrap
-      color: rgba(black, 0.8)
-      background-color: color-mix(in srgb, var(--color) 66%, black)
+      color: var(--color)
+      background-color: color-mix(in srgb, var(--color) 12%, var(--studio-well))
 
     label
       justify-self: end
-      min-width: 40px
+      min-width: 52px
       margin-right: 0.375em
 
     &.wide
-      grid-template-columns: 1.625em 40px 0 1.625em 40px
+      grid-template-columns: 2em 52px 0 2em 52px
 
       .mode
         grid-column: 4 / -1
@@ -120,7 +120,7 @@ component
     grid-column: 1 / -1
     align-self: stretch
     position: relative
-    background-color: rgba(black, 0.1)
+    background-color: var(--studio-well)
     border-radius: 2px
     box-shadow: 0 0.5px 1px 0 rgba(white, 0.1), 0 0.5px 1px 0 rgba(black, 0.1) inset
 
@@ -128,7 +128,10 @@ component
       outline: solid var(--color-green) 1px
       background-color: rgba(white, 0.04)
 
-    > canvas
+    > svg[data-graph]
+      &.playheads
+        pointer-events: none
+
       position: absolute
       inset: 12px
       width: calc(100% - 24px)
@@ -162,7 +165,7 @@ component
       padding: 2px 3px
       border-radius: 3px
       background-color: rgba(black, 0.2)
-      font-size: 0.5em
+      font-size: 0.625em
       color: var(--color-dark)
       pointer-events: none
       max-width: 80%

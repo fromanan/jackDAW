@@ -1,3 +1,4 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./EuclidDeviceEditor.sass?inline"
 import {
     Arrays, asInstanceOf, Color, int, isDefined, isRecord, Lifecycle, Maybe, Mulberry32, Notifier, Option, Optional, Procedure, Subscription, Terminator,
@@ -11,7 +12,7 @@ import {
     AudioBusBoxAdapter, AutomatableParameterFieldAdapter, DeviceHost, Euclid, EuclidDeviceBoxAdapter, TrackType
 } from "@opendaw/studio-adapters"
 import {EuclidLaneBox, NoteRegionBox} from "@opendaw/studio-boxes"
-import {CanvasPainter, ClipboardEntry, ClipboardManager, ContextMenu, MenuItem} from "@opendaw/studio-core"
+import {ClipboardEntry, ClipboardManager, ContextMenu, MenuItem} from "@opendaw/studio-core"
 import {Colors, IconSymbol} from "@opendaw/studio-enums"
 import {DeviceEditor} from "@/ui/devices/DeviceEditor.tsx"
 import {MenuItems} from "@/ui/devices/menu-items.ts"
@@ -456,10 +457,9 @@ export const EuclidDeviceEditor = ({lifecycle, service, adapter, deviceHost}: Co
             GrooveMenus.choiceItems(project, [box.patterns.fields()[edited].groove])(parent))}
                     appearance={{color: Colors.gray, activeColor: Colors.bright}}>{grooveLabel}</MenuButton>
     )
-    const canvas: HTMLCanvasElement = <canvas/>
+    const canvas: SVGSVGElement = <svg data-graph=""/>
     let playing: int = -1
-    const painter = lifecycle.own(new CanvasPainter(canvas, ({context, actualWidth, actualHeight}) => {
-        context.clearRect(0, 0, actualWidth, actualHeight)
+    const painter = lifecycle.own(new DevicePainter(canvas, ({context, actualWidth, actualHeight}) => {
         lane().ifSome(each => {
             const rhythm = Euclid.rhythmOf(each, edited)
             EuclidCircle.paint(context, actualWidth, actualHeight, {

@@ -1,8 +1,9 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./CorrodeDisplay.sass?inline"
 import {clamp, Editing, Lifecycle, Option, TAU} from "@opendaw/lib-std"
 import {Dragging, Html} from "@opendaw/lib-dom"
 import {createElement} from "@opendaw/lib-jsx"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {CorrodeDeviceBoxAdapter} from "@opendaw/studio-adapters"
 import {Colors} from "@opendaw/studio-enums"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
@@ -21,10 +22,9 @@ const Rows = 5
 
 export const CorrodeDisplay = ({lifecycle, editing, adapter}: Construct) => {
     const {mode, frequency, width: bandwidth, amount} = adapter.namedParameter
-    const canvas: HTMLCanvasElement = <canvas/>
-    const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+    const canvas: SVGSVGElement = <svg data-graph=""/>
+    const painter = lifecycle.own(new DevicePainter(canvas, painter => {
         const {context, actualWidth: width, actualHeight: height, devicePixelRatio: ratio} = painter
-        context.clearRect(0, 0, width, height)
         const inset = HandleRadius * ratio
         const plotWidth = width - 2.0 * inset
         const plotHeight = height - 2.0 * inset
@@ -44,7 +44,7 @@ export const CorrodeDisplay = ({lifecycle, editing, adapter}: Construct) => {
             const q = CorrodeDeviceBoxAdapter.widthToQ(bandwidth.getControlledValue())
             const low = frequency.valueMapping.y(0.0)
             const high = frequency.valueMapping.y(1.0)
-            const path = new Path2D()
+            const path = new DevicePath()
             for (let x = 0; x <= width; x += ratio) {
                 const hz = low * Math.pow(high / low, (x - inset) / plotWidth)
                 const db = CorrodeCurve.magnitudeDb(hz, center, q)

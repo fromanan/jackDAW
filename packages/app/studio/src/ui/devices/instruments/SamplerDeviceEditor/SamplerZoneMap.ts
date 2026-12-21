@@ -1,3 +1,4 @@
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
 import {Color, Func, int, isDefined, Option, Optional} from "@opendaw/lib-std"
 import {MidiKeys} from "@opendaw/lib-dsp"
 import {PeaksPainter} from "@opendaw/lib-fusion"
@@ -57,12 +58,11 @@ export namespace SamplerZoneMap {
         && entry.keyHigh === other.keyHigh && entry.velocityLow === other.velocityLow && entry.velocityHigh === other.velocityHigh
     const visible = ({group}: State, entry: Entry): boolean => group === -1 || entry.group === group
 
-    export const paint = (context: CanvasRenderingContext2D, width: number, height: number, scale: number,
+    export const paint = (context: DeviceGraphics, width: number, height: number, scale: number,
                           state: State): void => {
         const {entries, selection, pressed, rect, sounding} = state
         const keyWidth = width / NumKeys
         const yOf = (velocity: number): number => height * (1.0 - velocity / MaxVelocity)
-        context.clearRect(0, 0, width, height)
         context.fillStyle = Colors.shadow.opacity(0.12).toString()
         for (let key = 12; key < NumKeys; key += 12) {context.fillRect(Math.round(key * keyWidth), 0, scale, height)}
         context.font = `${8 * scale}px sans-serif`
@@ -221,7 +221,7 @@ export namespace SamplerZoneMap {
     }
 
     // black keys sit on their semitone column to line up with the map, white keys split below their centres
-    export const paintKeyboard = (context: CanvasRenderingContext2D, width: number, height: number, scale: number,
+    export const paintKeyboard = (context: DeviceGraphics, width: number, height: number, scale: number,
                                   state: State): void => {
         const {entries, selection, isNoteOn} = state
         const keyWidth = width / NumKeys
@@ -235,7 +235,6 @@ export namespace SamplerZoneMap {
             context.arc(centerX, centerY, 2.5 * scale, 0.0, Math.PI * 2.0)
             context.fill()
         }
-        context.clearRect(0, 0, width, height)
         for (let key = 0; key < NumKeys; key++) {
             if (MidiKeys.isBlackKey(key)) {continue}
             const octave = Math.floor(key / 12)
@@ -263,9 +262,8 @@ export namespace SamplerZoneMap {
     }
 
     // the read head of every voice that plays the zone: `positions` holds row and frame pairs, a row of -1 ends them
-    export const paintPlayheads = (context: CanvasRenderingContext2D, width: number, height: number, scale: number,
+    export const paintPlayheads = (context: DeviceGraphics, width: number, height: number, scale: number,
                                    positions: Float32Array, row: int, numberOfFrames: int): void => {
-        context.clearRect(0, 0, width, height)
         if (row < 0 || numberOfFrames <= 0) {return}
         context.fillStyle = Colors.bright.toString()
         for (let index = 0; index + 1 < positions.length; index += 2) {
@@ -285,9 +283,8 @@ export namespace SamplerZoneMap {
     }
 
     // the zone's sample with its start, end and loop, as far as the sample is loaded
-    export const paintWaveform = (context: CanvasRenderingContext2D, width: number, height: number, scale: number,
+    export const paintWaveform = (context: DeviceGraphics, width: number, height: number, scale: number,
                                   optZone: Optional<SamplerZoneBoxAdapter>): void => {
-        context.clearRect(0, 0, width, height)
         if (!isDefined(optZone)) {return}
         const {box} = optZone
         optZone.file().ifSome(file => file.getOrCreateLoader().peaks.ifSome(peaks => {
@@ -306,7 +303,7 @@ export namespace SamplerZoneMap {
                     layout.x1 = to * (width - scale)
                     layout.y0 = rowHeight * channel
                     layout.y1 = rowHeight * (channel + 1)
-                    PeaksPainter.renderPixelStrips(context, peaks, channel, layout)
+                    context.waveform(peaks, channel, layout)
                 }
             }
             context.fillStyle = Colors.blue.toString()

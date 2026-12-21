@@ -2,6 +2,7 @@
 @use "@/colors"
 
 component
+  zoom: var(--device-scale, 1)
   display: grid
   grid-template-rows: 2rem 1fr
   grid-template-columns: auto 1rem
@@ -9,25 +10,33 @@ component
   height: 100%
   overflow: hidden
   outline: none
-  background: var(--studio-surface)
+  background: var(--studio-deck)
+  --device-knob-size: 2em
+  --device-label-size: 10px
   box-shadow: var(--studio-frame)
   border-radius: var(--studio-radius)
 
   @include mixins.dragging
 
+  &:not(.minimized) > header
+    min-width: 12em
+
+    &.with-tools
+      min-width: 17em
+
   &:not(.enabled)
     filter: brightness(0.5) grayscale(1.0)
 
   > header
-    background: var(--studio-toolbar)
+    background: var(--studio-heading)
     box-shadow: var(--studio-divider)
     display: grid
     grid-template-columns: auto auto 1fr auto
     line-height: 2rem
     align-items: center
-    column-gap: 3px
+    column-gap: 5px
     padding: 0 1px 0 0.25rem
-    font-size: 11px
+    font-size: 12px
     overflow: hidden
     color: var(--color-gray)
     outline: none
@@ -112,10 +121,10 @@ component
   // for the implementations
   h5
     width: fit-content
-    height: 1.5em
-    line-height: 1.5em
-    font-size: 0.5em
+    height: 1.2em
+    line-height: 1.2em
+    font-size: 0.625em
     text-transform: capitalize
-    letter-spacing: 0.08em
+    letter-spacing: 0.025em
     white-space: nowrap
-    color: var(--color-dark)
+    color: var(--color-gray)

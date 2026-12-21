@@ -1,9 +1,11 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./VocoderTransform.sass?inline"
 import {Lifecycle, MutableObservableValue, Nullable} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
 import {AnimationFrame, Html} from "@opendaw/lib-dom"
 import {BiquadCoeff, gainToDb} from "@opendaw/lib-dsp"
-import {CanvasPainter, LinearScale, LogScale} from "@opendaw/studio-core"
+import {LinearScale, LogScale} from "@opendaw/studio-core"
 import {int, linear} from "@opendaw/lib-std"
 import {VocoderDeviceBoxAdapter} from "@opendaw/studio-adapters"
 import {StudioService} from "@/service/StudioService"
@@ -56,9 +58,9 @@ export const VocoderTransform = ({lifecycle, service, adapter, displayMode, spec
     return (
         <div className={className}>
             <div className="freq-labels">{labels}</div>
-            <canvas onInit={canvas => {
+            <svg data-graph="" onInit={canvas => {
                 const OVERSAMPLE = 2
-                const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+                const painter = lifecycle.own(new DevicePainter(canvas, painter => {
                     const {context, actualWidth, actualHeight, isResized} = painter
                     const W = actualWidth
                     const H = actualHeight
@@ -92,7 +94,6 @@ export const VocoderTransform = ({lifecycle, service, adapter, displayMode, spec
                         qs[i] = qFrom * Math.exp(-x * qLog)
                     }
                     context.save()
-                    context.clearRect(0, 0, W, H)
                     const h2 = H * 0.5
                     const curveRange = h2 * 0.8
                     const dbRange = 18
@@ -126,7 +127,7 @@ export const VocoderTransform = ({lifecycle, service, adapter, displayMode, spec
                         let x0: int = 0 | 0
                         let lastEnergy = spectrum[0]
                         let currentEnergy = lastEnergy
-                        const spectrumPath = new Path2D()
+                        const spectrumPath = new DevicePath()
                         spectrumPath.moveTo(0, (1.0 - yScale.unitToNorm(gainToDb(lastEnergy))) * H)
                         for (let i = 1; i < numBins; ++i) {
                             const energy = spectrum[i]

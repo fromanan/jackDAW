@@ -13,7 +13,7 @@ export namespace PeaksPainter {
         v1: number // value max (+1)
     }
 
-    export const renderPixelStrips = (path: CanvasRenderingContext2D,
+    export const renderPixelStrips = (path: Pick<CanvasRenderingContext2D, "fillRect">,
                                       peaks: Peaks,
                                       channelIndex: int,
                                       {u0, u1, v0, v1, x0, x1, y0, y1}: Layout): void => {

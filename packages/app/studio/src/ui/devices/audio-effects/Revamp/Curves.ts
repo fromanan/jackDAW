@@ -1,5 +1,6 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import {Color, Notifier, Nullable, Observer, Subscription, Terminable} from "@opendaw/lib-std"
-import {CanvasUnitPainter} from "@opendaw/studio-core"
 import {
     AutomatableParameterFieldAdapter,
     BellParameters,
@@ -22,7 +23,6 @@ export abstract class CurveRenderer<PARAMETERS extends Parameters = Parameters> 
     readonly #notifier: Notifier<void>
 
     #needsUpdate = true
-    #gradient: Nullable<CanvasGradient> = null
 
     protected curve: Nullable<Curve> = null
 
@@ -38,13 +38,12 @@ export abstract class CurveRenderer<PARAMETERS extends Parameters = Parameters> 
 
     onResize(): void {
         this.curve = null
-        this.#gradient = null
         this.#needsUpdate = true
     }
 
     subscribe(observer: Observer<void>): Subscription {return this.#notifier.subscribe(observer)}
 
-    update(painter: CanvasUnitPainter,
+    update(painter: DevicePainter,
            frequencies: Float32Array,
            phaseResponse: Float32Array,
            totalResponse: Float32Array): void {
@@ -62,15 +61,11 @@ export abstract class CurveRenderer<PARAMETERS extends Parameters = Parameters> 
             const context = painter.context
             context.strokeStyle = line.toString()
 
-            if (this.#gradient === null) {
-                const gradient: CanvasGradient = context.createLinearGradient(0, 0, 0, painter.actualHeight)
-                gradient.addColorStop(0.0, max.toString())
-                gradient.addColorStop(0.5, min.toString())
-                gradient.addColorStop(1.0, max.toString())
-                this.#gradient = gradient
-            }
-
-            context.fillStyle = this.#gradient
+            const gradient: CanvasGradient = context.createLinearGradient(0, 0, 0, painter.actualHeight)
+            gradient.addColorStop(0.0, max.toString())
+            gradient.addColorStop(0.5, min.toString())
+            gradient.addColorStop(1.0, max.toString())
+            context.fillStyle = gradient
 
             // paint curve
             const {strokePath, fillPath} = curve
@@ -90,7 +85,7 @@ export abstract class CurveRenderer<PARAMETERS extends Parameters = Parameters> 
 
     protected abstract listenParameters(observer: Observer<AutomatableParameterFieldAdapter>): Subscription
 
-    protected abstract getOrCreateCurve(painter: CanvasUnitPainter,
+    protected abstract getOrCreateCurve(painter: DevicePainter,
                                         frequencies: Float32Array,
                                         phaseResponse: Float32Array): Curve
 
@@ -100,13 +95,13 @@ export abstract class CurveRenderer<PARAMETERS extends Parameters = Parameters> 
             : this.curve.magResponse
     }
 
-    protected createPath(painter: CanvasUnitPainter, response: Float32Array): [Path2D, Path2D] {
-        const strokePath = new Path2D()
+    protected createPath(painter: DevicePainter, response: Float32Array): [DevicePath, DevicePath] {
+        const strokePath = new DevicePath()
         for (let x = 0; x < response.length; x++) {
             const y = painter.unitToY(response[x])
             if (x === 0) {strokePath.moveTo(x, y)} else {strokePath.lineTo(x, y)}
         }
-        const fillPath = new Path2D()
+        const fillPath = new DevicePath()
         fillPath.addPath(strokePath)
         return [strokePath, fillPath]
     }
@@ -117,7 +112,7 @@ export class LowPass extends CurveRenderer<PassParameters> {
         super(parameters, colorSet, sampleRate)
     }
 
-    protected getOrCreateCurve(painter: CanvasUnitPainter,
+    protected getOrCreateCurve(painter: DevicePainter,
                                frequencies: Float32Array,
                                phaseResponse: Float32Array): Curve {
         const magResponse = this.getOrCreateResponseArray(frequencies)
@@ -144,7 +139,7 @@ export class HighPass extends CurveRenderer<PassParameters> {
         super(parameters, colorSet, sampleRate)
     }
 
-    getOrCreateCurve(painter: CanvasUnitPainter,
+    getOrCreateCurve(painter: DevicePainter,
                      frequencies: Float32Array,
                      phaseResponse: Float32Array): Curve {
         const magResponse = this.getOrCreateResponseArray(frequencies)
@@ -171,7 +166,7 @@ export class LowShelf extends CurveRenderer<ShelfParameters> {
         super(parameters, colorSet, sampleRate)
     }
 
-    getOrCreateCurve(painter: CanvasUnitPainter,
+    getOrCreateCurve(painter: DevicePainter,
                      frequencies: Float32Array,
                      phaseResponse: Float32Array): Curve {
         const magResponse = this.getOrCreateResponseArray(frequencies)
@@ -196,7 +191,7 @@ export class HighShelf extends CurveRenderer<ShelfParameters> {
         super(parameters, colorSet, sampleRate)
     }
 
-    getOrCreateCurve(painter: CanvasUnitPainter,
+    getOrCreateCurve(painter: DevicePainter,
                      frequencies: Float32Array,
                      phaseResponse: Float32Array): Curve {
         const magResponse = this.getOrCreateResponseArray(frequencies)
@@ -221,7 +216,7 @@ export class Bell extends CurveRenderer<BellParameters> {
         super(parameters, colorSet, sampleRate)
     }
 
-    getOrCreateCurve(painter: CanvasUnitPainter,
+    getOrCreateCurve(painter: DevicePainter,
                      frequencies: Float32Array,
                      phaseResponse: Float32Array): Curve {
         const magResponse = this.getOrCreateResponseArray(frequencies)
@@ -245,6 +240,6 @@ export class Bell extends CurveRenderer<BellParameters> {
 
 class Curve {
     constructor(readonly magResponse: Float32Array,
-                readonly strokePath: Path2D,
-                readonly fillPath: Path2D) {}
+                readonly strokePath: DevicePath,
+                readonly fillPath: DevicePath) {}
 }

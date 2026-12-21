@@ -1,7 +1,8 @@
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./BusySlot.sass?inline"
 import {Events, Html, Keyboard} from "@opendaw/lib-dom"
 import {
-    asDefined,
     DefaultObservableValue,
     Editing,
     Func,
@@ -25,7 +26,7 @@ import {
 } from "@opendaw/studio-adapters"
 import {Colors, IconSymbol} from "@opendaw/studio-enums"
 import {SampleSelector} from "@/ui/devices/SampleSelector"
-import {CanvasPainter, ContextMenu, MenuItem} from "@opendaw/studio-core"
+import {ContextMenu, MenuItem} from "@opendaw/studio-core"
 import {SlotUtils} from "@/ui/devices/instruments/PlayfieldDeviceEditor/SlotUtils"
 import {Icon} from "@/ui/components/Icon"
 import {Checkbox} from "@/ui/components/Checkbox"
@@ -58,13 +59,13 @@ export const BusySlot = ({
     const scope = new Float32Array(PlayfieldPads.ScopePoints)
     let scopePeak = 0.0
     const labelName: HTMLElement = (<div className="label"/>)
-    const waveform: HTMLCanvasElement = (<canvas/>)
-    const waveformPainter = lifecycle.own(new CanvasPainter(waveform, painter => nano.match({
+    const waveform: SVGSVGElement = (<svg data-graph=""/>)
+    const waveformPainter = lifecycle.own(new DevicePainter(waveform, painter => nano.match({
         none: () => {if (pad.inputAdapter.nonEmpty()) {SlotUtils.scope(painter, scope, scopePeak, semitone)}},
         some: device => SlotUtils.waveform(painter, device, semitone)
     })))
-    const playbackCanvas: HTMLCanvasElement = (<canvas/>)
-    const playbackContext: CanvasRenderingContext2D = asDefined(playbackCanvas.getContext("2d"))
+    const playbackCanvas: SVGSVGElement = (<svg data-graph=""/>)
+    const playbackContext: DeviceGraphics = new DeviceGraphics(playbackCanvas)
     const header: HTMLElement = (
         <header>
             <Icon symbol={IconSymbol.Play} className="icon-play"/>
@@ -120,24 +121,24 @@ export const BusySlot = ({
     const audioEffectsField = pad.box.audioEffects.pointerHub
     const paintPlayheads = (array: Float32Array) => nano.flatMap(device => device.file()).flatMap(file => file.info).match({
         none: () => {
-            playbackCanvas.width = playbackCanvas.clientWidth
-            playbackCanvas.height = playbackCanvas.clientHeight
+            playbackContext.begin(playbackCanvas.clientWidth, playbackCanvas.clientHeight)
+            playbackContext.end()
         },
         some: data => {
-            playbackCanvas.width = playbackCanvas.clientWidth
-            playbackCanvas.height = playbackCanvas.clientHeight
+            playbackContext.begin(playbackCanvas.clientWidth, playbackCanvas.clientHeight)
             playbackContext.fillStyle = "rgba(0, 0, 0, 0.25)"
             for (const position of array) {
                 if (position === -1) {break}
-                const x = position / data.numberOfFrames * playbackCanvas.width
-                playbackContext.fillRect(x - 1, 0, 3, playbackCanvas.height)
+                const x = position / data.numberOfFrames * playbackCanvas.clientWidth
+                playbackContext.fillRect(x - 1, 0, 3, playbackCanvas.clientHeight)
             }
             playbackContext.fillStyle = SlotUtils.color(semitone)
             for (const position of array) {
                 if (position === -1) {break}
-                const x = position / data.numberOfFrames * playbackCanvas.width
-                playbackContext.fillRect(x, 0, 1, playbackCanvas.height)
+                const x = position / data.numberOfFrames * playbackCanvas.clientWidth
+                playbackContext.fillRect(x, 0, 1, playbackCanvas.clientHeight)
             }
+            playbackContext.end()
         }
     })
     const observeFile = (device: NanoDeviceBoxAdapter) => device.box.file.catchupAndSubscribe(pointer => {

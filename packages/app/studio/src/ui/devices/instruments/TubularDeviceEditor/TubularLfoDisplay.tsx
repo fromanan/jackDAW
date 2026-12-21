@@ -1,6 +1,6 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import {Lifecycle} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {AutomatableParameterFieldAdapter} from "@opendaw/studio-adapters"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 
@@ -13,7 +13,7 @@ type Construct = {
 
 // The LFO shape over a few cycles (more with speed), dimmed across the delay ramp.
 export const TubularLfoDisplay = ({lifecycle, wave, speed, delay}: Construct) => {
-    const canvas: HTMLCanvasElement = <canvas/>
+    const canvas: SVGSVGElement = <svg data-graph=""/>
     const shape = (kind: number, phase: number): number => {
         const t = phase - Math.floor(phase)
         switch (kind) {
@@ -28,14 +28,13 @@ export const TubularLfoDisplay = ({lifecycle, wave, speed, delay}: Construct) =>
             }
         }
     }
-    const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+    const painter = lifecycle.own(new DevicePainter(canvas, painter => {
         const {context, actualWidth, actualHeight, devicePixelRatio} = painter
         const padding = devicePixelRatio * 4
         const cycles = 2.0 + speed.getValue() / 99.0 * 6.0
         const ramp = delay.getValue() / 99.0
         const mid = actualHeight / 2
         const amplitude = (actualHeight - padding * 2) / 2
-        context.clearRect(0, 0, actualWidth, actualHeight)
         context.lineWidth = devicePixelRatio
         context.setLineDash([2, 3])
         context.strokeStyle = "rgba(255, 255, 255, 0.08)"

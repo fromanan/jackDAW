@@ -124,6 +124,6 @@ export const iconRadio = (lifecycle: Lifecycle, model: MutableObservableValue<nu
     </div>
 )
 
-export const display = (rows: [int, int], columns: [int, int], content: HTMLElement) => (
+export const display = (rows: [int, int], columns: [int, int], content: HTMLElement | SVGSVGElement) => (
     <div className="display" style={{gridArea: `${rows[0]} / ${columns[0]} / ${rows[1]} / ${columns[1]}`}}>{content}</div>
 )

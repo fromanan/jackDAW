@@ -1,3 +1,5 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./Display.sass?inline"
 import {Html} from "@opendaw/lib-dom"
 import {Arrays, Editing, Lifecycle} from "@opendaw/lib-std"
@@ -6,7 +8,6 @@ import {dbToGain, Waveshaper} from "@opendaw/lib-dsp"
 import {Colors} from "@opendaw/studio-enums"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 import {WaveshaperDeviceBoxAdapter} from "@opendaw/studio-adapters"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {DropDown} from "@/ui/composite/DropDown.tsx"
 import {EditWrapper} from "@/ui/wrapper/EditWrapper"
 
@@ -35,8 +36,8 @@ export const Display = ({lifecycle, editing, adapter}: Construct) => {
                           mapping={value => value.toUpperCase()}
                           width="72px"/>
             </div>
-            <canvas onInit={canvas => {
-                const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+            <svg data-graph="" onInit={canvas => {
+                const painter = lifecycle.own(new DevicePainter(canvas, painter => {
                     const {devicePixelRatio, context, actualWidth, actualHeight} = painter
                     const range = 1.5
                     const inputGainValue = dbToGain(inputGain.getControlledValue())
@@ -63,7 +64,7 @@ export const Display = ({lifecycle, editing, adapter}: Construct) => {
                     context.stroke()
                     const steps = actualWidth
                     const zeroY = toY(0)
-                    const path = new Path2D()
+                    const path = new DevicePath()
                     context.setLineDash(Arrays.empty())
                     context.lineWidth = devicePixelRatio
                     path.moveTo(toX(-range), toY(Waveshaper.apply(-range * inputGainValue, equation)))

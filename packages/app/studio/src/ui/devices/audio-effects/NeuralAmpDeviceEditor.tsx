@@ -200,8 +200,8 @@ export const NeuralAmpDeviceEditor = ({lifecycle, service, adapter, deviceHost}:
                       populateMenu={parent => MenuItems.forEffectDevice(parent, service, deviceHost, adapter)}
                       populateControls={() => (
                           <div className={className}>
-                              <canvas className="spectrum"
-                                      onInit={(canvas: HTMLCanvasElement) => {
+                              <svg data-graph="" className="spectrum"
+                                      onInit={(canvas: SVGSVGElement) => {
                                           lifecycle.own(createSpectrumRenderer(
                                               canvas, adapter.spectrum, project.liveStreamReceiver, project.engine.sampleRate))
                                       }}/>

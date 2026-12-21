@@ -8,6 +8,10 @@ component
   flex: 0 0 0
   border-radius: var(--studio-radius)
 
+  @media (max-height: 820px)
+    --compact-rack: 312px
+    --device-scale: 1
+
   &:not(.closed):focus-within > header
     box-shadow: inset 3px 0 var(--studio-accent), inset 0 1px var(--studio-edge)
 

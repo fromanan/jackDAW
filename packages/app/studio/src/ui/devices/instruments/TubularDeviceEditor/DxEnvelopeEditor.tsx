@@ -1,7 +1,8 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import {clamp, DefaultObservableValue, Editing, int, Lifecycle} from "@opendaw/lib-std"
 import {Events} from "@opendaw/lib-dom"
 import {createElement} from "@opendaw/lib-jsx"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {AutomatableParameterFieldAdapter} from "@opendaw/studio-adapters"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 
@@ -23,7 +24,7 @@ type Construct = {
 // rate 4 releases to L4. A segment's width follows its rate (99 = instant, 0 = slowest), so the drawing
 // reads like Dexed's. Drag a point: horizontal = rate, vertical = level, shift = fine.
 export const DxEnvelopeEditor = ({lifecycle, editing, rates, levels, centred}: Construct) => {
-    const canvas: HTMLCanvasElement = <canvas/>
+    const canvas: SVGSVGElement = <svg data-graph=""/>
     const selectedStage = lifecycle.own(new DefaultObservableValue<int>(0))
     // Segment widths as fractions of the canvas: each stage grows as its rate slows, the sustain hold after
     // stage 3 keeps a fixed share, all normalised to the full width.
@@ -41,7 +42,7 @@ export const DxEnvelopeEditor = ({lifecycle, editing, rates, levels, centred}: C
         return {widths, hold, xs}
     }
     const startLevel = (levelValues: ReadonlyArray<number>): number => centred === true ? levelValues[3] : 0.0
-    const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+    const painter = lifecycle.own(new DevicePainter(canvas, painter => {
         const {context, actualWidth, actualHeight, devicePixelRatio} = painter
         const rateValues = rates.map(parameter => parameter.getValue())
         const levelValues = levels.map(parameter => parameter.getValue())
@@ -52,7 +53,6 @@ export const DxEnvelopeEditor = ({lifecycle, editing, rates, levels, centred}: C
         const stageX = (x: number) => padding + x * (actualWidth - padding * 2)
         const levelToY = (level: number) => bottom + (top - bottom) * (level / 99.0)
         const baseline = levelToY(centred === true ? 50.0 : 0.0)
-        context.clearRect(0, 0, actualWidth, actualHeight)
         context.lineWidth = devicePixelRatio
         context.setLineDash([2, 3])
         context.strokeStyle = "rgba(255, 255, 255, 0.08)"
@@ -67,7 +67,7 @@ export const DxEnvelopeEditor = ({lifecycle, editing, rates, levels, centred}: C
         }
         context.stroke()
         context.setLineDash([])
-        const path = new Path2D()
+        const path = new DevicePath()
         path.moveTo(stageX(0.0), levelToY(startLevel(levelValues)))
         for (let stage = 0; stage < STAGES; stage++) {
             path.lineTo(stageX(xs[stage]), levelToY(levelValues[stage]))

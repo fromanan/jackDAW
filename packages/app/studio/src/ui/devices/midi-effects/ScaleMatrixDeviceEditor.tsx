@@ -1,10 +1,11 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./ScaleMatrixDeviceEditor.sass?inline"
 import {AutomatableParameterFieldAdapter, DeviceHost, ScaleMatrixDeviceBoxAdapter} from "@opendaw/studio-adapters"
 import {int, isDefined, Lifecycle, Nullable} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
 import {Events, Html} from "@opendaw/lib-dom"
 import {Harmony, MidiKeys} from "@opendaw/lib-dsp"
-import {CanvasPainter, EffectFactories} from "@opendaw/studio-core"
+import {EffectFactories} from "@opendaw/studio-core"
 import {Colors} from "@opendaw/studio-enums"
 import {DeviceEditor} from "@/ui/devices/DeviceEditor.tsx"
 import {MenuItems} from "@/ui/devices/menu-items.ts"
@@ -44,18 +45,16 @@ export const ScaleMatrixDeviceEditor = ({lifecycle, service, adapter, deviceHost
             </AutomationControl>
         </div>
     )
-    const canvas: HTMLCanvasElement = <canvas/>
+    const canvas: SVGSVGElement = <svg data-graph=""/>
     const cells: HTMLElement = <div className="cells">{canvas}</div>
     const keyName: HTMLElement = <span/>
     const currentKey = (): Harmony.Key => follow.getValue() ? keyTrack.keyAt(engine.position.getValue()) : adapter.key
     let activity = 0
-    const painter = lifecycle.own(new CanvasPainter(canvas, ({context}) => {
-        const {width, height} = canvas
+    const painter = lifecycle.own(new DevicePainter(canvas, ({context, width, height}) => {
         const cell = Math.floor(Math.min(width, height) / 12)
         const gap = Math.max(1, Math.round(cell * 0.12))
         const key = currentKey()
         keyName.textContent = adapter.isCustom ? `${MidiKeys.Names.English[key.root]} Custom` : Harmony.keyName(key)
-        context.clearRect(0, 0, width, height)
         context.fillStyle = Colors.panelBackgroundDark.toString()
         context.fillRect(0, 0, cell * 12, cell * 12)
         const active = Colors.orange.opacity(0.75).toString()

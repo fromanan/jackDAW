@@ -1,5 +1,6 @@
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
 import css from "./FrequencySplitGraph.sass?inline"
-import {asDefined, clamp, Editing, EmptyExec, Lifecycle, Terminable, Terminator} from "@opendaw/lib-std"
+import {clamp, Editing, EmptyExec, Lifecycle, Terminable, Terminator} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
 import {Events, Html} from "@opendaw/lib-dom"
 import {FrequencySplitBoxAdapter} from "@opendaw/studio-adapters"
@@ -25,8 +26,8 @@ type Construct = {
 }
 
 export const FrequencySplitGraph = ({lifecycle, editing, project, adapter}: Construct) => {
-    const spectrum: HTMLCanvasElement = <canvas className="spectrum"/>
-    const spectrumContext = asDefined(spectrum.getContext("2d"))
+    const spectrum: SVGSVGElement = <svg data-graph="" className="spectrum"/>
+    const spectrumContext = new DeviceGraphics(spectrum)
     const overlay: HTMLElement = <div className="overlay"/>
     const plot: HTMLElement = <div className="plot">{spectrum}{overlay}</div>
     const axis: SVGSVGElement = <svg className="axis"/>

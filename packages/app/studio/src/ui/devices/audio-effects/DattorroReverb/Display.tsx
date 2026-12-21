@@ -1,8 +1,9 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./Display.sass?inline"
-import {AnimationFrame, Context2d, Html} from "@opendaw/lib-dom"
+import {AnimationFrame, Html} from "@opendaw/lib-dom"
 import {int, Lifecycle, TAU} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {DattorroReverbDeviceBoxAdapter} from "@opendaw/studio-adapters"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 import {LiveStreamReceiver} from "@opendaw/lib-fusion"
@@ -28,17 +29,17 @@ export const Display = ({lifecycle, liveStreamReceiver, adapter, gridUV: {u, v}}
     let maxPeak = 0.0
     return (
         <div className={className} style={{gridArea: `${v + 1}/${u + 1}/auto/span 3`}}>
-            <canvas onInit={canvas => {
+            <svg data-graph="" onInit={canvas => {
                 const padding = 8
                 const project = (x: number, z: number, focalLength: number): number =>
                     x * focalLength / (focalLength + z)
-                const particles: Particle[] = Array.from({length: 500}, () => ({
+                const particles: Array<Particle> = Array.from({length: 500}, () => ({
                     unitX: (Math.random() - Math.random()) * 0.5 + 0.5,
                     unitY: (Math.random() - Math.random()) * 0.25 + 0.75, // push to center
                     unitZ: Math.random(),
                     energy: 0.0
                 }))
-                const canvasPainter = lifecycle.own(new CanvasPainter(canvas, painter => {
+                const canvasPainter = lifecycle.own(new DevicePainter(canvas, painter => {
                     const {context, actualWidth, actualHeight, devicePixelRatio} = painter
                     const x1 = actualWidth - padding
                     const y1 = actualHeight - padding
@@ -61,21 +62,30 @@ export const Display = ({lifecycle, liveStreamReceiver, adapter, gridUV: {u, v}}
                         const width = (cx - x0) * 2.0 * scale
                         const height = (cy - y0) * 2.0 * scale
                         context.globalAlpha = (1.0 - i / numberOfBoxes) ** alphaExp
-                        Context2d.strokeRoundedRect(context, x, y, width, height, 8)
+                        context.beginPath()
+                        context.roundRect(x, y, width, height, 8)
+                        context.stroke()
                     }
                     context.fillStyle = DisplayPaint.strokeStyle()
+                    const bands = Array.from({length: 16}, () => new DevicePath())
                     for (const particle of particles) {
+                        const band = Math.min(15, Math.round(particle.energy * 15))
+                        if (band <= 0) {continue}
                         const worldX = x0 + particle.unitX * 2.0 * (cx - x0)
                         const worldY = y0 + particle.unitY * 2.0 * (cy - y0)
                         const worldZ = particle.unitZ * maxZ
                         const x = project(worldX - cx, worldZ, focalLength) + cx
                         const y = project(worldY - cy, worldZ, focalLength) + cy
                         const scale = focalLength / (focalLength + worldZ)
-                        context.globalAlpha = particle.energy * 0.5
-                        context.beginPath()
-                        context.arc(x, y, 2.0 * scale, 0.0, TAU)
-                        context.fill()
+                        const path = bands[band]
+                        path.moveTo(x + 2 * scale, y)
+                        path.arc(x, y, 2 * scale, 0, TAU)
                     }
+                    bands.forEach((path, index) => {
+                        if (path.data.length === 0) {return}
+                        context.globalAlpha = index / 30
+                        context.fill(path)
+                    })
                     particles.forEach(particle => {
                         particle.unitZ += 0.01
                         if (particle.unitZ > 1.0) {

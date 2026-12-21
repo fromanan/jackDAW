@@ -1,22 +1,22 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import {int, linear, Nullable, Terminable, Terminator} from "@opendaw/lib-std"
 import {gainToDb} from "@opendaw/lib-dsp"
 import {Address} from "@opendaw/lib-box"
 import {LiveStreamReceiver} from "@opendaw/lib-fusion"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 
-export const createSpectrumRenderer = (canvas: HTMLCanvasElement,
+export const createSpectrumRenderer = (canvas: SVGSVGElement,
                                        address: Address,
                                        receiver: LiveStreamReceiver,
                                        sampleRate: number): Terminable => {
     const terminator = new Terminator()
     let spectrum: Nullable<Float32Array> = null
-    const painter = terminator.own(new CanvasPainter(canvas, painter => {
+    const painter = terminator.own(new DevicePainter(canvas, painter => {
         if (spectrum === null) {return}
         const context = painter.context
         const width = painter.actualWidth
         const height = painter.actualHeight
-        context.clearRect(0, 0, width, height)
         const numBins = spectrum.length
         const freqStep = sampleRate / (numBins << 1)
         const minFreq = 20
@@ -28,14 +28,14 @@ export const createSpectrumRenderer = (canvas: HTMLCanvasElement,
             return norm * width
         }
         const dbToY = (db: number): number => {
-            const norm = (db - minDb) / (maxDb - minDb)
+            const norm = Math.max(0, db - minDb) / (maxDb - minDb)
             return (1.0 - norm) * height
         }
         let x0: int = 0 | 0
         let lastEnergy = spectrum[0]
         let currentEnergy = lastEnergy
         let minY = height
-        const path2D = new Path2D()
+        const path2D = new DevicePath()
         const startY = dbToY(gainToDb(lastEnergy))
         minY = Math.min(minY, startY)
         path2D.moveTo(0, startY)

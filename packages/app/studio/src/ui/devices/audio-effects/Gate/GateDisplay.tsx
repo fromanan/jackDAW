@@ -1,9 +1,10 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./GateDisplay.sass?inline"
 import {AnimationFrame, Html} from "@opendaw/lib-dom"
 import {Lifecycle, unitValue} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {GateDeviceBoxAdapter} from "@opendaw/studio-adapters"
 
 const className = Html.adoptStyleSheet(css, "GateDisplay")
@@ -25,10 +26,9 @@ export const GateDisplay = ({lifecycle, adapter, values}: Construct) => {
     let writeIndex = 0
     return (
         <div classList={className}>
-            <canvas onInit={canvas => {
-                const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+            <svg data-graph="" onInit={canvas => {
+                const painter = lifecycle.own(new DevicePainter(canvas, painter => {
                     const {context, actualWidth, actualHeight, devicePixelRatio} = painter
-                    context.clearRect(0, 0, actualWidth, actualHeight)
 
                     const lineWidth = 2.0 / devicePixelRatio
                     const normToY = (normalized: unitValue) => {
@@ -43,9 +43,9 @@ export const GateDisplay = ({lifecycle, adapter, values}: Construct) => {
                     envelopeHistory[writeIndex] = dbToY(values[2])
                     writeIndex = (writeIndex + 1) % HISTORY_SIZE
 
-                    const inputPath = new Path2D()
-                    const outputPath = new Path2D()
-                    const envelopePath = new Path2D()
+                    const inputPath = new DevicePath()
+                    const outputPath = new DevicePath()
+                    const envelopePath = new DevicePath()
 
                     for (let i = 0; i < HISTORY_SIZE; i++) {
                         const bufferIndex = (writeIndex + i) % HISTORY_SIZE

@@ -1,3 +1,4 @@
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
 import {int} from "@opendaw/lib-std"
 import {MidiKeys} from "@opendaw/lib-dsp"
 import {Colors} from "@opendaw/studio-enums"
@@ -6,7 +7,7 @@ export namespace ChordKeysKeyboard {
     export type KeyRect = { readonly pitch: int, readonly x: number, readonly y: number, readonly w: number, readonly h: number }
 
     // draws the keys of `octaves` octaves from `low` and returns them topmost first for hit tests
-    export const draw = (context: CanvasRenderingContext2D, width: number, height: number, low: int, octaves: int,
+    export const draw = (context: DeviceGraphics, width: number, height: number, low: int, octaves: int,
                          lit: (pitch: int) => boolean, label: (pitch: int) => string): ReadonlyArray<KeyRect> => {
         const whiteWidth = width / (octaves * 7)
         const whites: Array<KeyRect> = []
@@ -20,7 +21,6 @@ export namespace ChordKeysKeyboard {
                 index++
             }
         }
-        context.clearRect(0, 0, width, height)
         context.textAlign = "center"
         const paint = (black: boolean) => ({pitch, x, y, w, h}: KeyRect) => {
             context.fillStyle = lit(pitch) ? Colors.orange.toString() : black ? Colors.black.toString() : Colors.gray.toString()

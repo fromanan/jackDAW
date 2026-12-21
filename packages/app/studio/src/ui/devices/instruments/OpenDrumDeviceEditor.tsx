@@ -1,3 +1,4 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./OpenDrumDeviceEditor.sass?inline"
 import {byte, Color, EmptyExec, Func, Lifecycle, Option, Terminable} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
@@ -6,7 +7,6 @@ import {
     AutomatableParameterFieldAdapter, DeviceHost, InstrumentCompositeCellBoxAdapter, InstrumentDeviceBoxAdapter,
     NoteLifeCycle, OpenDrum
 } from "@opendaw/studio-adapters"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {IconSymbol} from "@opendaw/studio-enums"
 import {DeviceEditor} from "@/ui/devices/DeviceEditor.tsx"
 import {MenuItems} from "@/ui/devices/menu-items.ts"
@@ -84,13 +84,12 @@ export const OpenDrumDeviceEditor = ({
             .forEach((parameter, row) => groups.push(createControl(parameter, title, column + offset, row))))
         column += columns.length
     }
-    const canvas: HTMLCanvasElement = <canvas/>
+    const canvas: SVGSVGElement = <svg data-graph=""/>
     let picture: Option<OpenDrumSynth.Picture> = Option.None
     let positions: Float32Array = new Float32Array([-1])
     let showing = false
-    const painter = lifecycle.own(new CanvasPainter(canvas, painting => {
+    const painter = lifecycle.own(new DevicePainter(canvas, painting => {
         const {context, actualWidth, actualHeight, devicePixelRatio} = painting
-        context.clearRect(0, 0, actualWidth, actualHeight)
         picture.ifSome(current =>
             OpenDrumDisplay.paint(context, actualWidth, actualHeight, devicePixelRatio, current, positions))
     }))

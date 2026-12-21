@@ -1,8 +1,9 @@
+import {DevicePath} from "@/ui/devices/DevicePath"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./Display.sass?inline"
 import {Html} from "@opendaw/lib-dom"
 import {Func, Lifecycle, ObservableValue} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 
 const className = Html.adoptStyleSheet(css, "Display")
@@ -14,8 +15,8 @@ type Construct = {
 
 export const WaveformDisplay = ({lifecycle, adapter}: Construct) => {
     return (
-        <canvas className={className} onInit={canvas => {
-            const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+        <svg data-graph="" className={className} onInit={canvas => {
+            const painter = lifecycle.own(new DevicePainter(canvas, painter => {
                 const {context, actualWidth, actualHeight, devicePixelRatio} = painter
                 const padding = devicePixelRatio * 2
                 const top = padding
@@ -24,7 +25,7 @@ export const WaveformDisplay = ({lifecycle, adapter}: Construct) => {
                 const centerY = valueToY(0.0)
                 const fx = adapter.getValue()
                 context.lineWidth = devicePixelRatio
-                const path = new Path2D()
+                const path = new DevicePath()
                 path.moveTo(0, valueToY(fx(0)))
                 for (let x = 1; x <= actualWidth; x++) {
                     path.lineTo(x, valueToY(fx(x / actualWidth)))

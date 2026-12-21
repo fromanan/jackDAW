@@ -1,6 +1,6 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import {Lifecycle} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {AutomatableParameterFieldAdapter, Tubular} from "@opendaw/studio-adapters"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 
@@ -53,8 +53,8 @@ export const TubularAlgorithmDisplay = ({
                                             padding: paddingSize,
                                             labels
                                         }: Construct) => {
-    const canvas: HTMLCanvasElement = (<canvas/>)
-    const painter = lifecycle.own(new CanvasPainter(canvas, painter => {
+    const canvas: SVGSVGElement = (<svg data-graph=""/>)
+    const painter = lifecycle.own(new DevicePainter(canvas, painter => {
         const {context, actualWidth, actualHeight, devicePixelRatio} = painter
         const roles = Tubular.roles(algorithm.getValue())
         const placed = place(roles)
@@ -68,7 +68,6 @@ export const TubularAlgorithmDisplay = ({
             padding + slotX * (placed[op].x + 0.5) + (Math.max(columns, 3) - columns) * slotX * 0.5,
             actualHeight - padding - slotY * (placed[op].depth + 0.5)
         ]
-        context.clearRect(0, 0, actualWidth, actualHeight)
         context.lineWidth = devicePixelRatio
         context.strokeStyle = DisplayPaint.strokeStyle(0.5)
         context.beginPath()

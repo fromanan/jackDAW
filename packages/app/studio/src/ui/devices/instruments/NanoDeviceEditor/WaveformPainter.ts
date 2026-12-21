@@ -1,6 +1,6 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import {Option, unitValue} from "@opendaw/lib-std"
 import {PeaksPainter} from "@opendaw/lib-fusion"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {NanoDeviceBoxAdapter} from "@opendaw/studio-adapters"
 import {Colors} from "@opendaw/studio-enums"
 
@@ -30,8 +30,7 @@ export const resolveLoopRange = (adapter: NanoDeviceBoxAdapter, numFrames: numbe
 export const loopRangeOf = (adapter: NanoDeviceBoxAdapter): Option<LoopRange> =>
     adapter.file().flatMap(file => file.info).map(info => resolveLoopRange(adapter, info.numberOfFrames, info.sampleRate))
 
-export const paintWaveform = ({context, width, height}: CanvasPainter, adapter: NanoDeviceBoxAdapter): void => {
-    context.clearRect(0, 0, width, height)
+export const paintWaveform = ({context, width, height, devicePixelRatio}: DevicePainter, adapter: NanoDeviceBoxAdapter): void => {
     adapter.file().ifSome(file => file.getOrCreateLoader().peaks.ifSome(peaks => {
         const {numFrames, numChannels} = peaks
         const {start, end} = resolveRegion(adapter)
@@ -47,7 +46,7 @@ export const paintWaveform = ({context, width, height}: CanvasPainter, adapter: 
                 layout.x1 = xTo
                 layout.y0 = rowHeight * channelIndex
                 layout.y1 = rowHeight * (channelIndex + 1)
-                PeaksPainter.renderPixelStrips(context, peaks, channelIndex, layout)
+                context.waveform(peaks, channelIndex, layout)
             }
         }
         const u0 = start * numFrames

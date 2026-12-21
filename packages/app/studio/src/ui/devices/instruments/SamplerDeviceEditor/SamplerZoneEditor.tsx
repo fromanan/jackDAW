@@ -1,3 +1,5 @@
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./SamplerZoneEditor.sass?inline"
 import {
     Arrays, clamp, Exec, int, isDefined, Lifecycle, Notifier, Nullable, Optional, Point, Procedure, RuntimeNotifier, Subscription,
@@ -12,7 +14,7 @@ import {SamplerZoneBox} from "@opendaw/studio-boxes"
 import {
     DeviceHost, NoteSignal, NoteStreamReceiver, Sample, SamplerDeviceBoxAdapter, SamplerGroupBoxAdapter, SamplerZoneBoxAdapter, SamplerZones
 } from "@opendaw/studio-adapters"
-import {CanvasPainter, FilePickerAcceptTypes, MenuItem} from "@opendaw/studio-core"
+import {FilePickerAcceptTypes, MenuItem} from "@opendaw/studio-core"
 import {Colors, IconSymbol} from "@opendaw/studio-enums"
 import {StudioService} from "@/service/StudioService"
 import {Surface} from "@/ui/surface/Surface"
@@ -141,10 +143,11 @@ export const SamplerZoneEditor = ({lifecycle, service, adapter, deviceHost}: Con
     const boxes = (): ReadonlyArray<SamplerZoneBox> => selection.map(zone => zone.box)
     const framesOf = (zone: Zone): Optional<AudioInfo> =>
         zone.file().flatMap(file => file.info).unwrapOrUndefined()
-    const map: HTMLCanvasElement = <canvas/>
-    const keys: HTMLCanvasElement = <canvas/>
-    const waveform: HTMLCanvasElement = <canvas/>
-    const playheads: HTMLCanvasElement = <canvas className="playheads"/>
+    const map: SVGSVGElement = <svg data-graph=""/>
+    const keys: SVGSVGElement = <svg data-graph=""/>
+    const waveform: SVGSVGElement = <svg data-graph=""/>
+    const playheads: SVGSVGElement = <svg data-graph="" className="playheads"/>
+    const playheadGraphics = new DeviceGraphics(playheads)
     // the zones in the order of the device's table rows
     let rows: ReadonlyArray<Zone> = []
     let sounding: ReadonlySet<Zone> = new Set()
@@ -181,12 +184,12 @@ export const SamplerZoneEditor = ({lifecycle, service, adapter, deviceHost}: Con
             {sampleLabel}
         </div>
     )
-    const painters: ReadonlyArray<CanvasPainter> = [
-        new CanvasPainter(map, ({context, actualWidth, actualHeight, devicePixelRatio}) =>
+    const painters: ReadonlyArray<DevicePainter> = [
+        new DevicePainter(map, ({context, actualWidth, actualHeight, devicePixelRatio}) =>
             SamplerZoneMap.paint(context, actualWidth, actualHeight, devicePixelRatio, state())),
-        new CanvasPainter(keys, ({context, actualWidth, actualHeight, devicePixelRatio}) =>
+        new DevicePainter(keys, ({context, actualWidth, actualHeight, devicePixelRatio}) =>
             SamplerZoneMap.paintKeyboard(context, actualWidth, actualHeight, devicePixelRatio, state())),
-        new CanvasPainter(waveform, ({context, actualWidth, actualHeight, devicePixelRatio}) =>
+        new DevicePainter(waveform, ({context, actualWidth, actualHeight, devicePixelRatio}) =>
             SamplerZoneMap.paintWaveform(context, actualWidth, actualHeight, devicePixelRatio, focused))
     ]
     let scheduled = false
@@ -478,7 +481,7 @@ export const SamplerZoneEditor = ({lifecycle, service, adapter, deviceHost}: Con
         updateLabels()
         painters.forEach(painter => painter.requestUpdate())
     }
-    const pointerOf = (canvas: HTMLCanvasElement, event: MouseEvent): { x: number, y: number, width: number, height: number } => {
+    const pointerOf = (canvas: SVGSVGElement, event: MouseEvent): { x: number, y: number, width: number, height: number } => {
         const {left, top, width, height} = canvas.getBoundingClientRect()
         return {x: event.clientX - left, y: event.clientY - top, width, height}
     }
@@ -552,14 +555,12 @@ export const SamplerZoneEditor = ({lifecycle, service, adapter, deviceHost}: Con
                 sounding = playing
                 painters[0].requestUpdate()
             }
-            const context = playheads.getContext("2d")
-            if (!isDefined(context)) {return}
-            const scale = devicePixelRatio
-            playheads.width = playheads.clientWidth * scale
-            playheads.height = playheads.clientHeight * scale
+            const context = playheadGraphics
+            context.begin(playheads.clientWidth, playheads.clientHeight)
             const frames = isDefined(focused) ? framesOf(focused) : undefined
-            SamplerZoneMap.paintPlayheads(context, playheads.width, playheads.height, scale, positions,
+            SamplerZoneMap.paintPlayheads(context, playheads.clientWidth, playheads.clientHeight, 1, positions,
                 isDefined(focused) ? rows.indexOf(focused) : -1, frames?.numberOfFrames ?? 0)
+            context.end()
         }),
         boxGraph.subscribeToAllUpdates({onUpdate: schedule}),
         adapter.labelField.subscribe(schedule),

@@ -4,6 +4,7 @@ import {Icon} from "@/ui/components/Icon.tsx"
 import {appendChildren, createElement, DomElement, Frag, Group, replaceChildren} from "@opendaw/lib-jsx"
 import {PanelContents} from "@/ui/workspace/PanelContents.tsx"
 import {Workspace} from "@/ui/workspace/Workspace.ts"
+import {PanelType} from "@/ui/workspace/PanelType.ts"
 import {PanelState} from "@/ui/workspace/PanelState.ts"
 import {AxisProperty} from "@/ui/workspace/AxisProperty.ts"
 import {ContextMenu, MenuItem} from "@opendaw/studio-core"
@@ -48,10 +49,14 @@ export const PanelPlaceholder =
                 element.classList.remove("closed")
                 if (constrains.type === "fixed") {
                     style.flexGrow = "0"
-                    style[property.minStyle] = style[property.maxStyle] = `${constrains.fixedSize + HeaderSize}px`
+                    const size = `${constrains.fixedSize + HeaderSize}px`
+                    style[property.minStyle] = style[property.maxStyle] = panelState.panelType === PanelType.DevicePanel
+                        ? `var(--compact-rack, ${size})` : size
                 } else if (constrains.type === "flex") {
                     style.flexGrow = constrains.flex.toString()
-                    style[property.minStyle] = `${constrains.minSize}px`
+                    const minSize = `${constrains.minSize}px`
+                    style[property.minStyle] = panelState.panelType === PanelType.ContentEditor
+                        ? `min(${minSize}, 28vh)` : minSize
                     style[property.maxStyle] = `${constrains.maxSize ?? Number.MAX_SAFE_INTEGER}px`
                 }
             }

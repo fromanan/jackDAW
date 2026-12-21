@@ -14,7 +14,7 @@ const nearest = (markers: ReadonlyArray<Marker>): Option<Marker> => {
 }
 
 // Drag the region markers, or the loop markers while looping. A region marker within reach always wins.
-export const attachMarkerDragging = (canvas: HTMLCanvasElement, editing: Editing, adapter: NanoDeviceBoxAdapter): Terminable =>
+export const attachMarkerDragging = (canvas: SVGSVGElement, editing: Editing, adapter: NanoDeviceBoxAdapter): Terminable =>
     Dragging.attach(canvas, ({clientX}: PointerEvent) => {
         const {left, width} = canvas.getBoundingClientRect()
         const {sampleStart, sampleEnd, loop, loopStart, loopEnd} = adapter.namedParameter

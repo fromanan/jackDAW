@@ -1,3 +1,4 @@
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./SurgeonDeviceEditor.sass?inline"
 import {
     Arrays, clamp, DefaultObservableValue, int, isDefined, isRecord, Lifecycle, Maybe, Procedure, UUID, ValueGuide
@@ -14,7 +15,7 @@ import {
     SurgeonModel,
     TrackType
 } from "@opendaw/studio-adapters"
-import {CanvasPainter, ClipboardEntry, ClipboardManager, ContextMenu, MenuItem} from "@opendaw/studio-core"
+import {ClipboardEntry, ClipboardManager, ContextMenu, MenuItem} from "@opendaw/studio-core"
 import {Colors, IconSymbol} from "@opendaw/studio-enums"
 import {StudioService} from "@/service/StudioService"
 import {DeviceEditor} from "@/ui/devices/DeviceEditor.tsx"
@@ -157,12 +158,12 @@ export const SurgeonDeviceEditor = ({lifecycle, service, adapter, deviceHost}: C
     lifecycle.ownAll(
         Events.subscribe(offTile, "click", () => select(Off)),
         ContextMenu.subscribe(offTile, collector => collector.addItems(...slotItems())))
-    const canvas: HTMLCanvasElement = <canvas/>
+    const canvas: SVGSVGElement = <svg data-graph=""/>
     const painted = {step: -1, fontFamily: ""}
     const stepPulses = (): number =>
         SurgeonModel.RatePulses[clamp(adapter.live(Surgeon.Rate.key).getValue(), 0, SurgeonModel.RatePulses.length - 1)]
     const playingStep = (): int => Math.max(0, Math.floor(engine.position.getValue() / stepPulses()))
-    const painter = lifecycle.own(new CanvasPainter(canvas, ({context, actualWidth, actualHeight, devicePixelRatio}) => {
+    const painter = lifecycle.own(new DevicePainter(canvas, ({context, actualWidth, actualHeight, devicePixelRatio}) => {
         const pattern = adapter.liveModel()
         const playing = engine.isPlaying.getValue()
         const sounding = box.slot.getValue() !== Off
@@ -173,7 +174,6 @@ export const SurgeonDeviceEditor = ({lifecycle, service, adapter, deviceHost}: C
         const pitchBottom = actualHeight * 0.5
         const middle = pitchBottom / 2
         const reach = middle - thickness / 2
-        context.clearRect(0, 0, actualWidth, actualHeight)
         context.globalAlpha = sounding ? 1.0 : 0.35
         context.strokeStyle = DisplayPaint.gridStyle(0.3)
         context.lineWidth = devicePixelRatio

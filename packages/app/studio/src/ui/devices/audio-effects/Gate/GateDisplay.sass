@@ -5,12 +5,12 @@ component
   display: flex
   column-gap: 0.25em
 
-  > canvas
+  > svg[data-graph]
     width: 256px
     height: 100%
     border-radius: 0.5em
     border: 0.5px rgba(white, 0.1) solid
 
-  > svg
+  > svg:not([data-graph])
     width: 1em
     height: 100%

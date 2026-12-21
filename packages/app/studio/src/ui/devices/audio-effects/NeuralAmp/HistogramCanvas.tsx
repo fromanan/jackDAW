@@ -1,7 +1,8 @@
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
 import {createElement} from "@opendaw/lib-jsx"
 import {Html} from "@opendaw/lib-dom"
 import {Colors} from "@opendaw/studio-enums"
-import {isNull, Lifecycle} from "@opendaw/lib-std"
+import {Lifecycle} from "@opendaw/lib-std"
 
 interface WeightStats {
     count: number
@@ -45,7 +46,7 @@ type Construct = {
 }
 
 export const HistogramCanvas = ({lifecycle, weights}: Construct) => {
-    const canvas: HTMLCanvasElement = <canvas/>
+    const canvas: SVGSVGElement = <svg data-graph=""/>
     const stats = computeStats(weights)
     lifecycle.own(Html.watchResize(canvas, () => {
         if (!canvas.isConnected) return
@@ -53,11 +54,9 @@ export const HistogramCanvas = ({lifecycle, weights}: Construct) => {
         if (width === 0) return
         const dpr = window.devicePixelRatio
         const height = 60
-        canvas.width = width * dpr
-        canvas.height = height * dpr
         canvas.style.height = `${height}px`
-        const ctx = canvas.getContext("2d")
-        if (isNull(ctx)) return
+        const ctx = new DeviceGraphics(canvas)
+        ctx.begin(width * dpr, height * dpr)
         ctx.scale(dpr, dpr)
         const bins = 80
         const range = stats.max - stats.min
@@ -71,7 +70,6 @@ export const HistogramCanvas = ({lifecycle, weights}: Construct) => {
         const barW = width / bins
         const blue = Colors.blue.toString()
         const shadow = Colors.shadow.toString()
-        ctx.clearRect(0, 0, width, height)
         ctx.fillStyle = blue
         for (let index = 0; index < bins; index++) {
             const barHeight = (histogram[index] / maxCount) * height
@@ -88,6 +86,7 @@ export const HistogramCanvas = ({lifecycle, weights}: Construct) => {
         ctx.lineTo(zeroX, height)
         ctx.stroke()
         ctx.setLineDash([])
+        ctx.end()
     }))
     return canvas
 }

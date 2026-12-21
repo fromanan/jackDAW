@@ -1,11 +1,12 @@
+import {DeviceGraphics} from "@/ui/devices/DeviceGraphics"
+import {DevicePainter} from "@/ui/devices/DevicePainter"
 import css from "./SlotEditor.sass?inline"
 import {Dragging, Html} from "@opendaw/lib-dom"
-import {asDefined, clamp, Lifecycle, Option, Terminator} from "@opendaw/lib-std"
+import {clamp, Lifecycle, Option, Terminator} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
 import {StudioService} from "@/service/StudioService.ts"
 import {Icon} from "@/ui/components/Icon"
 import {AutomatableParameterFieldAdapter, Gate, PlayfieldSampleBoxAdapter} from "@opendaw/studio-adapters"
-import {CanvasPainter} from "@opendaw/studio-core"
 import {EditWrapper} from "@/ui/wrapper/EditWrapper.ts"
 import {Checkbox} from "@/ui/components/Checkbox"
 import {AutomationControl} from "@/ui/components/AutomationControl"
@@ -36,10 +37,10 @@ export const SlotEditor = ({lifecycle, service, adapter}: Construct) => {
         pitch, mute, solo, gate, polyphone, exclude, volume, panning
     } = adapter.namedParameter
     const labelNote: HTMLElement = (<div className="note-label"/>)
-    const waveformCanvas: HTMLCanvasElement = (<canvas/>)
-    const playbackCanvas: HTMLCanvasElement = (<canvas style={{pointerEvents: "none"}}/>)
-    const playbackContext: CanvasRenderingContext2D = asDefined(playbackCanvas.getContext("2d"))
-    const waveformPainter = new CanvasPainter(waveformCanvas, painter =>
+    const waveformCanvas: SVGSVGElement = (<svg data-graph=""/>)
+    const playbackCanvas: SVGSVGElement = (<svg data-graph="" className="playheads"/>)
+    const playbackContext: DeviceGraphics = new DeviceGraphics(playbackCanvas)
+    const waveformPainter = new DevicePainter(waveformCanvas, painter =>
         SlotUtils.waveform(painter, adapter, adapter.indexField.getValue() % 12, true))
     const sampleSelector = new SampleSelector(service, SampleSelectStrategy.forPointerField(adapter.box.file))
     const fileLifecycle = lifecycle.own(new Terminator())
@@ -64,9 +65,10 @@ export const SlotEditor = ({lifecycle, service, adapter}: Construct) => {
             {parameters.map(parameter => createParameterInput(parameter))}
         </div>
     )
+    const waveform: HTMLElement = <div className="waveform">{waveformCanvas}{playbackCanvas}</div>
     lifecycle.ownAll(
         waveformPainter,
-        sampleSelector.configureDrop(waveformCanvas),
+        sampleSelector.configureDrop(waveform),
         adapter.indexField.catchupAndSubscribe(owner => labelNote.textContent = MidiKeys.toFullString(owner.getValue())),
         Dragging.attach(waveformCanvas, ({clientX}: PointerEvent) => {
             const {left, width} = waveformCanvas.getBoundingClientRect()
@@ -112,21 +114,21 @@ export const SlotEditor = ({lifecycle, service, adapter}: Construct) => {
         sampleStart.subscribe(waveformPainter.requestUpdate),
         sampleEnd.subscribe(waveformPainter.requestUpdate),
         service.project.liveStreamReceiver.subscribeFloats(adapter.address, array => {
-            const {canvas} = playbackContext
+            const canvas = playbackCanvas
             adapter.file().flatMap(file => file.info).match({
                 none: () => {
-                    canvas.width = canvas.clientWidth
-                    canvas.height = canvas.clientHeight
+                    playbackContext.begin(canvas.clientWidth, canvas.clientHeight)
+                    playbackContext.end()
                 },
                 some: data => {
-                    canvas.width = canvas.clientWidth
-                    canvas.height = canvas.clientHeight
+                    playbackContext.begin(canvas.clientWidth, canvas.clientHeight)
                     playbackContext.fillStyle = SlotUtils.color(adapter.indexField.getValue() % 12)
                     for (const position of array) {
                         if (position === -1) {break}
-                        const x = position / data.numberOfFrames * canvas.width
-                        playbackContext.fillRect(x, 0, 1, canvas.height)
+                        const x = position / data.numberOfFrames * canvas.clientWidth
+                        playbackContext.fillRect(x, 0, 1, canvas.clientHeight)
                     }
+                    playbackContext.end()
                 }
             })
         })
@@ -134,10 +136,7 @@ export const SlotEditor = ({lifecycle, service, adapter}: Construct) => {
     return (
         <div className={className}>
             <div className="display">
-                <div className="waveform">
-                    {waveformCanvas}
-                    {playbackCanvas}
-                </div>
+                {waveform}
             </div>
             <div className="columns">
                 <div className="column">
