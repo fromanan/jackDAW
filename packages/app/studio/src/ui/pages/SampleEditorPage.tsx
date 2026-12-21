@@ -1,3 +1,5 @@
+import {Loopback} from "./sample-editor/Loopback"
+import {Dialogs} from "@/ui/components/dialogs"
 import css from "./SampleEditorPage.sass?inline"
 import {
     ByteArrayInput,
@@ -170,6 +172,15 @@ export const SampleEditorPage: PageFactory<StudioService> = ({lifecycle, service
     const cut = () => edit(document => SampleEdits.cut(document).ifSome(clip => editor.clipboard.wrap(clip)))
     const paste = () => edit(document => editor.clipboard.ifSome(clip => SampleEdits.paste(document, clip)))
     const remove = () => edit(document => SampleEdits.remove(document))
+    const calibrate = () => current().ifSome(document => {
+        const {from, to} = document.selection.getValue()
+        const result = Loopback.measure(document.audio, from, to)
+        const message = result.match({
+            none: () => "Select one isolated click in a stereo recording with the reference on the left and its loopback on the right.",
+            some: delay => "Measured round trip " + delay.toFixed(2) + " ms. This includes the input path."
+        })
+        void Dialogs.info({headline: "Loopback calibration", message})
+    })
     const crop = () => edit(document => SampleEdits.crop(document))
     const silence = () => edit(document => SampleEdits.silence(document))
     const undo = () => edit(document => document.undo())
@@ -488,6 +499,18 @@ export const SampleEditorPage: PageFactory<StudioService> = ({lifecycle, service
                     </Button>
                     <Button lifecycle={lifecycle} onClick={remove} disabled={noSelection} appearance={{tooltip: "Delete"}}>
                         <Icon symbol={IconSymbol.Delete}/>
+                    </Button>
+                    <Button lifecycle={lifecycle} onClick={() => edit(SampleEdits.snap)} disabled={noSelection}
+                            appearance={{tooltip: "Align selection to nearby zero crossings before cutting or cropping"}}>
+                        <span>Snap zero</span>
+                    </Button>
+                    <Button lifecycle={lifecycle} onClick={() => edit(SampleEdits.removeOffset)} disabled={noSelection}
+                            appearance={{tooltip: "Remove the mean offset from each selected channel"}}>
+                        <span>Remove DC</span>
+                    </Button>
+                    <Button lifecycle={lifecycle} onClick={calibrate} disabled={noSelection}
+                            appearance={{tooltip: "Measure a stereo impulse pair, reference left and loopback right"}}>
+                        <span>Loopback</span>
                     </Button>
                     <Button lifecycle={lifecycle} onClick={crop} disabled={noSelection}
                             appearance={{tooltip: "Crop to selection"}}>
