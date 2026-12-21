@@ -1,5 +1,9 @@
 # openDAW Agent Instructions
 
+## Project workflow
+
+Work and commit directly on `develop` in the existing checkout. Do not create task branches or linked worktrees unless the user explicitly requests one. This project rule overrides the shared branch and worktree defaults. Preserve other agents’ edits and stage only your own changes.
+
 Pull requests are reviewed against these rules. Check every new or touched file before opening one.
 
 ## Code Style
