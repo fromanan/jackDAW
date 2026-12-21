@@ -1,3 +1,7 @@
+import {ProjectSkeleton} from "@opendaw/studio-adapters"
+import {Workers} from "../Workers"
+import {ProjectVersions} from "./ProjectVersions"
+import {ProjectEditorState} from "./ProjectEditorState"
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest"
 import {isDefined, UUID} from "@opendaw/lib-std"
 import {ProjectMeta} from "./ProjectMeta"
@@ -54,6 +58,62 @@ describe("deleted project recovery", () => {
         vi.useFakeTimers()
     })
     afterEach(() => vi.useRealTimers())
+
+    it("restores the previous arrangement and artwork as a new project after trash recovery", async () => {
+        const {uuid, meta} = seedProject()
+        const {boxGraph, mandatoryBoxes: {rootBox}} = ProjectSkeleton.empty({
+            createDefaultUser: true, createOutputMaximizer: false
+        })
+        const originalFrequency = rootBox.baseFrequency.getValue()
+        const original = ProjectEditorState.encodeProject(boxGraph)
+        disk.files.set(ProjectPaths.projectFile(uuid), original)
+        boxGraph.beginTransaction()
+        rootBox.baseFrequency.setValue(432)
+        boxGraph.endTransaction()
+        const updated = ProjectEditorState.encodeProject(boxGraph)
+        const folder = ProjectPaths.projectFolder(uuid)
+        const entries = [
+            {name: ProjectPaths.ProjectFile, bytes: updated},
+            {name: ProjectPaths.ProjectMetaFile, bytes: new TextEncoder().encode(JSON.stringify(meta))}
+        ]
+        await ProjectVersions.write(Workers.Opfs, folder, entries, () => Workers.Opfs.writeBatch(folder, entries))
+        await ProjectStorage.deleteProject(uuid)
+        await ProjectStorage.restoreProject(uuid)
+        const versions = await ProjectStorage.listVersions(uuid)
+        expect(versions).toHaveLength(1)
+        await ProjectStorage.restoreVersion(uuid, versions[0].name)
+        const projects = await ProjectStorage.listProjects()
+        expect(projects).toHaveLength(2)
+        const copy = projects.find(entry => !UUID.equals(entry.uuid, uuid))
+        if (!isDefined(copy)) {throw Error("Missing restored copy")}
+        expect(copy.meta.name).toBe("Recovery test (restored)")
+        expect(disk.files.get(ProjectPaths.projectCover(copy.uuid))).toEqual(Uint8Array.of(3, 4))
+        expect(disk.files.get(ProjectPaths.projectFile(uuid))).toEqual(updated)
+        const restored = ProjectSkeleton.decode(await ProjectStorage.loadProject(copy.uuid))
+        expect(restored.mandatoryBoxes.rootBox.baseFrequency.getValue()).toBe(originalFrequency)
+        expect(await ProjectStorage.listVersions(copy.uuid)).toEqual([])
+    })
+
+    it("only retains the newest 50 successful overwrites, even within one millisecond", async () => {
+        const {uuid, meta} = seedProject()
+        const folder = ProjectPaths.projectFolder(uuid)
+        const save = (value: number) => {
+            const entries = [
+                {name: ProjectPaths.ProjectFile, bytes: Uint8Array.of(value)},
+                {name: ProjectPaths.ProjectMetaFile, bytes: new TextEncoder().encode(JSON.stringify(meta))}
+            ]
+            return ProjectVersions.write(Workers.Opfs, folder, entries, () => Workers.Opfs.writeBatch(folder, entries))
+        }
+        disk.beforeBatch.mockImplementationOnce(() => {throw Error("Disk full")})
+        await expect(save(0)).rejects.toThrow("Disk full")
+        expect(await ProjectStorage.listVersions(uuid)).toEqual([])
+        for (let index = 1; index <= 52; index++) {await save(index)}
+        const versions = await ProjectStorage.listVersions(uuid)
+        expect(versions).toHaveLength(50)
+        expect((await ProjectVersions.read(Workers.Opfs, folder, versions[0].name)).project).toEqual(Uint8Array.of(51))
+        expect((await ProjectVersions.read(Workers.Opfs, folder, versions[49].name)).project).toEqual(Uint8Array.of(2))
+        await expect(ProjectStorage.restoreVersion(uuid, "../project.od")).rejects.toThrow("Invalid project version")
+    })
 
     it("restores project bytes, metadata and cover under the original ID", async () => {
         const {uuid, meta} = seedProject()

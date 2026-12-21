@@ -1,3 +1,4 @@
+import {ProjectVersions} from "./project/ProjectVersions"
 import {assert, FloatArray, int, Lazy, Option, Procedure, unitValue} from "@opendaw/lib-std"
 import {Communicator, Messenger} from "@opendaw/lib-runtime"
 import type {OpfsProtocol, SamplePeakProtocol} from "@opendaw/lib-fusion"
@@ -69,7 +70,8 @@ export class Workers {
                 router => new class implements OpfsProtocol.Batched {
                     write(path: string, data: Uint8Array): Promise<void> {return watchOpfs("write", path, router.dispatchAndReturn(this.write, path, data))}
                     writeBatch(path: string, entries: ReadonlyArray<OpfsProtocol.WriteEntry>): Promise<void> {
-                        return watchOpfs("write batch", path, router.dispatchAndReturn(this.writeBatch, path, entries))
+                        return ProjectVersions.write(this, path, entries, () =>
+                            watchOpfs("write batch", path, router.dispatchAndReturn(this.writeBatch, path, entries)))
                     }
                     read(path: string): Promise<Uint8Array> {return watchOpfs("read", path, router.dispatchAndReturn(this.read, path))}
                     exists(path: string): Promise<boolean> {return watchOpfs("exists", path, router.dispatchAndReturn(this.exists, path))}

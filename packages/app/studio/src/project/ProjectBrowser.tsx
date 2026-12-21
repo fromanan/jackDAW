@@ -52,6 +52,34 @@ export const ProjectBrowser = ({service, lifecycle, select, empty}: Construct) =
         }
         RuntimeSignal.dispatch(ProjectSignals.StorageUpdated)
     }
+    const history = async (uuid: UUID.Bytes, meta: ProjectMeta): Promise<void> => {
+        const result = await Promises.tryCatch(ProjectStorage.listVersions(uuid))
+        if (result.status === "rejected") {
+            console.warn(result.error)
+            RuntimeNotifier.notify({message: "Could not load project history.", icon: "Warning"})
+            return
+        }
+        const versions = result.value
+        if (versions.length === 0) {
+            await RuntimeNotifier.info({
+                headline: "Version History",
+                message: "The next save keeps the current version here. Up to 50 previous saves are kept on this device."
+            })
+            return
+        }
+        const format = new Intl.DateTimeFormat("en-US", {
+            timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric",
+            hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short"
+        })
+        const choice = await Dialogs.select({
+            headline: "Version History",
+            message: `Choose an earlier save of “${meta.name}”. Restoring creates a separate project on this device.`,
+            choices: versions.map(version => ({text: format.format(version.modified), value: version.name})),
+            okText: "Restore as Copy"
+        })
+        if (choice.isEmpty()) {return}
+        await updateProjects(ProjectStorage.restoreVersion(uuid, choice.unwrap("version")), "Could not restore this version.")
+    }
     return (
         <div className={className}>
             <div className="filter">
@@ -115,7 +143,10 @@ export const ProjectBrowser = ({service, lifecycle, select, empty}: Construct) =
                                                        <div className="name">{meta.name}</div>
                                                        <div className="time">{timeString}</div>
                                                    </div>
-                                                   {icon}
+                                                   <div className="actions">
+                                                       <Button lifecycle={lifecycle} onClick={() => history(uuid, meta)}>History</Button>
+                                                       {icon}
+                                                   </div>
                                                </Group>
                                            )
                                            icon.onclick = (event) => {

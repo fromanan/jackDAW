@@ -1,5 +1,6 @@
+import {ProjectVersions} from "./ProjectVersions"
 import {Class, isDefined, Option, Progress, Provider, safeExecute, tryCatch, UUID} from "@opendaw/lib-std"
-import {AudioFileBox, SoundfontFileBox} from "@opendaw/studio-boxes"
+import {AudioFileBox, ProjectMetaBox, SoundfontFileBox} from "@opendaw/studio-boxes"
 import {ProjectSkeleton} from "@opendaw/studio-adapters"
 import {Promises} from "@opendaw/lib-runtime"
 import {ProjectMeta} from "./ProjectMeta"
@@ -73,6 +74,34 @@ export namespace ProjectStorage {
             .then(array => Option.wrap(array.buffer as ArrayBuffer), () => Option.None)
     }
 
+    export const listVersions = (uuid: UUID.Bytes) =>
+        ProjectVersions.list(Workers.Opfs, ProjectPaths.projectFolder(uuid))
+
+    export const restoreVersion = async (uuid: UUID.Bytes, name: string): Promise<void> =>
+        withWriteLock(uuid, async () => {
+            const {meta, project, cover} = await ProjectVersions.read(Workers.Opfs, ProjectPaths.projectFolder(uuid), name)
+            const {boxGraph} = ProjectSkeleton.decode(project.buffer)
+            const box = boxGraph.boxes().find(entry => entry instanceof ProjectMetaBox)
+            const now = new Date().toISOString()
+            meta.name = `${meta.name} (restored)`
+            meta.created = now
+            meta.modified = now
+            delete meta.radioToken
+            if (box instanceof ProjectMetaBox) {
+                boxGraph.beginTransaction()
+                box.projectName.setValue(meta.name)
+                box.created.setValue(now)
+                box.modified.setValue(now)
+                boxGraph.endTransaction()
+            }
+            const copy = UUID.generate()
+            await Workers.Opfs.writeBatch(ProjectPaths.projectFolder(copy), [
+                {name: ProjectPaths.ProjectFile, bytes: ProjectEditorState.encodeProject(boxGraph)},
+                ...cover.length > 0 ? [{name: ProjectPaths.ProjectCoverFile, bytes: cover}] : [],
+                {name: ProjectPaths.ProjectMetaFile, bytes: new TextEncoder().encode(JSON.stringify(meta))}
+            ])
+        })
+
     export const listUsedAssets = async (
         type: Class<AudioFileBox | SoundfontFileBox>
     ): Promise<Map<UUID.String, Array<string>>> => {
@@ -90,17 +119,24 @@ export namespace ProjectStorage {
             const metaBytes = await Promises.tryCatch(Workers.Opfs.read(`${folder}/${ProjectPaths.ProjectMetaFile}`))
             const projectName = metaBytes.status === "rejected" ? folder
                 : ProjectMeta.fromJSON(JSON.parse(new TextDecoder().decode(metaBytes.value))).name
-            const decoded = tryCatch(() => ProjectSkeleton.decode(exactBuffer(projectBytes.value)))
-            if (decoded.status === "failure") {
-                console.warn(`listUsedAssets: failed to decode project '${projectName}'`, decoded.error)
-                continue
+            const collect = (bytes: Uint8Array): void => {
+                const decoded = tryCatch(() => ProjectSkeleton.decode(exactBuffer(bytes)))
+                if (decoded.status === "failure") {
+                    console.warn(`listUsedAssets: failed to decode project '${projectName}'`, decoded.error)
+                    return
+                }
+                for (const box of decoded.value.boxGraph.boxes()) {
+                    if (!(box instanceof type)) {continue}
+                    const key = UUID.toString(box.address.uuid)
+                    const list = result.get(key) ?? []
+                    if (!list.includes(projectName)) {list.push(projectName)}
+                    result.set(key, list)
+                }
             }
-            for (const box of decoded.value.boxGraph.boxes()) {
-                if (!(box instanceof type)) {continue}
-                const key = UUID.toString(box.address.uuid)
-                const list = result.get(key) ?? []
-                if (!list.includes(projectName)) {list.push(projectName)}
-                result.set(key, list)
+            collect(projectBytes.value)
+            for (const version of await ProjectVersions.list(Workers.Opfs, folder)) {
+                const snapshot = await ProjectVersions.read(Workers.Opfs, folder, version.name)
+                collect(snapshot.project)
             }
         }
         return result
