@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from "vitest"
-import {asEnumValue, getOrProvide, isProvider, requireProperty} from "./lang"
+import {asEnumValue, getOrProvide, isProvider, requireProperty, tryCatch} from "./lang"
 
 // Simulates a script-blocking extension that swaps the global Function constructor (live 1143)
 const stubGlobalFunction = () => {
@@ -9,6 +9,22 @@ const stubGlobalFunction = () => {
 
 describe("lang", () => {
     afterEach(() => vi.unstubAllGlobals())
+
+    it("shares only immutable guards across independent tryCatch results", () => {
+        const first = tryCatch(() => 1)
+        const second = tryCatch(() => 2)
+        const reason = new Error("render failed")
+        const failed = tryCatch(() => {throw reason})
+        expect(first.value).toBe(1)
+        expect(second.value).toBe(2)
+        expect(failed.error).toBe(reason)
+        expect(first.error === second.error).toBe(true)
+        expect(failed.value === tryCatch(() => {throw reason}).value).toBe(true)
+        expect(Object.isFrozen(first.error)).toBe(true)
+        expect(Object.isFrozen(failed.value)).toBe(true)
+        expect(() => String(first.error)).toThrow("Cannot access error when succeeded")
+        expect(() => String(failed.value)).toThrow("Cannot access value when failed")
+    })
 
     it("asEnumValue", () => {
         enum Strings {A = "EA", B = "EB",}

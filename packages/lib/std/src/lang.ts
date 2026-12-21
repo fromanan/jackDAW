@@ -144,16 +144,21 @@ export const requireProperty = <T extends {}>(object: T, key: keyof T): void => 
     console.debug(`%c${feature}%c available`, "color: hsl(200, 83%, 60%)", "color: inherit")
 }
 
+const inaccessibleError: unknown = Object.freeze(InaccessibleProperty<object>("Cannot access error when succeeded"))
+const inaccessibleValue: unknown = Object.freeze(InaccessibleProperty<object>("Cannot access value when failed"))
+
 export class SuccessResult<T> {
     readonly status = "success"
+
     constructor(readonly value: T) {}
-    error = InaccessibleProperty("Cannot access error when succeeded")
+    error = inaccessibleError
 }
 
 export class FailureResult {
     readonly status = "failure"
+
     constructor(readonly error: unknown) {}
-    value = InaccessibleProperty("Cannot access value when failed")
+    value = inaccessibleValue
 }
 
 export const tryCatch = <T>(statement: Provider<T>): SuccessResult<T> | FailureResult => {
