@@ -1,4 +1,4 @@
-import {isDefined, Procedure} from "@opendaw/lib-std"
+import {isDefined, Procedure, tryCatch} from "@opendaw/lib-std"
 import type {SamplePage, SamplePageReply, SampleStream} from "@opendaw/studio-adapters"
 import type {EngineExports} from "./engine-exports"
 
@@ -51,6 +51,9 @@ export class SampleStreamReader {
 
     static #tick(reader: SampleStreamReader): void {reader.#pump()}
 
+    readonly #port: MessagePort
+    readonly #numberOfFrames: number
+    readonly #numberOfChannels: number
     readonly #owners: Int32Array
     readonly #pages: number
     readonly #stride: number
@@ -59,7 +62,7 @@ export class SampleStreamReader {
     #address = 0
     #slots: number
     #promotion = new Float32Array(0)
-    #promoting = false
+    #promotionState: "idle" | "loading" | "failed" = "idle"
     readonly #failures = new Map<number, number>()
     #next = 0
     #closed = false
@@ -68,10 +71,13 @@ export class SampleStreamReader {
         readonly api: PageApi,
         readonly memory: WebAssembly.Memory,
         readonly handle: number,
-        readonly source: SampleStream,
+        source: SampleStream,
         readonly report: Procedure<string>,
         readonly active: Set<SampleStreamReader>
     ) {
+        this.#port = source.port
+        this.#numberOfFrames = source.numberOfFrames
+        this.#numberOfChannels = source.numberOfChannels
         this.#slots = source.slots
         this.#pages = Math.ceil(source.numberOfFrames / Frames)
         this.#stride = source.numberOfChannels * Frames
@@ -82,7 +88,7 @@ export class SampleStreamReader {
             if (!this.#refresh()) {return}
             if (data.type === "resize") {
                 const count = data.slots
-                if (count < this.#slots && count >= 4 && !this.#promoting) {
+                if (count < this.#slots && count >= 4) {
                     this.api.sample_stream_resize(handle, count)
                     this.#refresh()
                 }
@@ -108,50 +114,68 @@ export class SampleStreamReader {
     }
 
     #pump(): void {
-        if (!this.#refresh() || this.#promoting) {return}
+        if (!this.#refresh()) {return}
         const words = this.#words
         words[2]++
-        if (words[4] === 1 && this.#recent.size === 0) {
-            this.#promoting = true
-            this.source.port.postMessage(0)
-            return
-        }
         const count = words[3]
         for (let index = 0; index < count; index++) {
             const page = words[6 + index]
             this.#recent.add(page)
-            this.source.port.postMessage(page)
+            if (this.#promotionState !== "loading" || page !== this.#next) {this.#port.postMessage(page)}
         }
         words[3] = 0
+        if (words[4] === 1 && this.#promotionState === "idle") {
+            this.#promotionState = "loading"
+            this.#requestPromotionPage()
+        }
+    }
+
+    #requestPromotionPage(): void {
+        if (!this.#recent.has(this.#next)) {this.#port.postMessage(this.#next)}
+    }
+
+    #failPromotion(reason: string): void {
+        this.#promotionState = "failed"
+        this.#promotion = new Float32Array(0)
+        this.report(reason)
     }
 
     #receive(data: SamplePageReply): void {
         if (data.type === "resize") {return}
-        this.#recent.delete(data.index)
+        const requested = this.#recent.delete(data.index)
+        const promoting = this.#promotionState === "loading" && data.index === this.#next
         if (data.type === "error") {
-            this.report(`Sample page ${data.index} failed: ${data.error}`)
-            if (this.#promoting) {return this.#close()}
-            const attempts = (this.#failures.get(data.index) ?? 0) + 1
-            this.#failures.set(data.index, attempts)
-            if (attempts < 3) {this.#words[Header + this.#slots + data.index] = 0}
-            return
+            if (requested) {
+                const attempts = (this.#failures.get(data.index) ?? 0) + 1
+                this.#failures.set(data.index, attempts)
+                if (attempts < 3) {this.#words[Header + this.#slots + data.index] = 0}
+            }
+            const message = `Sample page ${data.index} failed: ${data.error}`
+            if (promoting) {return this.#failPromotion(message)}
+            return this.report(message)
         }
         this.#failures.delete(data.index)
-        if (!this.#promoting) {return this.#install(data)}
-        const {numberOfFrames, numberOfChannels} = this.source
-        if (this.#next === 0) {this.#promotion = new Float32Array(numberOfChannels * numberOfFrames)}
+        if (requested) {this.#install(data)}
+        if (!promoting) {return}
+        const numberOfFrames = this.#numberOfFrames
+        const numberOfChannels = this.#numberOfChannels
+        if (this.#next === 0) {
+            const storage = tryCatch(() => new Float32Array(numberOfChannels * numberOfFrames))
+            if (storage.status === "failure") {return this.#failPromotion(String(storage.error))}
+            this.#promotion = storage.value
+        }
         const first = data.index * Frames
         const count = Math.min(Frames, numberOfFrames - first)
         for (let channel = 0; channel < numberOfChannels; channel++) {
             this.#promotion.set(data.samples.subarray(channel * Frames, channel * Frames + count), channel * numberOfFrames + first)
         }
         if (++this.#next < this.#pages) {
-            this.source.port.postMessage(this.#next)
+            this.#requestPromotionPage()
             return
         }
         const address = this.api.sample_stream_promote(this.handle) >>> 0
         if (address > 0) {new Float32Array(this.memory.buffer, address, this.#promotion.length).set(this.#promotion)}
-        else {this.report("Sample does not fit in resident memory")}
+        else {return this.#failPromotion("Sample does not fit in resident memory")}
         this.#close()
     }
 
@@ -177,7 +201,8 @@ export class SampleStreamReader {
     #close(): void {
         this.#closed = true
         this.active.delete(this)
-        this.source.port.postMessage(-1)
-        this.source.port.close()
+        this.#port.postMessage(-1)
+        this.#port.onmessage = null
+        this.#port.close()
     }
 }

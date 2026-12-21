@@ -9,7 +9,7 @@
 //
 // Identity: the device's `init` calls `host_script_create(uuidPtr, kind, statePtr)` -> a handle; every later
 // call passes that handle. Buffers are byte offsets into the ONE shared memory; we re-derive `memory.buffer`
-// views EVERY call, since the SharedArrayBuffer can grow / detach (talc), never caching a typed-array view.
+// script-facing views every call. Private scratch views are refreshed on memory growth.
 
 import {clamp, isDefined, Nullable, Provider, Terminable, tryCatch, UUID, ValueMapping} from "@opendaw/lib-std"
 import {Address} from "@opendaw/lib-box"
@@ -171,9 +171,9 @@ const createSidechainLookup = (views: Record<string, ReadonlyArray<Float32Array>
     })
 }
 
-const validateOutput = (channels: ReadonlyArray<Float32Array>, s0: number, s1: number): string | null => {
-    for (let channel = 0; channel < channels.length; channel++) {
-        const samples = channels[channel]
+const validateOutput = (left: Float32Array, right: Float32Array, s0: number, s1: number): Nullable<string> => {
+    for (let channel = 0; channel < 2; channel++) {
+        const samples = channel === 0 ? left : right
         for (let i = s0; i < s1; i++) {
             const sample = samples[i]
             if (sample !== sample) {return `NaN detected in output channel ${channel} at sample ${i}`}
@@ -199,12 +199,14 @@ export class ScriptBridges {
     readonly #streamOwners = new Map<string, number>()
     readonly #keys = new Map<number, ScriptKey>()
     readonly #chords = new Map<number, ScriptChord>()
+    #scratch: DataView
     #nextHandle = 1
 
     constructor(memory: WebAssembly.Memory, engine: ScriptEngine, sampleRate: number,
                 onMessage: (uuid: string, message: string) => void = () => {},
                 broadcaster: Provider<Nullable<LiveStreamBroadcaster>> = () => null) {
         this.#memory = memory
+        this.#scratch = new DataView(memory.buffer)
         this.#engine = engine
         this.#sampleRate = sampleRate
         this.#onMessage = onMessage
@@ -301,15 +303,22 @@ export class ScriptBridges {
         return bridge.silenced ? null : bridge.proc
     }
 
-    // root, bits, chord root (-1 for none), chord mask; cached so a script asking every block allocates nothing
-    #harmonyAt(position: number): Int32Array {
+    #scratchView(): DataView {
+        const buffer = this.#memory.buffer
+        if (this.#scratch.buffer !== buffer) {this.#scratch = new DataView(buffer)}
+        return this.#scratch
+    }
+
+    #harmonyAt(position: number): number {
         const scratch = this.#engine.input_reserve(16)
         this.#engine.host_harmony_at(position, scratch)
-        return new Int32Array(this.#memory.buffer, scratch, 4)
+        return scratch
     }
 
     #keyAt(position: number): ScriptKey {
-        const [root, bits] = this.#harmonyAt(position)
+        const scratch = this.#harmonyAt(position)
+        const harmony = this.#scratchView()
+        const root = harmony.getInt32(scratch, true), bits = harmony.getInt32(scratch + 4, true)
         const id = root | (bits << 4)
         let key = this.#keys.get(id)
         if (!isDefined(key)) {
@@ -320,8 +329,9 @@ export class ScriptBridges {
     }
 
     #chordAt(position: number): Nullable<ScriptChord> {
-        const harmony = this.#harmonyAt(position)
-        const root = harmony[2], mask = harmony[3] >>> 0
+        const scratch = this.#harmonyAt(position)
+        const harmony = this.#scratchView()
+        const root = harmony.getInt32(scratch + 8, true), mask = harmony.getUint32(scratch + 12, true)
         if (root < 0) {return null}
         const id = root + mask * 16
         let chord = this.#chords.get(id)
@@ -356,10 +366,12 @@ export class ScriptBridges {
         const block = {index, p0, p1, s0, s1, bpm, flags}
         if (!this.#syncData(bridge, false) || !this.#deliverMessages(bridge)) {return mute()}
         // resolving a sample may grow the engine memory, so the views are taken after it
-        const delivered = tryCatch(() => this.#deliverSamples(bridge))
-        if (delivered.status === "failure") {
-            this.#silence(bridge, `Runtime error: ${delivered.error}`)
-            return mute()
+        if (bridge.sampleHandles.size > 0) {
+            const delivered = tryCatch(() => this.#deliverSamples(bridge))
+            if (delivered.status === "failure") {
+                this.#silence(bridge, `Runtime error: ${delivered.error}`)
+                return mute()
+            }
         }
         const buffer = this.#memory.buffer
         const outLeft = new Float32Array(buffer, outL, RENDER_QUANTUM)
@@ -383,7 +395,7 @@ export class ScriptBridges {
             this.#silence(bridge, `Runtime error: ${error}${hint}`)
             return mute()
         }
-        const error = validateOutput([outLeft, outRight], s0, s1)
+        const error = validateOutput(outLeft, outRight, s0, s1)
         if (error !== null) {
             this.#silence(bridge, error)
             return mute()
@@ -568,11 +580,11 @@ export class ScriptBridges {
         if (sampleHandle < 0) {bridge.proc.samples[label] = null; return}
         const scratch = this.#engine.input_reserve(SAMPLE_REF_BYTES)
         if (resolveFloats(this.#engine, sampleHandle, scratch) === 0) {bridge.proc.samples[label] = null; return}
-        const view = new DataView(this.#memory.buffer, scratch, SAMPLE_REF_BYTES)
-        const framesPtr = view.getUint32(0, true)
-        const frameCount = view.getUint32(4, true)
-        const channelCount = view.getUint32(8, true)
-        const sampleRate = view.getFloat32(12, true)
+        const view = this.#scratchView()
+        const framesPtr = view.getUint32(scratch, true)
+        const frameCount = view.getUint32(scratch + 4, true)
+        const channelCount = view.getUint32(scratch + 8, true)
+        const sampleRate = view.getFloat32(scratch + 12, true)
         const frames: Float32Array[] = []
         for (let channel = 0; channel < channelCount; channel++) {
             frames.push(new Float32Array(this.#memory.buffer, framesPtr + channel * frameCount * 4, frameCount))
@@ -594,10 +606,10 @@ export class ScriptBridges {
                 bridge.sidechainViews[label] = silence
             } else {
                 const buffer = this.#memory.buffer
-                const view = new DataView(buffer, scratch, 8)
+                const view = this.#scratchView()
                 bridge.sidechainViews[label] = [
-                    new Float32Array(buffer, view.getUint32(0, true), RENDER_QUANTUM),
-                    new Float32Array(buffer, view.getUint32(4, true), RENDER_QUANTUM)]
+                    new Float32Array(buffer, view.getUint32(scratch, true), RENDER_QUANTUM),
+                    new Float32Array(buffer, view.getUint32(scratch + 4, true), RENDER_QUANTUM)]
             }
         }
     }

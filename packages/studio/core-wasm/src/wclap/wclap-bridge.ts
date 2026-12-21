@@ -6,6 +6,7 @@ import {
 } from "@opendaw/studio-adapters"
 import {decodeUtf8, encodeUtf8} from "../utf8"
 import {resolveFloats, SAMPLE_REF_BYTES} from "../engine-exports"
+import {RenderView} from "../RenderView"
 import {ClapAbi} from "./clap-abi"
 import {trampoline, TrampolineFn} from "./trampoline"
 import {createWasiImports, readMemoryImportLimits} from "./wasi-shim"
@@ -82,6 +83,9 @@ type Loaded = {
     inputPorts: number
     inputPortInfos: Array<WclapAudioPort>
     auxInputs: Array<[number, number]> // the first two channel buffers per input port, port 0's are `inputs`
+    inputViews: Array<[RenderView, RenderView]>
+    outputViews: [RenderView, RenderView]
+    auxViews: Array<[RenderView, RenderView]>
     auxFed: Array<boolean> // the device fed this port for the coming process call
     auxSilent: Array<boolean>
     scratchPtr: number
@@ -589,6 +593,7 @@ export class WclapBridges {
             memory, table, malloc, buffer: memory.buffer, view: new DataView(memory.buffer),
             audio: [new Float32Array(0), new Float32Array(0), new Float32Array(0), new Float32Array(0)],
             plugin: 0, webview: 0, gui: 0, panel: 0, guiCreated: false, processPtr: 0, transportPtr: 0, uriPtr: 0, sizePtr: 0, windowPtr: 0,
+            inputViews: [], outputViews: [new RenderView(), new RenderView()], auxViews: [],
             inputs: [0, 0], outputs: [0, 0], inputPorts: 0, inputPortInfos: [], auxInputs: [], auxFed: [], auxSilent: [], scratchPtr: 0, scratchSize: 0, steadyTime: 0,
             eventsPtr: 0, eventSlots: EVENT_SLOTS, eventCount: 0, noteEffect: false, pendingNotes: [], paramInfos: new Map(), paramIds: [], pollCursor: 0, pollRemaining: 0, emitsParams: false, reported: new Map(), lastModulation: new Map(),
             latencyExt: 0, samplesExt: 0, latency: 0,
@@ -848,6 +853,8 @@ export class WclapBridges {
             view.setUint32(buffer + ClapAbi.AudioBuffer.LATENCY, 0, true)
             view.setBigUint64(buffer + ClapAbi.AudioBuffer.CONSTANT_MASK, 0n, true)
         })
+        loaded.inputViews = loaded.auxInputs.map(() => [new RenderView(), new RenderView()])
+        loaded.auxViews = loaded.auxInputs.map(() => [new RenderView(), new RenderView()])
         loaded.auxFed = loaded.auxInputs.map(() => false)
         loaded.auxSilent = loaded.auxInputs.map(() => true)
         new Uint8Array(loaded.memory.buffer, loaded.transportPtr, ClapAbi.TransportEvent.SIZE).fill(0)
@@ -906,14 +913,14 @@ export class WclapBridges {
         if (index < 1 || index >= loaded.auxInputs.length) {return}
         const engine = this.#memory.buffer
         const [targetLeft, targetRight] = loaded.auxInputs[index]
-        const sourceLeft = new Float32Array(engine, left, frames)
-        const sourceRight = new Float32Array(engine, right, frames)
-        const outLeft = new Float32Array(loaded.memory.buffer, targetLeft, frames)
+        const sourceLeft = loaded.inputViews[index][0].get(engine, left, frames)
+        const sourceRight = loaded.inputViews[index][1].get(engine, right, frames)
+        const outLeft = loaded.auxViews[index][0].get(loaded.memory.buffer, targetLeft, frames)
         if (loaded.inputPortInfos[index]?.channels === 1) {
             for (let frame = 0; frame < frames; frame++) {outLeft[frame] = (sourceLeft[frame] + sourceRight[frame]) * 0.5}
         } else {
             outLeft.set(sourceLeft)
-            new Float32Array(loaded.memory.buffer, targetRight, frames).set(sourceRight)
+            loaded.auxViews[index][1].get(loaded.memory.buffer, targetRight, frames).set(sourceRight)
         }
         loaded.auxFed[index] = true
         loaded.auxSilent[index] = false
@@ -924,8 +931,8 @@ export class WclapBridges {
         for (let index = 1; index < loaded.auxInputs.length; index++) {
             if (!loaded.auxFed[index] && !loaded.auxSilent[index]) {
                 const [left, right] = loaded.auxInputs[index]
-                new Float32Array(loaded.memory.buffer, left, RENDER_QUANTUM).fill(0.0)
-                new Float32Array(loaded.memory.buffer, right, RENDER_QUANTUM).fill(0.0)
+                loaded.auxViews[index][0].get(loaded.memory.buffer, left, RENDER_QUANTUM).fill(0.0)
+                loaded.auxViews[index][1].get(loaded.memory.buffer, right, RENDER_QUANTUM).fill(0.0)
                 loaded.auxSilent[index] = true
             }
             loaded.auxFed[index] = false
@@ -987,9 +994,9 @@ export class WclapBridges {
             if (plugin.restartRequested) {this.#restart(plugin, loaded)}
             this.#deliverSamples(plugin, loaded)
             const engine = this.#memory.buffer
-            const [inLeft, inRight, outLeft, outRight] = this.#audio(loaded)
-            const sourceLeft = new Float32Array(engine, in0, frames)
-            const sourceRight = new Float32Array(engine, in1, frames)
+            const [inLeft, inRight] = this.#audio(loaded)
+            const sourceLeft = loaded.inputViews[0][0].get(engine, in0, frames)
+            const sourceRight = loaded.inputViews[0][1].get(engine, in1, frames)
             if (loaded.inputPortInfos[0]?.channels === 1) {
                 for (let frame = 0; frame < frames; frame++) {inLeft[frame] = (sourceLeft[frame] + sourceRight[frame]) * 0.5}
             } else {
@@ -1011,17 +1018,26 @@ export class WclapBridges {
             this.#afterProcess(plugin, loaded)
             if (status === ClapAbi.ProcessStatus.ERROR) {return 0}
             const [, , afterLeft, afterRight] = this.#audio(loaded)
+            const targetLeft = loaded.outputViews[0].get(this.#memory.buffer, out0, frames)
+            const targetRight = loaded.outputViews[1].get(this.#memory.buffer, out1, frames)
             if (plugin.resetCheck) {
                 plugin.resetCheck = false
                 if (quiet && !(isSilent(afterLeft, frames) && isSilent(afterRight, frames))) {
                     plugin.restartRequested = true
-                    new Float32Array(engine, out0, frames).fill(0.0)
-                    new Float32Array(engine, out1, frames).fill(0.0)
+                    targetLeft.fill(0.0)
+                    targetRight.fill(0.0)
                     return 1
                 }
             }
-            new Float32Array(engine, out0, frames).set(afterLeft.subarray(0, frames))
-            new Float32Array(engine, out1, frames).set(afterRight.subarray(0, frames))
+            if (frames === RENDER_QUANTUM) {
+                targetLeft.set(afterLeft)
+                targetRight.set(afterRight)
+            } else {
+                for (let frame = 0; frame < frames; frame++) {
+                    targetLeft[frame] = afterLeft[frame]
+                    targetRight[frame] = afterRight[frame]
+                }
+            }
             return 1
         })
     }

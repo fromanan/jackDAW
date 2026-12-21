@@ -811,7 +811,7 @@ if (typeof registerProcessor === "function") {
         const pump = async () => {
             for (;;) {
                 for (let block = 0; block < PlaybackRing.capacity && ring.depth < PlaybackRing.capacity; block++) {
-                    clock.currentFrame = ring.frame + ring.depth * RenderQuantum
+                    clock.currentFrame = ring.nextFrame
                     clock.currentTime = clock.currentFrame / rate
                     left.fill(0)
                     right.fill(0)

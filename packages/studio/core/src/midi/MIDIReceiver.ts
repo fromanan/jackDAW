@@ -1,4 +1,4 @@
-import {Func, int, isDefined, Provider, Terminable} from "@opendaw/lib-std"
+import {Func, int, isAbsent, isDefined, Provider, Terminable} from "@opendaw/lib-std"
 
 type MIDIMessageCallback = (deviceId: string, data: Uint8Array, timestamp: number) => void
 
@@ -53,7 +53,7 @@ export class MIDIReceiver implements Terminable {
         this.#messageMask = this.#times.length / 2 - 1
         this.#onMessage = onMessage
         this.#channel.port1.onmessage = (event) => {
-            if (event.data?.registerDevice) {
+            if (isDefined(event.data?.registerDevice)) {
                 this.#deviceIds.set(event.data.id, event.data.registerDevice)
             }
             this.#read()
@@ -78,7 +78,9 @@ export class MIDIReceiver implements Terminable {
             const status = (packed1 >>> 16) & 0xFF
             const data1 = (packed1 >>> 8) & 0xFF
             const data2 = packed1 & 0xFF
-            const deviceId = this.#deviceIds.get(deviceIdNum) ?? ""
+            const deviceId = this.#deviceIds.get(deviceIdNum)
+            // The ring can advance before the next registration reaches the port.
+            if (isAbsent(deviceId)) {break}
             const data = new Uint8Array(length)
             data[0] = status
             if (length > 1) {data[1] = data1}

@@ -32,3 +32,71 @@ it("pumps requests across memory growth and releases a stale handle", async () =
     await vi.waitFor(() => expect(received).toEqual([3, -1]))
     port1.close()
 })
+
+it.each(["read", "allocation", "success"])("keeps paging during promotion and handles %s", async outcome => {
+    const memory = new WebAssembly.Memory({initial: 12})
+    const {port1, port2} = new MessageChannel()
+    const received = new Array<number>()
+    port1.onmessage = event => received.push(event.data)
+    const pointer = {value: 16}
+    const words = () => new Uint32Array(memory.buffer, pointer.value)
+    words()[1] = 4
+    const engine = {
+        render: vi.fn(), sample_stream_open: () => pointer.value, sample_stream_pointer: () => pointer.value,
+        sample_stream_resize: vi.fn(), sample_stream_promote: vi.fn(() => {
+            memory.grow(1)
+            return outcome === "success" ? 400000 : 0
+        })
+    }
+    const report = vi.fn()
+    const page = (index: number) => port1.postMessage({type: "page", index, samples: new Float32Array(16384).fill(index + 1)})
+    const pump = () => {for (let index = 0; index < 4; index++) {engine.render()}}
+    const request = (index: number) => {
+        words()[3] = 1
+        words()[6] = index
+        words()[26 + index] = 0xffffffff
+        pump()
+    }
+    try {
+        SampleStreamReader.attach(engine, memory, 7, {format: "stream", numberOfChannels: 1, numberOfFrames: 32769,
+            sampleRate: 44100, slots: 4, port: port2, pages: []}, report)
+        words()[4] = 1
+        pump()
+        request(2)
+        await vi.waitFor(() => expect(received).toEqual([0, 2]))
+        page(2)
+        await vi.waitFor(() => expect(words()[28]).toBe(1))
+        request(0)
+        if (outcome === "read") {
+            port1.postMessage({type: "error", index: 0, error: "unavailable"})
+            await vi.waitFor(() => expect(words()[26]).toBe(0))
+        } else {
+            page(0)
+            await vi.waitFor(() => expect(received).toEqual([0, 2, 1]))
+            page(1)
+            await vi.waitFor(() => expect(received.at(-1)).toBe(2))
+            page(2)
+            await vi.waitFor(() => expect(engine.sample_stream_promote).toHaveBeenCalledOnce())
+        }
+        if (outcome === "success") {
+            await vi.waitFor(() => expect(received.at(-1)).toBe(-1))
+            const pcm = new Float32Array(memory.buffer, 400000, 32769)
+            expect([pcm[0], pcm[16384], pcm[32768]]).toEqual([1, 2, 3])
+            expect(report).not.toHaveBeenCalled()
+        } else {
+            await vi.waitFor(() => expect(report).toHaveBeenCalledOnce())
+            request(1)
+            await vi.waitFor(() => expect(received.at(-1)).toBe(1))
+            page(1)
+            await vi.waitFor(() => expect(words()[27]).toBeLessThan(5))
+            expect(words()[27]).toBeGreaterThan(0)
+            expect(received.filter(index => index === 0)).toHaveLength(1)
+            pointer.value = 0
+            pump()
+            await vi.waitFor(() => expect(received.at(-1)).toBe(-1))
+        }
+    } finally {
+        port1.close()
+        port2.close()
+    }
+})

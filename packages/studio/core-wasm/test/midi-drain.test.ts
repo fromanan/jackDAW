@@ -10,7 +10,7 @@ const SCRATCH = 4096
 type Record = { device: number, status: number, data1: number, data2: number, length: number, timeMs: number }
 type RingEntry = Record & { id: string }
 
-const fakeEngine = (memory: WebAssembly.Memory, deviceIds: ReadonlyArray<string>) => {
+const fakeEngine = (memory: WebAssembly.Memory, deviceIds: ReadonlyArray<string>, growOnLookup = false) => {
     const queue: Array<Record> = []
     const lookups: Array<number> = []
     const engine = {
@@ -32,6 +32,7 @@ const fakeEngine = (memory: WebAssembly.Memory, deviceIds: ReadonlyArray<string>
             return count
         },
         midi_out_device_id: (num: number, pointer: number, max: number) => {
+            if (growOnLookup) {memory.grow(1)}
             lookups.push(num)
             const bytes = new TextEncoder().encode(deviceIds[num] ?? "")
             new Uint8Array(memory.buffer, pointer, Math.min(bytes.length, max)).set(bytes.subarray(0, max))
@@ -148,6 +149,25 @@ describe("WasmMidiDrain", () => {
             {id: "second", data1: 0, timeMs: 10}, {id: "first", data1: 0, timeMs: 10},
             {id: "second", data1: 1, timeMs: 12.5}, {id: "first", data1: 1, timeMs: 12.5},
             {id: "second", data1: 2, timeMs: 15}, {id: "first", data1: 2, timeMs: 15}
+        ])
+    })
+
+    it("keeps unread records across device lookup growth and refreshes the view between batches", async () => {
+        const memory = new WebAssembly.Memory({initial: 1})
+        const {engine, queue, lookups} = fakeEngine(memory, ["a".repeat(256), "second"], true)
+        const drain = new WasmMidiDrain()
+        const {sab, registered, settle} = connect(drain)
+        for (const device of [0, 1, 0]) {
+            queue.push({device, status: 0x90, data1: 42, data2: 1, length: 3, timeMs: 0.25})
+        }
+        drain.drain(engine, memory, 10)
+        memory.grow(1)
+        queue.push({device: 1, status: 0x80, data1: 42, data2: 0, length: 3, timeMs: 1})
+        drain.drain(engine, memory, 20)
+        await settle()
+        expect(lookups).toEqual([0, 1])
+        expect(readRing(sab, registered).map(({id, timeMs}) => [id, timeMs])).toEqual([
+            ["a".repeat(256), 10.25], ["second", 10.25], ["a".repeat(256), 10.25], ["second", 21]
         ])
     })
 

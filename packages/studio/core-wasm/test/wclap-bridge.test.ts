@@ -551,6 +551,22 @@ describe("wclap bridge", () => {
         expect(right).toEqual(new Array(128).fill(0.75))
     })
 
+    it("refreshes engine views after growth and confines a short sidechain block to its frame count", async () => {
+        const [host, handle] = loadAudioPorts("in2x2")
+        await ready(host, handle)
+        host.imports.host_wclap_input(handle, 1, IN0, IN1, 128)
+        expect(process(host, handle)).toBe(1)
+        host.memory.grow(1)
+        new Float32Array(host.memory.buffer, IN0, 128).fill(0.5)
+        host.imports.host_wclap_input(handle, 1, IN0, IN1, 37)
+        expect(process(host, handle, 37)).toBe(1)
+        const [left, right] = played(host)
+        expect(left).toEqual([...new Array(37).fill(0.5), ...new Array(91).fill(0.25)])
+        expect(right).toEqual([...new Array(37).fill(2), ...new Array(91).fill(1.75)])
+        expect(process(host, handle)).toBe(1)
+        expect(played(host)).toEqual([new Array(128).fill(0.5), new Array(128).fill(0.75)])
+    })
+
     it("gives every declared input port its channels", async () => {
         const [host, handle] = loadAudioPorts("in2x2")
         await ready(host, handle)

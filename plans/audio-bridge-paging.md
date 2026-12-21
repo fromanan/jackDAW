@@ -1,0 +1,7 @@
+# Audio bridge and paging checks
+
+A full stereo WCLAP call formerly created four engine channel views and two output subarrays. Each additional stereo input created four more. Cache views by buffer identity, pointer and length per plugin and port. Refresh outputs after plugin calls, copy full blocks directly, and copy exactly the active prefix for short blocks. Exercise a 37-frame sidechain after memory growth and verify both untouched suffixes and silence on the next unfed block.
+
+A request for fully resident PCM used to block all paging and shut the port on failure. Keep serving playback pages, sharing an in-flight read when promotion and playback need the same page. Only advance the sequential copy on its expected reply. A failed promotion releases its temporary buffer and disables repeated whole-file attempts for this reader. Normal playback still uses the page cache. Retain only the port and dimensions after installing initial pages, so the three decoded startup buffers can be collected.
+
+Test out-of-order playback and promotion replies, shared requests, page errors, failed WASM allocation with memory growth, successful PCM assembly with a one-frame tail, and stale-handle cleanup. A successful promotion still needs temporary whole-file JS storage plus the WASM allocation and final copy. It can exceed an audio deadline. A bounded incremental handoff needs an engine ABI change that preserves the old stream until the last page commits. No live device latency was measured.

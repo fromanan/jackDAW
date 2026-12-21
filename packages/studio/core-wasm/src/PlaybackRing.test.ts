@@ -19,7 +19,7 @@ it("keeps stereo ordered through wraparound and rejects overflow", () => {
         expect(right[0]).toBe(-index)
     }
     expect(writer.depth).toBe(0)
-    expect(writer.frame).toBe(PlaybackRing.capacity * 128)
+    expect(writer.nextFrame).toBe(PlaybackRing.capacity * 128)
 })
 
 it("primes silently and counts a single gap with fades on both sides", async () => {
@@ -44,4 +44,41 @@ it("primes silently and counts a single gap with fades on both sides", async () 
     ring.pull(left, right, 0)
     expect(left[0]).toBeCloseTo(0, 1)
     expect(right[127]).toBe(-1)
+})
+
+it("keeps the write clock continuous through frame and queue counter wrap", () => {
+    const buffer = new SharedArrayBuffer(PlaybackRing.bytes)
+    const writer = new PlaybackRing(buffer)
+    const reader = new PlaybackRing(buffer)
+    new Int32Array(buffer, 0, 2).fill(-8)
+    const audio = new Float32Array(PlaybackRing.frames)
+    const start = 2 ** 32 - 2 * PlaybackRing.frames
+    reader.pull(audio, audio, start - PlaybackRing.frames)
+    expect(writer.nextFrame).toBe(start)
+    for (let index = 0; index < PlaybackRing.capacity; index++) {writer.push(audio, audio)}
+    for (let index = 0; index < PlaybackRing.capacity; index++) {
+        reader.pull(audio, audio, start + index * PlaybackRing.frames)
+        expect(writer.nextFrame).toBe(start + PlaybackRing.capacity * PlaybackRing.frames)
+    }
+    reader.pull(audio, audio, start + PlaybackRing.capacity * PlaybackRing.frames)
+    expect(writer.nextFrame).toBe(start + (PlaybackRing.capacity + 1) * PlaybackRing.frames)
+})
+
+it("publishes frame and consumed block count as one snapshot", () => {
+    const buffer = new SharedArrayBuffer(PlaybackRing.bytes)
+    const writer = new PlaybackRing(buffer)
+    const state = new Int32Array(buffer, 0, 16)
+    const audio = new Float32Array(PlaybackRing.frames)
+    for (let index = 0; index < PlaybackRing.capacity; index++) {writer.push(audio, audio)}
+    const expected = PlaybackRing.capacity * PlaybackRing.frames
+    // Interrupt the consumer after the low frame word, then after publication before releasing the slot.
+    Atomics.store(state, 7, PlaybackRing.frames)
+    expect(writer.nextFrame).toBe(expected)
+    Atomics.store(state, 9, 1)
+    Atomics.store(state, 3, 1)
+    expect(writer.nextFrame).toBe(expected)
+    Atomics.store(state, 1, 1)
+    expect(writer.nextFrame).toBe(expected)
+    writer.push(audio, audio)
+    expect(writer.nextFrame).toBe(expected + PlaybackRing.frames)
 })
