@@ -1,5 +1,23 @@
 # Studio development reloads
 
+## Automated playback regression
+
+After installing dependencies and building the Studio worker and WASM artifacts, run
+`npm run test:hot-reload -w @opendaw/app-studio` on a machine with a working Web Audio clock.
+Set `CHROME_BIN` to a Chromium executable if Edge or Chrome is outside the standard locations.
+Run this separately from Vitest. Append `-- --strict-audio` on an idle host to fail on new browser
+underruns during updates. The default run logs the counter because other workloads can cause underruns.
+
+The command starts a loopback Vite server and a muted browser with a disposable profile. It redirects
+fixture reads in its own Node process and forwards file events from temporary copies to Studio's
+development listener. It skips offline publication and date generation. It tests built artifacts,
+so it does not verify Rust compilation or an external build watcher.
+
+The test loads a generated WAV through a deliberately stale worker. An initial missing decodeWav
+error is expected. It checks advancing transport and nonzero PCM after CSS, timeline, header and
+worker updates, and checks the underrun counter where available. The marked WASM must wait for stop.
+The replacement worklet must produce audio again and the unsaved tempo edit must survive undo and redo.
+
 ## Design and rollout
 
 1. Keep each target pending through preparation. Check transport and project activity again at handoff. Back off on failures, retain the previous worker on drain timeout and restore the previous engine modules on failed startup. Never replay storage requests.

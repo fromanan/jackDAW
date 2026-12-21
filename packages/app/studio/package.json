@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite --clearScreen false",
     "dev:bundled": "node dev/BundledStudio.mjs",
+    "test:hot-reload": "node dev/HotReloadRegression.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview --host",
     "lint": "eslint \"src/**/*.ts\"",
