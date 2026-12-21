@@ -189,6 +189,25 @@ describe("wclap bridge", () => {
         expect(settled()).toBeLessThan(0.05)
     })
 
+    it("reuses automation slots across blocks and takes the last write per parameter", async () => {
+        const host = createHost()
+        const handle = load(host)
+        await ready(host, handle)
+        const wet = param(host, "wet").id
+        const dry = param(host, "dry").id
+        const automate = (gain: number) => {
+            host.imports.host_wclap_param(handle, dry, FLOAT, 1 - gain, NaN)
+            host.imports.host_wclap_param(handle, wet, UNIT, 1, NaN)
+            host.imports.host_wclap_param(handle, wet, UNIT, 0, NaN)
+            host.imports.host_wclap_param(handle, dry, FLOAT, gain, NaN)
+            rms(host, handle, 200)
+            return rms(host, handle, 100)
+        }
+        expect(automate(0)).toBeLessThan(0.05)
+        expect(automate(1)).toBeGreaterThan(1)
+        expect(automate(0)).toBeLessThan(0.05)
+    })
+
     it("keeps host values queued before the plugin is up and applies them with the first process call", async () => {
         const probe = createHost()
         const probeHandle = load(probe)

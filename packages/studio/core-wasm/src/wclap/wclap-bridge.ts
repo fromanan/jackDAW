@@ -134,7 +134,9 @@ const createNoteSpan = (): NoteSpan => ({
     serial: NaN, position: 0, count: 0,
     notes: Array.from({length: MAX_PULLED_NOTES}, () => ({offset: 0, on: false, key: 0, velocity: 0}))
 })
-type PendingParam = { kind: number, value: number, modulation: number }
+type PendingParam = { id: number, kind: number, value: number, modulation: number, next: Nullable<PendingParam> }
+
+const paramSlot = (id: number): PendingParam => ({id, kind: 0, value: 0, modulation: 0, next: null})
 type Booted = { memory: WebAssembly.Memory, table: WebAssembly.Table, malloc: (size: number) => number, entry: number }
 
 const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((value, index) => value === b[index])
@@ -168,7 +170,9 @@ class Plugin {
     collected: Nullable<NoteSpan> = null // the notes the plugin sends during a note effect's process call
     lastSpan: Nullable<NoteSpan> = null
     // host-side values per clap id, kept before the plugin is up and pushed with its first process call
-    readonly pendingParams = new Map<number, PendingParam>()
+    readonly paramSlots = new Map<number, PendingParam>()
+    firstParam: Nullable<PendingParam> = null
+    lastParam: Nullable<PendingParam> = null
     // the samples of the device's slots by the plugin's key (opendaw.samples/1)
     readonly samples = new Map<number, SampleSlot>()
 
@@ -445,6 +449,12 @@ export class WclapBridges {
         const params = this.#readParams(loaded)
         loaded.paramInfos = new Map(params.map(param => [param.id, param]))
         loaded.paramIds = params.map(({id}) => id)
+        for (const [id, slot] of plugin.paramSlots) {
+            if (isNull(slot.next) && plugin.lastParam !== slot && !loaded.paramInfos.has(id)) {plugin.paramSlots.delete(id)}
+        }
+        for (const id of loaded.paramIds) {
+            if (!plugin.paramSlots.has(id)) {plugin.paramSlots.set(id, paramSlot(id))}
+        }
         loaded.pollCursor = 0
         loaded.pollRemaining = 0
         this.#host.sendParams(plugin.uuid, params)
@@ -1248,73 +1258,75 @@ export class WclapBridges {
     #param(handle: number, id: number, kind: number, value: number, modulation: number): void {
         const plugin = this.#plugins.get(handle)
         if (!isDefined(plugin)) {return}
-        const pending = plugin.pendingParams.get(id)
-        if (isDefined(pending)) {
-            pending.kind = kind
-            pending.value = value
-            pending.modulation = modulation
-        } else {
-            plugin.pendingParams.set(id, {kind, value, modulation})
+        let pending = plugin.paramSlots.get(id)
+        if (!isDefined(pending)) {
+            pending = paramSlot(id)
+            plugin.paramSlots.set(id, pending)
         }
+        pending.kind = kind
+        pending.value = value
+        pending.modulation = modulation
+        if (isNotNull(pending.next) || plugin.lastParam === pending) {return}
+        if (isNull(plugin.lastParam)) {plugin.firstParam = pending}
+        else {plugin.lastParam.next = pending}
+        plugin.lastParam = pending
         plugin.receivedSinceProcess = true
     }
 
-    // Parameter changes and notes as events at offset 0, modulation as PARAM_MOD where allowed, else folded
+    #paramEvent(loaded: Loaded, view: DataView, type: number, id: number, amount: number): void {
+        // a host value is no plugin change, else a folded modulation drifts the base
+        if (type === ClapAbi.EventType.PARAM_VALUE) {loaded.reported.set(id, Math.fround(amount))}
+        const ptr = loaded.eventsPtr + loaded.eventCount++ * EVENT_SLOT_SIZE
+        view.setUint32(ptr, ClapAbi.ParamValueEvent.SIZE, true)
+        view.setUint32(ptr + ClapAbi.EventHeader.TIME, 0, true)
+        view.setUint16(ptr + ClapAbi.EventHeader.SPACE_ID, 0, true)
+        view.setUint16(ptr + ClapAbi.EventHeader.TYPE, type, true)
+        view.setUint32(ptr + ClapAbi.EventHeader.FLAGS, 0, true)
+        view.setUint32(ptr + ClapAbi.ParamValueEvent.PARAM_ID, id, true)
+        view.setUint32(ptr + ClapAbi.ParamValueEvent.COOKIE, 0, true)
+        view.setInt32(ptr + ClapAbi.ParamValueEvent.NOTE_ID, -1, true)
+        view.setInt16(ptr + ClapAbi.ParamValueEvent.PORT_INDEX, -1, true)
+        view.setInt16(ptr + ClapAbi.ParamValueEvent.CHANNEL, -1, true)
+        view.setInt16(ptr + ClapAbi.ParamValueEvent.KEY, -1, true)
+        view.setFloat64(ptr + ClapAbi.ParamValueEvent.VALUE, amount, true)
+    }
+
     #writeEvents(plugin: Plugin, loaded: Loaded, view: DataView): void {
-        if (plugin.pendingParams.size === 0 && loaded.pendingNotes.length === 0) {
-            loaded.eventCount = 0
-            return
-        }
-        const state = {count: 0}
-        const header = (type: number, size: number): number => {
-            const ptr = loaded.eventsPtr + state.count++ * EVENT_SLOT_SIZE
-            view.setUint32(ptr, size, true)
-            view.setUint32(ptr + ClapAbi.EventHeader.TIME, 0, true)
-            view.setUint16(ptr + ClapAbi.EventHeader.SPACE_ID, 0, true)
-            view.setUint16(ptr + ClapAbi.EventHeader.TYPE, type, true)
-            view.setUint32(ptr + ClapAbi.EventHeader.FLAGS, 0, true)
-            return ptr
-        }
-        const paramEvent = (type: number, id: number, amount: number): void => {
-            // a host value is no plugin change, else a folded modulation drifts the base
-            if (type === ClapAbi.EventType.PARAM_VALUE) {loaded.reported.set(id, Math.fround(amount))}
-            const ptr = header(type, ClapAbi.ParamValueEvent.SIZE)
-            view.setUint32(ptr + ClapAbi.ParamValueEvent.PARAM_ID, id, true)
-            view.setUint32(ptr + ClapAbi.ParamValueEvent.COOKIE, 0, true)
-            view.setInt32(ptr + ClapAbi.ParamValueEvent.NOTE_ID, -1, true)
-            view.setInt16(ptr + ClapAbi.ParamValueEvent.PORT_INDEX, -1, true)
-            view.setInt16(ptr + ClapAbi.ParamValueEvent.CHANNEL, -1, true)
-            view.setInt16(ptr + ClapAbi.ParamValueEvent.KEY, -1, true)
-            view.setFloat64(ptr + ClapAbi.ParamValueEvent.VALUE, amount, true)
-        }
-        const written = {params: 0}
-        for (const [id, {kind, value: raw, modulation: sum}] of plugin.pendingParams) {
-            if (written.params === MAX_PARAM_EVENTS) {break}
-            plugin.pendingParams.delete(id)
+        loaded.eventCount = 0
+        let written = 0
+        while (isNotNull(plugin.firstParam) && written < MAX_PARAM_EVENTS) {
+            const slot: PendingParam = plugin.firstParam
+            plugin.firstParam = slot.next
+            if (isNull(slot.next)) {plugin.lastParam = null}
+            slot.next = null
+            const {id, kind, value: raw, modulation: sum} = slot
             const info = loaded.paramInfos.get(id)
-            if (!isDefined(info) || loaded.gestures.has(id)) {continue}
+            if (!isDefined(info)) {
+                plugin.paramSlots.delete(id)
+                continue
+            }
+            if (loaded.gestures.has(id)) {continue}
             const range = info.max - info.min
             const value = kind === PARAM_KIND_UNIT ? info.min + raw * range : raw
             const modulation = isNaN(sum) ? 0 : sum * range
             const modulatable = (info.flags & ClapAbi.ParamFlags.IS_MODULATABLE) !== 0
             const last = loaded.lastModulation.get(id) ?? 0
             if (modulation === 0 && last === 0 && loaded.reported.get(id) === Math.fround(value)) {continue}
-            written.params++
+            written++
             if (modulatable) {
-                paramEvent(ClapAbi.EventType.PARAM_VALUE, id, value)
-                if (modulation !== 0 || last !== 0) {paramEvent(ClapAbi.EventType.PARAM_MOD, id, modulation)}
+                this.#paramEvent(loaded, view, ClapAbi.EventType.PARAM_VALUE, id, value)
+                if (modulation !== 0 || last !== 0) {this.#paramEvent(loaded, view, ClapAbi.EventType.PARAM_MOD, id, modulation)}
                 loaded.lastModulation.set(id, modulation)
             } else {
-                paramEvent(ClapAbi.EventType.PARAM_VALUE, id, Math.min(info.max, Math.max(info.min, value + modulation)))
+                this.#paramEvent(loaded, view, ClapAbi.EventType.PARAM_VALUE, id, Math.min(info.max, Math.max(info.min, value + modulation)))
             }
         }
-        this.#writeNotes(loaded, view, state)
-        loaded.eventCount = state.count
+        if (loaded.pendingNotes.length > 0) {this.#writeNotes(loaded, view)}
     }
 
-    #writeNotes(loaded: Loaded, view: DataView, state: { count: number }): void {
+    #writeNotes(loaded: Loaded, view: DataView): void {
         for (const {on, key, velocity} of loaded.pendingNotes) {
-            const ptr = loaded.eventsPtr + state.count++ * EVENT_SLOT_SIZE
+            const ptr = loaded.eventsPtr + loaded.eventCount++ * EVENT_SLOT_SIZE
             view.setUint32(ptr, NOTE_EVENT_SIZE, true)
             view.setUint32(ptr + ClapAbi.EventHeader.TIME, 0, true)
             view.setUint16(ptr + ClapAbi.EventHeader.SPACE_ID, 0, true)
