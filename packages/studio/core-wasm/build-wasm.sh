@@ -51,9 +51,9 @@ RUSTFLAGS="$SIMD" cargo rustc -p engine --release --target "$TARGET" -- \
 RUSTFLAGS="$SIMD" cargo build -p stretch-wasm --release --target "$TARGET"
 # opendrum_wasm.wasm  renders one openDrum hit for the device editors' displays. Standalone like stretch_wasm.
 RUSTFLAGS="$SIMD" cargo build -p opendrum-wasm --release --target "$TARGET"
-for crate in $DEVICE_CRATES; do
-  RUSTFLAGS="$PIC_RUSTFLAGS" cargo "+$DEVICE_TOOLCHAIN" build -p "$crate" --release --target "$TARGET" -Zbuild-std=core
-done
+set --
+for crate in $DEVICE_CRATES; do set -- "$@" -p "$crate"; done
+RUSTFLAGS="$PIC_RUSTFLAGS" cargo "+$DEVICE_TOOLCHAIN" build "$@" --release --target "$TARGET" -Zbuild-std=core
 
 # Module basenames (crate '-' -> '_') plus the engine host.
 DEVICE_MODULES=$(echo "$DEVICE_CRATES" | tr '-' '_')
@@ -65,18 +65,35 @@ MODULES="engine stretch_wasm opendrum_wasm $DEVICE_MODULES"
 # modules and preserves all of that. The flags mirror rustc's default wasm32 feature set (Rust >= 1.82: bulk-memory, mutable-globals,
 # sign-ext, nontrapping-fptoint, multivalue, reference-types) plus our +simd128; a feature mismatch makes
 # wasm-opt fail loudly (a safe, build-time error).
+SOURCE="$OUT"
 if command -v wasm-opt >/dev/null 2>&1; then
   FEATURES="--enable-bulk-memory --enable-mutable-globals --enable-simd --enable-sign-ext --enable-nontrapping-float-to-int --enable-multivalue --enable-reference-types"
+  SOURCE="$OUT/jackdaw-optimized"
+  mkdir -p "$SOURCE"
+  OPTIONS="$(wasm-opt --version) -Oz $FEATURES --strip-debug --symbolmap v1"
+  changed=0
   for module in $MODULES; do
-    if [ "$module" = "engine" ]; then
-      wasm-opt -Oz $FEATURES "$OUT/$module.wasm" -o "$OUT/$module.wasm.opt.$$" --symbolmap="$OUT/engine.symbols"
-      wasm-opt $FEATURES --strip-debug "$OUT/$module.wasm.opt.$$" -o "$OUT/$module.wasm.opt.$$"
-    else
-      wasm-opt -Oz $FEATURES "$OUT/$module.wasm" -o "$OUT/$module.wasm.opt.$$"
+    raw="$OUT/$module.wasm"
+    optimized="$SOURCE/$module.wasm"
+    if [ -s "$optimized" ] && [ -f "$optimized.options" ] && [ "$(cat "$optimized.options")" = "$OPTIONS" ] &&
+        cmp -s "$raw" "$optimized.input" && { [ "$module" != "engine" ] || [ -s "$OUT/engine.symbols" ]; }; then
+      continue
     fi
-    mv "$OUT/$module.wasm.opt.$$" "$OUT/$module.wasm"
+    changed=$((changed + 1))
+    : > "$optimized.options"
+    cp "$raw" "$optimized.input.$$"
+    if [ "$module" = "engine" ]; then
+      wasm-opt -Oz $FEATURES "$optimized.input.$$" -o "$optimized.tmp.$$" --symbolmap="$OUT/engine.symbols.$$"
+      wasm-opt $FEATURES --strip-debug "$optimized.tmp.$$" -o "$optimized.tmp.$$"
+      mv "$OUT/engine.symbols.$$" "$OUT/engine.symbols"
+    else
+      wasm-opt -Oz $FEATURES "$optimized.input.$$" -o "$optimized.tmp.$$"
+    fi
+    mv "$optimized.tmp.$$" "$optimized"
+    mv "$optimized.input.$$" "$optimized.input"
+    printf '%s\n' "$OPTIONS" > "$optimized.options"
   done
-  echo "wasm-opt: optimised $MODULES"
+  echo "wasm-opt: optimised $changed changed modules"
 else
   echo "wasm-opt not found (brew install binaryen) — shipping unoptimised modules"
 fi
@@ -85,6 +102,6 @@ fi
 # package publishes and what `loadEngineModules(wasmUrl)` fetches.
 DIST="$ROOT/packages/studio/core-wasm/dist"
 mkdir -p "$DIST/wasm/plugins"
-cp "$OUT/engine.wasm" "$OUT/stretch_wasm.wasm" "$OUT/opendrum_wasm.wasm" "$DIST/wasm/"
-for module in $DEVICE_MODULES; do cp "$OUT/$module.wasm" "$DIST/wasm/plugins/"; done
+cp "$SOURCE/engine.wasm" "$SOURCE/stretch_wasm.wasm" "$SOURCE/opendrum_wasm.wasm" "$DIST/wasm/"
+for module in $DEVICE_MODULES; do cp "$SOURCE/$module.wasm" "$DIST/wasm/plugins/"; done
 echo "built: engine.wasm + stretch_wasm.wasm + stock devices + werkstatt/apparat/spielwerk"

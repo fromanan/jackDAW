@@ -44,7 +44,9 @@ describe("dist smoke", () => {
         for (const bundle of [processors, source]) {
             runInNewContext(bundle.replaceAll("import.meta.url", JSON.stringify("file:///processor.js")), {...scope})
         }
-        expect(registered).toEqual(new Set(["meter-processor", "recording-processor", "engine-wasm-processor"]))
+        expect(registered).toEqual(new Set([
+            "meter-processor", "recording-processor", "engine-wasm-processor", "engine-wasm-processor-pcm"
+        ]))
     })
     it("the engine binary compiles", async () => {
         const bytes = readFileSync(path.join(dist, "wasm/engine.wasm"))
