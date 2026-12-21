@@ -1,5 +1,5 @@
 {
-    const boot = {failed: false}
+    const boot = {failed: false, started: false, stale: false, recovering: false}
     const prepare = async () => navigator.locks.request("jackdaw-update", {ifAvailable: true}, async lock => {
         if (!lock || !navigator.onLine) {return}
         const worker = "/agent-recovery.js"
@@ -29,28 +29,60 @@
     })
     const recover = async () => {
         boot.failed = true
-        if (runningBase || !navigator.serviceWorker.controller || !await caches.match("/__jackdaw/current")) {return}
-        if (!document.getElementById("preloader")) {return}
-        const url = new URL(location.href)
-        url.searchParams.set("jackdaw-offline", "1")
-        location.replace(url)
+        if (runningBase || boot.recovering || !document.getElementById("preloader")) {return}
+        if (navigator.serviceWorker.controller && await caches.match("/__jackdaw/current")) {
+            if (boot.recovering || !document.getElementById("preloader")) {return}
+            boot.recovering = true
+            const url = new URL(location.href)
+            url.searchParams.set("jackdaw-offline", "1")
+            location.replace(url)
+            return
+        }
+        const key = "jackdaw.moduleRetry"
+        if (!boot.stale || !navigator.onLine || boot.recovering || !document.getElementById("preloader")) {return}
+        if (Date.now() - Number(sessionStorage.getItem(key)) < 120000) {return}
+        sessionStorage.setItem(key, String(Date.now()))
+        boot.recovering = true
+        console.warn("Retrying Studio after a module returned HTTP 504")
+        location.reload()
     }
     if (["localhost", "127.0.0.1"].includes(location.hostname) && navigator.serviceWorker
         && ["/", "/create"].includes(location.pathname)
         && !new URL(location.href).searchParams.has("dev")) {
-        window.addEventListener("error", event => {
-            if (event.target instanceof HTMLScriptElement && event.target.type === "module"
-                || event.error instanceof SyntaxError && event.message.includes("requested module")) {recover()}
-        }, true)
-        window.addEventListener("studio-boot-offline", recover)
         const update = () => prepare().catch(error => console.warn("Could not update offline Studio", error))
         const start = () => {
+            if (boot.started || boot.recovering) {return}
+            boot.started = true
             if (runningBase) {navigator.serviceWorker.controller?.postMessage({type: "jackdaw-prune", running: runningBase})}
             update()
             window.addEventListener("online", update)
             setInterval(update, 60000)
         }
-        if (runningBase) {window.addEventListener("load", () => setTimeout(start, 1500), {once: true})}
-        else {start()}
+        const inspect = entries => {
+            if (entries.some(entry => entry.responseStatus === 504 && entry.name.startsWith(location.origin + "/")
+                && /\.m?js(?:\?|$)/.test(entry.name))) {boot.stale = true}
+        }
+        const observer = !runningBase && typeof PerformanceObserver === "function"
+            ? new PerformanceObserver(list => inspect(list.getEntries())) : null
+        observer?.observe({type: "resource", buffered: true})
+        const failed = () => {
+            if (boot.failed || !document.getElementById("preloader")) {return}
+            inspect(observer?.takeRecords() ?? [])
+            observer?.disconnect()
+            recover().catch(error => console.warn("Could not recover Studio", error)).finally(start)
+        }
+        window.addEventListener("error", event => {
+            if (event.target instanceof HTMLScriptElement && event.target.type === "module"
+                || event.error instanceof SyntaxError && event.message.includes("requested module")) {failed()}
+        }, true)
+        window.addEventListener("studio-boot-offline", failed, {once: true})
+        const settled = () => {
+            observer?.disconnect()
+            setTimeout(start, 1500)
+        }
+        window.addEventListener("studio-boot-ready", settled, {once: true})
+        window.addEventListener("load", () => {
+            if (runningBase) {settled()} else if (!boot.started) {setTimeout(settled, 15000)}
+        }, {once: true})
     }
 }
