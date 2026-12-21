@@ -1,6 +1,6 @@
 use cpal::traits::{DeviceTrait, HostTrait};
 use crossbeam_queue::ArrayQueue;
-use jackdaw_native_audio::{host, start, Block, Result, Stats, FRAMES};
+use jackdaw_native_audio::{host, start, Result, Stats};
 use serde_json::json;
 use std::{
     net::{TcpListener, TcpStream},
@@ -32,7 +32,7 @@ fn authorize(
         && request
             .uri()
             .path_and_query()
-            .is_some_and(|path| path == "/jackdaw/v1")
+            .is_some_and(|path| path == "/jackdaw/v2")
     {
         return Ok(response);
     }
@@ -41,55 +41,7 @@ fn authorize(
     Err(denied)
 }
 
-#[derive(Default)]
-struct Meter {
-    gaps: AtomicU64,
-    silent: AtomicU64,
-    played: AtomicU64,
-    active: AtomicU64,
-    dwell: AtomicU64,
-    peak: AtomicU64,
-}
-struct Reader {
-    queue: Arc<ArrayQueue<(Instant, Block)>>,
-    meter: Arc<Meter>,
-    threshold: usize,
-    primed: bool,
-    started: bool,
-}
-impl Reader {
-    fn pull(&mut self, block: &mut Block) {
-        if !self.primed && self.queue.len() >= self.threshold {
-            self.primed = true;
-            self.started = true;
-        }
-        if self.primed {
-            if let Some((arrival, pcm)) = self.queue.pop() {
-                *block = pcm;
-                self.meter.played.fetch_add(1, Relaxed);
-                self.meter
-                    .dwell
-                    .fetch_add(arrival.elapsed().as_micros() as u64, Relaxed);
-                let peak = pcm
-                    .iter()
-                    .fold(0.0f32, |level, value| level.max(value.abs()));
-                if peak > 1e-7 {
-                    self.meter.active.fetch_add(1, Relaxed);
-                }
-                self.meter.peak.fetch_max((peak * 1e6) as u64, Relaxed);
-                return;
-            }
-            self.primed = false;
-            self.meter.gaps.fetch_add(1, Relaxed);
-        }
-        if self.started {
-            self.meter.silent.fetch_add(FRAMES as u64, Relaxed);
-        }
-        block.fill(0.0);
-    }
-}
-
-fn session(ws: &mut WebSocket<TcpStream>) -> Result<()> {
+fn session(ws: &mut WebSocket<TcpStream>, mute: bool) -> Result<()> {
     let request = ws.read()?.into_text()?;
     let backend = match request.as_str() {
         "WASAPI" => "wasapi",
@@ -129,63 +81,91 @@ fn session(ws: &mut WebSocket<TcpStream>) -> Result<()> {
     }
     let device = devices.get(index as usize).ok_or("Unknown output")?;
     let stats = Arc::new(Stats::default());
-    let meter = Arc::new(Meter::default());
-    let threshold = (rate as usize * ms.max(16) as usize).div_ceil(1000 * FRAMES);
-    let queue = Arc::new(ArrayQueue::new(
-        threshold + (rate as usize * 30).div_ceil(1000 * FRAMES),
-    ));
-    let mut reader = Reader {
-        queue: queue.clone(),
-        meter: meter.clone(),
-        threshold,
-        primed: false,
-        started: false,
-    };
-    let _stream = start(device, rate, rate * ms / 1000, stats.clone(), move |out| {
-        reader.pull(out)
-    })?;
     ws.get_ref()
-        .set_read_timeout(Some(Duration::from_secs(5)))?;
+        .set_read_timeout(Some(Duration::from_secs(12)))?;
+    let Message::Binary(snapshot) = ws.read()? else {
+        return Err("Project required".into());
+    };
+    let mut graph =
+        crate::graph::Graph::load(&snapshot, rate).map_err(|error| format!("{error:#}"))?;
+    let commands = Arc::new(ArrayQueue::<(u8, f64)>::new(64));
+    let queue = commands.clone();
+    let meters = Arc::new([const { AtomicU64::new(0) }; 5]);
+    let meter = meters.clone();
+    let mut failed = false;
+    let _stream = start(device, rate, rate * ms / 1000, stats.clone(), move |out| {
+        out.fill(0.0);
+        if failed {
+            return;
+        }
+        for _ in 0..8 {
+            let Some((action, position)) = queue.pop() else {
+                break;
+            };
+            if graph.transport(action, position).is_err() {
+                failed = true;
+                break;
+            }
+        }
+        if !failed {
+            if let Ok(position) = graph.block(out) {
+                meter[0].store(position.to_bits(), Relaxed);
+                meter[1].store(graph.playing as u64, Relaxed);
+                meter[2].store(graph.tempo.to_bits() as u64, Relaxed);
+                if out.iter().any(|value| value.abs() > 1e-7) {
+                    meter[3].fetch_add(1, Relaxed);
+                }
+                if mute {
+                    out.fill(0.0);
+                }
+                return;
+            }
+        }
+        failed = true;
+        meter[4].store(1, Relaxed);
+        out.fill(0.0);
+    })?;
     ws.send(Message::text(r#"{"type":"ready"}"#))?;
     let mut last = Instant::now();
-    let mut dropped = 0u64;
     let mut previous = 0;
     loop {
         match ws.read()? {
-            Message::Binary(bytes) if bytes.len() == FRAMES * 8 => {
-                let mut block = [0.0; 256];
-                for (sample, chunk) in block.iter_mut().zip(bytes.chunks_exact(4)) {
-                    *sample = f32::from_le_bytes(chunk.try_into()?);
-                    if !sample.is_finite() {
-                        return Err("Invalid sample".into());
-                    }
+            Message::Text(text) if text == "poll" => {}
+            Message::Text(text) if text.len() <= 128 => {
+                let (action, position): (u8, f64) = serde_json::from_str(text.as_str())?;
+                if action > 3 || !position.is_finite() || position.abs() > 1e12 {
+                    return Err("Invalid transport".into());
                 }
-                if queue.force_push((Instant::now(), block)).is_some() {
-                    dropped += 1;
-                }
+                commands
+                    .push((action, position))
+                    .map_err(|_| "Transport overflow")?;
+                continue;
             }
             Message::Close(_) => return Ok(()),
-            Message::Ping(_) | Message::Pong(_) => continue,
-            _ => return Err("Expected a stereo audio block".into()),
+            _ => return Err("Expected transport command".into()),
+        }
+        let callbacks = stats.callbacks.load(Relaxed);
+        if meters[4].load(Relaxed) != 0 {
+            return Err("Graph render failed".into());
         }
         if last.elapsed() >= Duration::from_secs(1) {
-            let callbacks = stats.callbacks.load(Relaxed);
-            if callbacks == previous {
+            if previous == callbacks {
                 return Err("Output device stopped".into());
             }
             previous = callbacks;
-            let report = json!({"type":"stats","underruns":meter.gaps.load(Relaxed),"lostFrames":meter.silent.load(Relaxed),
-                "driverErrors":stats.errors.load(Relaxed),"playbackUs":stats.playback_us.load(Relaxed),"timestamps":stats.timestamps.load(Relaxed),
-                "overflows":dropped,"blocks":meter.played.load(Relaxed),"active":meter.active.load(Relaxed),"peak":meter.peak.load(Relaxed),
-                "queueUs":meter.dwell.load(Relaxed),"late":stats.late.load(Relaxed),"intervals":stats.gaps.load(Relaxed),
-                "callbacks":callbacks,"frames":stats.frames.load(Relaxed),"renderNs":stats.render_ns.load(Relaxed)});
-            ws.send(Message::text(report.to_string()))?;
             last = Instant::now();
         }
+        let report = json!({"type":"stats","position":f64::from_bits(meters[0].load(Relaxed)),
+            "playing":meters[1].load(Relaxed)!=0,"tempo":f32::from_bits(meters[2].load(Relaxed) as u32),
+            "active":meters[3].load(Relaxed),"driverErrors":stats.errors.load(Relaxed),
+            "playbackUs":stats.playback_us.load(Relaxed),"timestamps":stats.timestamps.load(Relaxed),
+            "late":stats.late.load(Relaxed),"intervals":stats.gaps.load(Relaxed),
+            "callbacks":callbacks,"frames":stats.frames.load(Relaxed),"renderNs":stats.render_ns.load(Relaxed)});
+        ws.send(Message::text(report.to_string()))?;
     }
 }
 
-pub fn serve() -> Result<()> {
+pub fn serve(mute: bool) -> Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", 8792))?;
     for stream in listener.incoming() {
         let stream = stream?;
@@ -193,8 +173,8 @@ pub fn serve() -> Result<()> {
         stream.set_write_timeout(Some(Duration::from_secs(2)))?;
         stream.set_read_timeout(Some(Duration::from_secs(4)))?;
         let config = WebSocketConfig::default()
-            .max_message_size(Some(1024))
-            .max_frame_size(Some(1024));
+            .max_message_size(Some(8 * 1024 * 1024))
+            .max_frame_size(Some(8 * 1024 * 1024));
         let mut ws = match accept_hdr_with_config(stream, authorize, Some(config)) {
             Ok(socket) => socket,
             Err(reason) => {
@@ -202,7 +182,7 @@ pub fn serve() -> Result<()> {
                 continue;
             }
         };
-        if let Err(reason) = session(&mut ws) {
+        if let Err(reason) = session(&mut ws, mute) {
             eprintln!("Audio session ended: {reason}");
             let _ = ws.send(Message::text(
                 json!({"type":"error","message":reason.to_string()}).to_string(),
@@ -224,7 +204,7 @@ mod tests {
             "null",
         ] {
             let req = Request::builder()
-                .uri("/jackdaw/v1")
+                .uri("/jackdaw/v2")
                 .header("host", "127.0.0.1:8792")
                 .header("origin", origin)
                 .body(())
@@ -234,28 +214,5 @@ mod tests {
                 origin == "http://localhost:8082"
             );
         }
-    }
-    #[test]
-    fn waits_then_recovers_after_a_gap() {
-        let mut reader = Reader {
-            queue: Arc::new(ArrayQueue::new(4)),
-            meter: Arc::default(),
-            threshold: 2,
-            primed: false,
-            started: false,
-        };
-        let mut out = [1.0; 256];
-        for value in [0.25, 0.5] {
-            reader.queue.force_push((Instant::now(), [value; 256]));
-            reader.pull(&mut out);
-        }
-        assert_eq!(out[0], 0.25);
-        reader.pull(&mut out);
-        assert_eq!(out[0], 0.5);
-        reader.pull(&mut out);
-        reader.pull(&mut out);
-        assert_eq!(out[0], 0.0);
-        assert_eq!(reader.meter.gaps.load(Relaxed), 1);
-        assert_eq!(reader.meter.silent.load(Relaxed), 256);
     }
 }
