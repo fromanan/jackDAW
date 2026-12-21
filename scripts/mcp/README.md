@@ -45,6 +45,7 @@ From the repository root run `npm ci --prefix scripts/mcp` and `npm --prefix scr
 | `npm --prefix scripts/mcp run test:browser` | Direct worker launch against a loopback page and profile cleanup |
 | `npm run test:ui` | Playwright with Headless Shell opens Studio and creates a project |
 | `npm run test:audio` | Disposable Helium with a muted 48 kHz AudioWorklet probe |
+| `npm run test:hot-reload -w @opendaw/app-studio` | Live playback through a Studio reload in disposable Helium on Windows. Set `CHROME_BIN` only for an explicit alternative |
 | `npm run test:visual` | Visible disposable Helium captures the editor. Set `JACKDAW_SCREENSHOT` to retain the PNG |
 | `npm run test:edge` | Explicit Edge compatibility check |
 

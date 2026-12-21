@@ -6,10 +6,11 @@ import {resolve} from "node:path"
 import {mkdtempSync} from "node:fs"
 import {tmpdir} from "node:os"
 import {once} from "node:events"
+import {browserPath} from "../../../../scripts/mcp/browser.mjs"
 const executable =
     process.env.CHROME_BIN ??
     [
-        "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+        browserPath({...process.env, OPENDAW_TEST_BROWSER: "helium"}),
         "/usr/bin/google-chrome",
         "/usr/bin/chromium",
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
