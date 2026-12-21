@@ -1,5 +1,5 @@
 use crossbeam_queue::ArrayQueue;
-use jackdaw_native_audio::{Block, Result};
+use jackdaw_native_audio::{Block, Result, Stats, FRAMES};
 use std::{
     fs,
     sync::{
@@ -36,6 +36,30 @@ struct Worker {
     queue: ArrayQueue<Quantum>,
     metrics: Arc<Metrics>,
     stopped: AtomicBool,
+    stats: Arc<Stats>,
+    ms: u32,
+}
+
+fn target_blocks(frames: usize, ms: u32, underruns: u64, capacity: usize) -> usize {
+    if frames == 0 {
+        return capacity;
+    }
+    let reserve = match ms {
+        8 => 0,
+        20 => 1,
+        _ => 2,
+    };
+    (frames.div_ceil(FRAMES) + reserve + underruns.min(4) as usize).clamp(2, capacity)
+}
+impl Worker {
+    fn target(&self) -> usize {
+        target_blocks(
+            self.stats.callback_frames.load(Relaxed) as usize,
+            self.ms,
+            self.metrics.underruns.load(Relaxed),
+            self.queue.capacity(),
+        )
+    }
 }
 pub struct Player {
     worker: Arc<Worker>,
@@ -52,7 +76,7 @@ impl Drop for Player {
 }
 impl Player {
     pub fn pull(&mut self, output: &mut Block) -> Option<(f64, f32, bool)> {
-        if self.starving && self.worker.queue.len() < self.worker.queue.capacity() / 2 {
+        if self.starving && self.worker.queue.len() < self.worker.target() {
             return None;
         }
         if let Some(block) = self.worker.queue.pop() {
@@ -78,15 +102,18 @@ pub fn spawn(
     ms: u32,
     packets: Vec<Vec<u8>>,
     metrics: Arc<Metrics>,
+    stats: Arc<Stats>,
 ) -> Result<(Player, SyncSender<Control>)> {
     static INIT: Once = Once::new();
     INIT.call_once(|| {
         v8::V8::initialize_platform(v8::new_default_platform(2, false).make_shared());
         v8::V8::initialize();
     });
-    let depth = ((rate as usize * ms.max(14) as usize).div_ceil(128000)).clamp(6, 64);
+    let depth = ((rate as usize * 40).div_ceil(128000)).clamp(16, 128);
     let shared = Arc::new(Worker {
         queue: ArrayQueue::new(depth),
+        stats,
+        ms,
         metrics: metrics.clone(),
         stopped: AtomicBool::new(false),
     });
@@ -160,7 +187,7 @@ fn run(
     let mut warm = 0;
     let mut data = [0.0f32; 262];
     while !worker.stopped.load(Relaxed) {
-        if worker.queue.is_full() {
+        if worker.queue.len() >= worker.target() {
             if !primed {
                 ready.send(())?;
                 primed = true;
@@ -271,5 +298,26 @@ mod scheduling {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::target_blocks;
+    #[test]
+    fn startup_and_recovery_are_bounded() {
+        assert_eq!(target_blocks(0, 8, 0, 16), 16);
+        assert_eq!(target_blocks(480, 8, 1, 16), 5);
+        assert_eq!(target_blocks(480, 8, u64::MAX, 16), 8);
+        assert_eq!(target_blocks(4096, 40, 1, 16), 16);
+    }
+    #[test]
+    fn rounds_partial_periods_and_preserves_profile_reserves() {
+        assert_eq!(
+            [8, 20, 40].map(|ms| target_blocks(480, ms, 0, 16)),
+            [4, 5, 6]
+        );
+        assert_eq!(target_blocks(128, 8, 0, 16), 2);
+        assert_eq!(target_blocks(513, 8, 0, 16), 5);
     }
 }

@@ -17,3 +17,17 @@ The muted WASAPI host ran at 48 kHz on Headphones (HyperX Cloud III) with the St
 | 40 | 55.47 | 39.67 | 0.105 | 0 | 0 |
 
 The queue delays live control changes. These are software timing measurements with a small graph. They establish neither physical headset latency nor a guarantee for heavier sessions.
+
+## Callback-sized queue
+
+Prime the full queue before starting the device. Once the callback reports its frame count, render enough 128-frame blocks for one callback plus zero, one or two reserve blocks for the 8, 20 or 40 ms profile. Each starvation episode adds a block up to four, with re-priming before playback resumes. The device still receives the selected buffer request.
+
+Repeat the HyperX test above using the same packaged modules, project and control client before and after rebuilding the native executable. Each pass used a new stream, three seconds of warm-up and 200 volume changes. Every stream reported a mean 10 ms driver delay. Neither build missed a callback deadline, showed a long interval, reported a driver error or starved during measured playback.
+
+| Request ms | Baseline queue ms | Tuned queue ms | Baseline / tuned seconds | Startup underruns before / after |
+| --- | --- | --- | --- | --- |
+| 8 | 15.68 | 10.34 | 43.26 / 35.32 | 1 / 0 |
+| 20 | 20.93 | 12.95 | 32.62 / 30.39 | 1 / 0 |
+| 40 | 39.66 | 15.66 | 35.61 / 31.02 | 0 / 0 |
+
+The queue mean measures time from the end of block rendering to consumption by CPAL. Adding the driver estimate gives a software estimate only. The muted test cannot detect hardware dropouts or measure physical output latency.

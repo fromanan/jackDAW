@@ -16,6 +16,7 @@ pub type Block = [f32; FRAMES * 2];
 #[derive(Default)]
 pub struct Stats {
     pub callbacks: AtomicU64,
+    pub callback_frames: AtomicU64,
     pub frames: AtomicU64,
     pub late: AtomicU64,
     pub errors: AtomicU64,
@@ -135,6 +136,7 @@ fn open<T: SizedSample + FromSample<f32>>(
             let start = Instant::now();
             let frames = (data.len() / channels) as u64;
             let period = frames * 1_000_000_000 / rate;
+            stats.callback_frames.store(frames, Relaxed);
             adapter.fill(data, channels);
             let ns = start.elapsed().as_nanos() as u64;
             if let Some((last, prior)) = previous {

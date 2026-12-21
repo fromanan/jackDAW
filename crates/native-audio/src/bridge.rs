@@ -99,7 +99,8 @@ fn session(ws: &mut WebSocket<TcpStream>, mute: bool) -> Result<()> {
         }
     }
     let metrics = Arc::new(Metrics::default());
-    let (mut player, commands) = plugin_host::spawn(rate, ms, packets, metrics.clone())?;
+    let (mut player, commands) =
+        plugin_host::spawn(rate, ms, packets, metrics.clone(), stats.clone())?;
     let meters = Arc::new([const { AtomicU64::new(0) }; 4]);
     let meter = meters.clone();
     let _stream = start(device, rate, rate * ms / 1000, stats.clone(), move |out| {
