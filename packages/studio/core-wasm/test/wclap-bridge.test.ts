@@ -9,7 +9,7 @@
 // opendaw-commons wclaps/xenon).
 // A glitch effect whose patterns follow the transport, against Glitchfest (test/assets/glitchfest.wasm,
 // opendaw-commons wclaps/glitchfest).
-import {describe, expect, it} from "vitest"
+import {describe, expect, it, vi} from "vitest"
 import * as path from "node:path"
 import {readFileSync} from "node:fs"
 import {gunzipSync} from "node:zlib"
@@ -471,6 +471,27 @@ describe("wclap bridge", () => {
         await ready(host, handle)
         return played(host)
     }
+
+    it("uses existing DataViews across steady audio callbacks", async () => {
+        const [host, handle] = loadAudioPorts("out1x1")
+        await ready(host, handle)
+        expect(process(host, handle)).toBe(1)
+        const state = {views: 0, completed: 0}
+        vi.stubGlobal("DataView", new Proxy(DataView, {
+            construct(target, args) {
+                state.views++
+                return Reflect.construct(target, args)
+            }
+        }))
+        try {
+            for (let index = 0; index < 256; index++) {state.completed += process(host, handle)}
+        } finally {
+            vi.unstubAllGlobals()
+        }
+        expect(state.completed).toBe(256)
+        expect(state.views).toBe(0)
+        expect(played(host)[0]).toEqual(new Array(128).fill(0.5))
+    })
 
     it("plays a mono output port on both channels", async () => {
         const [left, right] = await audioPorts("out1x1")

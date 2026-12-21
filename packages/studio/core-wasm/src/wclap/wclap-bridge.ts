@@ -172,6 +172,7 @@ class Plugin {
 
 export class WclapBridges {
     readonly #memory: WebAssembly.Memory
+    #records: DataView
     readonly #host: WclapHostCallbacks
     readonly #sampleRate: number
     readonly #plugins = new Map<number, Plugin>()
@@ -184,6 +185,7 @@ export class WclapBridges {
 
     constructor(memory: WebAssembly.Memory, sampleRate: number, host: WclapHostCallbacks) {
         this.#memory = memory
+        this.#records = new DataView(memory.buffer)
         this.#sampleRate = sampleRate
         this.#host = host
     }
@@ -1010,11 +1012,10 @@ export class WclapBridges {
             this.#writeTransport(loaded, view, bpm, position, flags)
             this.#writeEvents(plugin, loaded, view)
             // a block that plays or carries events (a note on) makes sound of its own: no verdict on the reset
-            const quiet = loaded.eventCount === 0 && (flags & BLOCK_FLAG_PLAYING) === 0
+            const quiet = plugin.resetCheck && loaded.eventCount === 0 && (flags & BLOCK_FLAG_PLAYING) === 0
                 && isSilent(sourceLeft, frames) && isSilent(sourceRight, frames)
             this.#silenceUnfedInputs(loaded)
-            const status = this.#onAudioThread(() =>
-                this.#call(loaded, loaded.plugin + ClapAbi.Plugin.PROCESS, loaded.plugin, loaded.processPtr))
+            const status = this.#processBlock(loaded)
             this.#afterProcess(plugin, loaded)
             if (status === ClapAbi.ProcessStatus.ERROR) {return 0}
             const [, , afterLeft, afterRight] = this.#audio(loaded)
@@ -1082,8 +1083,7 @@ export class WclapBridges {
             this.#silenceUnfedInputs(loaded)
             const notes: Array<NoteOut> = []
             plugin.collected = notes
-            const status = this.#onAudioThread(() =>
-                this.#call(loaded, loaded.plugin + ClapAbi.Plugin.PROCESS, loaded.plugin, loaded.processPtr))
+            const status = this.#processBlock(loaded)
             plugin.collected = null
             this.#afterProcess(plugin, loaded)
             if (status === ClapAbi.ProcessStatus.ERROR) {return -1}
@@ -1094,10 +1094,11 @@ export class WclapBridges {
 
     // The device's records as CLAP notes after the parameter events, at their sample offsets (sorted already)
     #writeInputNotes(loaded: Loaded, view: DataView, inPtr: number, inCount: number, frames: number): void {
-        const records = new DataView(this.#memory.buffer, inPtr, inCount * RECORD_SIZE)
         const count = Math.min(inCount, loaded.eventSlots - loaded.eventCount)
+        if (count === 0) {return}
+        const records = this.#recordView(inPtr, inCount)
         for (let index = 0; index < count; index++) {
-            const record = index * RECORD_SIZE
+            const record = inPtr + index * RECORD_SIZE
             const kind = records.getUint32(record + 12, true)
             const ptr = loaded.eventsPtr + loaded.eventCount++ * EVENT_SLOT_SIZE
             view.setUint32(ptr, NOTE_EVENT_SIZE, true)
@@ -1128,13 +1129,21 @@ export class WclapBridges {
         }
     }
 
+    #recordView(pointer: number, count: number): DataView {
+        const buffer = this.#memory.buffer
+        if (this.#records.buffer !== buffer) {this.#records = new DataView(buffer)}
+        if (count < 0 || pointer + count * RECORD_SIZE > buffer.byteLength) {throw new RangeError("Invalid MIDI record range")}
+        return this.#records
+    }
+
     // The plugin's notes as abi::EventRecords (kind, pitch, velocity, offset), the device sets position and id
     #writeRecords(notes: ReadonlyArray<NoteOut>, outPtr: number, outMax: number): number {
         const count = Math.min(notes.length, outMax)
-        const records = new DataView(this.#memory.buffer, outPtr, count * RECORD_SIZE)
+        if (count === 0) {return 0}
+        const records = this.#recordView(outPtr, count)
         for (let index = 0; index < count; index++) {
             const {offset, on, key, velocity} = notes[index]
-            const record = index * RECORD_SIZE
+            const record = outPtr + index * RECORD_SIZE
             records.setFloat64(record, 0, true)
             records.setUint32(record + 8, offset, true)
             records.setUint32(record + 12, on ? RECORD_NOTE_ON : RECORD_NOTE_OFF, true)
@@ -1236,6 +1245,10 @@ export class WclapBridges {
 
     // Parameter changes and notes as events at offset 0, modulation as PARAM_MOD where allowed, else folded
     #writeEvents(plugin: Plugin, loaded: Loaded, view: DataView): void {
+        if (plugin.pendingParams.size === 0 && loaded.pendingNotes.length === 0) {
+            loaded.eventCount = 0
+            return
+        }
         const state = {count: 0}
         const header = (type: number, size: number): number => {
             const ptr = loaded.eventsPtr + state.count++ * EVENT_SLOT_SIZE
@@ -1389,15 +1402,30 @@ export class WclapBridges {
 
     // `slotPtr` addresses a function-pointer field in plugin memory, its value is an index into the plugin's table
     #hasFunction(loaded: Loaded, slotPtr: number): boolean {
-        const index = this.#u32(loaded.memory, slotPtr)
+        const index = this.#view(loaded).getUint32(slotPtr, true)
         return index !== 0 && index < loaded.table.length && typeof loaded.table.get(index) === "function"
     }
 
-    #call(loaded: Loaded, slotPtr: number, ...args: Array<number | bigint>): number {
-        const index = this.#u32(loaded.memory, slotPtr)
+    #resolveFunction(loaded: Loaded, slotPtr: number) {
+        const index = this.#view(loaded).getUint32(slotPtr, true)
         const fn: unknown = index < loaded.table.length ? loaded.table.get(index) : null
         if (typeof fn !== "function") {throw new Error(`null function pointer at ${slotPtr}`)}
-        const result: unknown = fn(...args)
+        return fn
+    }
+
+    #processBlock(loaded: Loaded): number {
+        const process = this.#resolveFunction(loaded, loaded.plugin + ClapAbi.Plugin.PROCESS)
+        this.#inProcess = true
+        try {
+            const status: unknown = process(loaded.plugin, loaded.processPtr)
+            return typeof status === "number" ? status : 0
+        } finally {
+            this.#inProcess = false
+        }
+    }
+
+    #call(loaded: Loaded, slotPtr: number, ...args: Array<number | bigint>): number {
+        const result: unknown = this.#resolveFunction(loaded, slotPtr)(...args)
         return typeof result === "number" ? result : 0
     }
 
