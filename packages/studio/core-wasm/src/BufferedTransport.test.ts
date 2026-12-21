@@ -53,6 +53,43 @@ it("reduces analysis only during recovery from a depleted live queue", () => {
     expect(transport.reduceAnalysis(true)).toBe(false)
 })
 
+it.each(["heap", "reserve"])("tracks recovery across %s pressure without changing queue depth", mode => {
+    const buffer = new SharedArrayBuffer(RenderHealth.playbackBytes)
+    const health = new RenderHealth()
+    health.attachPlayback(buffer)
+    const ring = new PlaybackRing(buffer)
+    const transport = new BufferedTransport(ring)
+    const audio = new Float32Array(PlaybackRing.frames)
+    const heap = mode === "heap"
+    const fill = (depth: number) => {
+        while (ring.depth < depth) {transport.push(audio, audio)}
+    }
+    health.buildReserve = !heap
+    fill(24)
+    expect(transport.reduceAnalysis(true, heap)).toBe(!heap)
+    for (let block = 0; block < 16; block++) {ring.pull(audio, audio, block * PlaybackRing.frames)}
+    expect(transport.reduceAnalysis(true, heap)).toBe(true)
+    health.buildReserve = false
+    fill(16)
+    expect(transport.reduceAnalysis(true)).toBe(true)
+    expect(ring.depth).toBe(16)
+    expect(ring.target).toBe(32)
+    health.buildReserve = !heap
+    fill(24)
+    transport.reduceAnalysis(true, heap)
+    health.buildReserve = false
+    for (let block = 16; block < 24; block++) {ring.pull(audio, audio, block * PlaybackRing.frames)}
+    expect(transport.reduceAnalysis(true)).toBe(false)
+    for (let block = 24; block < 32; block++) {ring.pull(audio, audio, block * PlaybackRing.frames)}
+    expect(transport.reduceAnalysis(true)).toBe(true)
+    health.buildReserve = !heap
+    transport.reduceAnalysis(false, heap)
+    health.buildReserve = false
+    expect(transport.reduceAnalysis(true)).toBe(false)
+    expect(ring.depth).toBe(8)
+    expect(ring.target).toBe(32)
+})
+
 it("preserves published events until their audio has left the queue", () => {
     const buffer = new SharedArrayBuffer(PlaybackRing.bytes)
     const writer = new BufferedTransport(new PlaybackRing(buffer))

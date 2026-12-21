@@ -13,19 +13,17 @@ export class BufferedTransport {
     protectBlock(): void {this.#protected = true}
 
     reduceAnalysis(active: boolean, heapPressure = false): boolean {
-        if (this.ring.target > PlaybackRing.capacity) {return this.ring.depth < this.ring.target * 3 / 4}
-        if (heapPressure) {return this.ring.depth < PlaybackRing.capacity * 3 / 4}
+        const target = this.ring.target
+        const depth = this.ring.depth
         if (!active) {
             this.#primed = this.#recovering = false
-            return false
-        }
-        const depth = this.ring.depth
-        if (depth >= PlaybackRing.capacity * 3 / 4) {
+        } else if (depth >= PlaybackRing.capacity * 3 / 4) {
             this.#primed = true
             this.#recovering = false
         } else if (this.#primed && depth <= PlaybackRing.capacity / 4) {
             this.#recovering = true
         }
+        if (target > PlaybackRing.capacity || heapPressure) {return depth < target * 3 / 4}
         return this.#recovering
     }
 
