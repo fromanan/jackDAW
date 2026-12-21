@@ -170,11 +170,12 @@ fn session(ws: &mut WebSocket<TcpStream>) -> Result<()> {
         }
         if last.elapsed() >= Duration::from_secs(1) {
             let callbacks = stats.callbacks.load(Relaxed);
-            if stats.errors.load(Relaxed) > 0 || callbacks == previous {
+            if callbacks == previous {
                 return Err("Output device stopped".into());
             }
             previous = callbacks;
             let report = json!({"type":"stats","underruns":meter.gaps.load(Relaxed),"lostFrames":meter.silent.load(Relaxed),
+                "driverErrors":stats.errors.load(Relaxed),"playbackUs":stats.playback_us.load(Relaxed),"timestamps":stats.timestamps.load(Relaxed),
                 "overflows":dropped,"blocks":meter.played.load(Relaxed),"active":meter.active.load(Relaxed),"peak":meter.peak.load(Relaxed),
                 "queueUs":meter.dwell.load(Relaxed),"late":stats.late.load(Relaxed),"intervals":stats.gaps.load(Relaxed),
                 "callbacks":callbacks,"frames":stats.frames.load(Relaxed),"renderNs":stats.render_ns.load(Relaxed)});

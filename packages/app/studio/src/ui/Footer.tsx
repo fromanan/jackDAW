@@ -16,6 +16,7 @@ import {LatencyWarning} from "@/ui/LatencyWarning"
 import {StorageUsage} from "@/storage/StorageUsage"
 import {AudioPerformance} from "@/audio/AudioPerformance"
 import {AudioHealth} from "@/audio/AudioHealth"
+import {NativeOutput} from "@/audio/NativeOutput"
 import {AudioOutputDiagnostics} from "@/audio/AudioOutputDiagnostics"
 
 const className = Html.adoptStyleSheet(css, "footer")
@@ -120,6 +121,14 @@ export const Footer = ({lifecycle, service}: Construct) => {
                                 "High output latency", "/manuals/latency", "How to reduce it")
                             lifecycle.ownAll(
                                 Runtime.scheduleInterval(() => {
+                                    const native = NativeOutput.status(service).unwrapOrNull()
+                                    if (isNotNull(native)) {
+                                        value.textContent = native.label
+                                        value.style.color = ""
+                                        component.title = native.details
+                                        hide()
+                                        return
+                                    }
                                     const {baseLatencyMs, outputLatencyMs} = AudioOutputDiagnostics.output(audioContext)
                                     const outputKnown = isNotNull(outputLatencyMs) && outputLatencyMs > 0
                                     const highLatency = monitor(outputLatencyMs, StudioPreferences.settings.engine["latency-warning-threshold"],
@@ -141,6 +150,12 @@ export const Footer = ({lifecycle, service}: Construct) => {
                             const update = () => {
                                 const stats = AudioOutputDiagnostics.playback(audioContext)
                                 AudioPerformance.sample(service, stats)
+                                const native = NativeOutput.status(service).unwrapOrNull()
+                                if (isNotNull(native)) {
+                                    value.textContent = String(native.underruns ?? "…")
+                                    component.title = native.details
+                                    return
+                                }
                                 const timing = engine.worklet.map(worklet => worklet.renderTiming.measurements).unwrapOrNull()
                                 value.textContent = isNotNull(stats) ? String(stats.underrunEvents) : "N/A"
                                 const lost = isNotNull(stats) ? (stats.underrunDurationMs?.toString() ?? "unknown") + " ms lost since startup" : "Counters unavailable"
