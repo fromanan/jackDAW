@@ -21,6 +21,7 @@ export default defineConfig(({command}) => {
     const state = {revision: 0, shared: 0}
     const hotModules = HotModules.create(__dirname)
     const changes = DevChanges.create()
+    const refresh = new Map<string, DevUpdateProtocol.Refresh>()
     const scoped = new Map<DevUpdateProtocol.Scope, number>()
     const owners = new Map<string, DevUpdateProtocol.Scope>()
     for (const scope of DevUpdateProtocol.Scope.options) {
@@ -179,6 +180,13 @@ export default defineConfig(({command}) => {
                             if (owner) {scoped.set(owner, revision); return}
                         }
                         state.shared = revision
+                        const reason = !existsSync(file) ? "removed"
+                            : ["/index.html", "/src/main.ts", "/src/boot.ts", "/public/agent-recovery.js"].includes(path) ? "startup"
+                            : path.startsWith("/src/service/") ? "service"
+                            : path.startsWith("/src/ui/") ? "ui"
+                            : path.startsWith("/../") ? "dependency" : "shared"
+                        const source = relative(resolve(__dirname, "../../.."), file).split(sep).join("/")
+                        refresh.set(source, {path: source, revision, reason})
                         console.debug("[Studio] Full refresh required", path)
                     }
                     server.watcher.on("all", (event, file) => changes.watch(event, file, publish))
@@ -186,7 +194,8 @@ export default defineConfig(({command}) => {
                         response.setHeader("Content-Type", "application/json")
                         response.setHeader("Cache-Control", "no-store")
                         const snapshot: DevUpdateProtocol.Snapshot = {
-                            generation: uuid, ...state, changed: Array.from(scoped), hot: Array.from(hotModules.hot)
+                            generation: uuid, ...state, changed: Array.from(scoped), hot: Array.from(hotModules.hot),
+                            refresh: Array.from(refresh.values())
                         }
                         response.end(JSON.stringify(snapshot))
                     })

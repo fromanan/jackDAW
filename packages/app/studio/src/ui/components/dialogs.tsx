@@ -110,6 +110,7 @@ export namespace Dialogs {
         }).catch(EmptyExec)
 
     export type ApproveCreation = {
+        details?: string
         headline?: string
         approveText?: string
         cancelText?: string
@@ -122,7 +123,7 @@ export namespace Dialogs {
     // Never rejects
     export const approve =
         ({
-             headline, message, approveText, cancelText, reverse, origin, maxWidth
+             headline, message, approveText, cancelText, reverse, origin, maxWidth, details = ""
          }: ApproveCreation): Promise<boolean> => {
             reverse ??= false
             const {resolve, promise} = Promise.withResolvers<boolean>()
@@ -147,6 +148,7 @@ export namespace Dialogs {
                         icon={IconSymbol.System}
                         cancelable={true}
                         buttons={buttons}>
+                    {details.length > 0 && <pre className="approval-details">{details}</pre>}
                     <div style={{padding: "1em 0", position: "relative", maxWidth}}>
                         <p style={{
                             whiteSpace: "pre-line",

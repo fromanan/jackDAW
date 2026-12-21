@@ -239,7 +239,7 @@ export namespace DevReload {
                 void prepare().catch(reportFailure)
             })
         }
-        const confirmRefresh = async (headline: string, automatic = false): Promise<void> => {
+        const confirmRefresh = async (headline: string, details = ""): Promise<void> => {
             if (approved || confirming || refreshRequested) {return}
             cache.active = true
             queuePreparation()
@@ -250,7 +250,7 @@ export namespace DevReload {
             }
             if (service.sampleEditor.hasUnsavedChanges) {messages.push("Unsaved Sample Editor changes will be lost.")}
             const confirmation = Dialogs.approve({
-                headline,
+                headline, details,
                 message: messages.join(" "),
                 approveText: "Refresh",
                 cancelText: "Keep editing"
@@ -260,7 +260,7 @@ export namespace DevReload {
             confirming = false
             if (result.status === "rejected") {throw result.error}
             if (!result.value) {
-                if (automatic) {prompt.dismissed = true}
+                if (details.length > 0) {prompt.dismissed = true}
                 return
             }
             const profile = service.projectProfileService.getValue().unwrapOrNull()
@@ -322,7 +322,8 @@ export namespace DevReload {
                 return
             }
             seenRevision = shared
-            void confirmRefresh("Development update available", true).catch(reportFailure)
+            const details = DevUpdateProtocol.describe(update, generation, Number(revision))
+            void confirmRefresh("Development update available", details).catch(reportFailure)
         }
         const reportFailure = (error: unknown): void => {
             refreshRequested = false

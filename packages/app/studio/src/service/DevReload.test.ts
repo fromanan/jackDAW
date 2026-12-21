@@ -1,6 +1,7 @@
 import {afterEach, expect, it, vi} from "vitest"
 import {Option} from "@opendaw/lib-std"
 import {DevReload} from "./DevReload"
+import {DevUpdateProtocol} from "./DevUpdateProtocol"
 
 const mocks = vi.hoisted(() => ({approve: vi.fn(), apply: vi.fn()}))
 vi.mock("@opendaw/studio-core", () => ({}))
@@ -16,7 +17,7 @@ afterEach(() => {
 it("settles shared changes, waits for playback and respects Keep editing without blocking hot updates", async () => {
     vi.useFakeTimers()
     const generation = crypto.randomUUID()
-    const snapshot = {generation, revision: 1, shared: 0, changed: [], hot: [["workers", 1]]}
+    const snapshot: DevUpdateProtocol.Snapshot = {generation, revision: 1, shared: 0, changed: [], refresh: [], hot: [["workers", 1]]}
     const transport = {playing: true}
     const stopped = {getValue: () => false}
     vi.stubGlobal("window", globalThis)
@@ -36,10 +37,13 @@ it("settles shared changes, waits for playback and respects Keep editing without
     expect(mocks.approve).not.toHaveBeenCalled()
     transport.playing = false
     snapshot.shared = ++snapshot.revision
+    snapshot.refresh.push({path: "packages/app/studio/src/service/StudioService.ts", reason: "service", revision: snapshot.shared})
     await vi.advanceTimersByTimeAsync(1500)
     expect(mocks.approve).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(2500)
     expect(mocks.approve).toHaveBeenCalledOnce()
+    expect(mocks.approve.mock.calls[0][0].details).toContain("packages/app/studio/src/service/StudioService.ts")
+    expect(mocks.approve.mock.calls[0][0].details).toContain("subscriptions")
     snapshot.shared = ++snapshot.revision
     snapshot.hot = [["engine", ++snapshot.revision]]
     await vi.advanceTimersByTimeAsync(5000)
@@ -47,4 +51,22 @@ it("settles shared changes, waits for playback and respects Keep editing without
     expect(mocks.approve).toHaveBeenCalledOnce()
     DevReload.request()
     expect(mocks.approve).toHaveBeenCalledTimes(2)
+})
+
+it("explains restart and removal without listing changes already loaded in this tab", () => {
+    const generation = crypto.randomUUID()
+    const update = DevUpdateProtocol.Snapshot.parse({
+        generation, revision: 3, shared: 3, changed: [],
+        refresh: [
+            {path: "old.ts", revision: 1, reason: "shared"},
+            {path: "deleted.ts", revision: 2, reason: "removed"},
+            {path: "boot.ts", revision: 3, reason: "startup"}
+        ]
+    })
+    const message = DevUpdateProtocol.describe(update, generation, 1)
+    expect(message).not.toContain("old.ts")
+    expect(message).toContain("deleted.ts")
+    expect(message).toContain("removed")
+    expect(message).toContain("boot.ts")
+    expect(DevUpdateProtocol.describe(update, crypto.randomUUID(), 7)).toContain("server restarted")
 })
