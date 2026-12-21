@@ -130,6 +130,8 @@ export class PlaybackRing {
             if (this.#primed) {Atomics.add(state, 2, 1)}
             this.#fadeOut(left, right)
             this.#publishClock(frame + PlaybackRing.frames, read)
+            // A higher priming threshold can strand a writer parked at the old target.
+            if (depth > PlaybackRing.capacity - PlaybackRing.wakeInterval) {Atomics.notify(state, 1, 1)}
             return
         }
         this.#primed = true

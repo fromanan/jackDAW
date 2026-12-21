@@ -261,3 +261,28 @@ it("accepts an already published clock after a startup discard without requiring
     expect(writer.nextFrame).toBe(8192 + PlaybackRing.frames)
     expect(writer.consumedFrame).toBe(writer.nextFrame)
 })
+
+it.each([29, 32])("wakes a writer parked at depth %i when Play raises the priming threshold", async depth => {
+    const buffer = new SharedArrayBuffer(RenderHealth.playbackBytes)
+    const health = new RenderHealth()
+    health.attachPlayback(buffer)
+    const writer = new PlaybackRing(buffer)
+    const reader = new PlaybackRing(buffer)
+    const left = new Float32Array(PlaybackRing.frames)
+    const right = new Float32Array(PlaybackRing.frames)
+    reader.pull(left, right, 0)
+    for (let index = 0; index < depth; index++) {writer.push(left.fill(index + 1), right.fill(-index - 1))}
+    const wake = writer.waitForSpace()
+    expect(wake).not.toBe("refill")
+    health.primePlayback("play")
+    reader.pull(left, right, PlaybackRing.frames)
+    expect(await wake).toBe("ok")
+    expect(left[0]).toBe(0)
+    expect(writer.depth).toBe(depth)
+    expect(writer.waitForSpace()).toBe("refill")
+    for (let index = depth; index < 64; index++) {writer.push(left.fill(2), right.fill(-2))}
+    reader.pull(left, right, 2 * PlaybackRing.frames)
+    expect(left[0]).toBe(1)
+    expect(right[127]).toBe(-1)
+    expect(reader.gaps).toBe(0)
+})
