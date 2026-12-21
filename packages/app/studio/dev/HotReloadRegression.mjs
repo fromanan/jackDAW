@@ -6,7 +6,7 @@ import {resolve} from "node:path"
 import {mkdtempSync} from "node:fs"
 import {tmpdir} from "node:os"
 import {once} from "node:events"
-import {browserPath} from "../../../../scripts/mcp/browser.mjs"
+import {browserPath, isolatedAudioArgs} from "../../../../scripts/mcp/browser.mjs"
 const executable =
     process.env.CHROME_BIN ??
     [
@@ -356,7 +356,7 @@ try {
                 "--disable-extensions",
                 "--no-default-browser-check",
                 "--autoplay-policy=no-user-gesture-required",
-                "--mute-audio",
+                ...isolatedAudioArgs,
                 "--user-data-dir=" + profile,
                 server.resolvedUrls.local[0],
             ],

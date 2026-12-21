@@ -6,7 +6,7 @@ import {fileURLToPath} from "node:url"
 import {setTimeout as sleep} from "node:timers/promises"
 import {promisify} from "node:util"
 import {chromium} from "playwright-core"
-import {browserPath} from "./browser.mjs"
+import {browserPath, isolatedAudioArgs} from "./browser.mjs"
 
 const origin = "http://localhost:" + (process.env.JACKDAW_HOST_PORT ?? "8082")
 const tabs = Number(process.env.JACKDAW_TABS ?? 2)
@@ -138,7 +138,9 @@ const open = async browser => {
     return page
 }
 const executablePath = browserPath({...process.env, OPENDAW_TEST_BROWSER: process.env.OPENDAW_TEST_BROWSER ?? "edge"})
-const browser = await chromium.launch({executablePath, args: ["--autoplay-policy=no-user-gesture-required"]})
+const browser = await chromium.launch({
+    executablePath, args: [...isolatedAudioArgs, "--autoplay-policy=no-user-gesture-required"]
+})
 try {
     if (!startupOnly) {
         const deadline = performance.now() + 900000

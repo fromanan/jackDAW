@@ -1,13 +1,15 @@
 import assert from "node:assert/strict"
 import {chromium} from "playwright-core"
-import {browserPath} from "./browser.mjs"
+import {browserPath, isolatedAudioArgs} from "./browser.mjs"
 
 const mode = process.argv[2]
 const selection = {ui: "shell", visual: "helium", audio: "helium", edge: "edge"}
 assert.ok(Object.hasOwn(selection, mode), "Expected ui, visual, audio or edge")
 const executablePath = browserPath({...process.env, OPENDAW_TEST_BROWSER: selection[mode]})
 assert.ok(executablePath, "Missing browser path")
-const browser = await chromium.launch({executablePath, headless: mode !== "visual", chromiumSandbox: true})
+const browser = await chromium.launch({
+    executablePath, headless: mode !== "visual", chromiumSandbox: true, args: [...isolatedAudioArgs]
+})
 const checkAudio = async () => {
     const audio = new AudioContext({sampleRate: 48000})
     const source = new Blob([`registerProcessor("probe", class extends AudioWorkletProcessor {
@@ -41,6 +43,11 @@ const checkAudio = async () => {
 }
 try {
     const page = await browser.newPage({viewport: {width: 1440, height: 900}})
+    if (mode === "audio") {
+        await page.goto("chrome://version")
+        const command = await page.locator("#command_line").innerText({timeout: 5000})
+        for (const flag of isolatedAudioArgs) {assert.ok(command.split(/\s+/).includes(flag), flag)}
+    }
     page.setDefaultTimeout(120000)
     await page.goto("http://127.0.0.1:8082/", {waitUntil: "commit"})
     const create = page.getByRole("button", {name: "New Project", exact: true})

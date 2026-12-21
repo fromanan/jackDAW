@@ -40,6 +40,12 @@ const AudioScenarios = [
     {name: "same arm 1", keepArmed: true}, {name: "same arm 2", keepArmed: true}
 ]
 
+const hardware = JSON.parse(execFileSync("/usr/sbin/system_profiler", ["SPAudioDataType", "-json"], {encoding: "utf8"}))
+const outputs = hardware.SPAudioDataType.flatMap(group => group._items ?? [])
+    .filter(device => device.coreaudio_default_audio_output_device === "spaudio_yes")
+if (outputs.length !== 1 || outputs[0]._name !== "BlackHole 2ch") {
+    throw Error("Capture audit requires BlackHole 2ch as the default output before browser startup")
+}
 const work = mkdtempSync(join(tmpdir(), "opendaw-capture-audit-"))
 const processes = []
 const cleanup = () => {

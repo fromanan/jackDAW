@@ -3,6 +3,10 @@ import {mkdtemp, rm} from "node:fs/promises"
 import {join} from "node:path"
 import {pathToFileURL} from "node:url"
 
+export const isolatedAudioArgs = Object.freeze([
+    "--disable-audio-output", "--mute-audio", "--use-fake-device-for-media-stream"
+])
+
 export const browserPath = (env = process.env) => {
     switch (env.OPENDAW_TEST_BROWSER ?? "shell") {
         case "shell": {
@@ -26,7 +30,7 @@ const run = async (directory, url) => {
     const profile = await mkdtemp(join(directory, "test-"))
     const cleanup = () => rm(profile, {recursive: true, force: true, maxRetries: 12, retryDelay: 200})
     if (!process.connected) {return cleanup()}
-    const child = spawn(executable, ["--headless=new", `--user-data-dir=${profile}`,
+    const child = spawn(executable, [...isolatedAudioArgs, "--headless=new", `--user-data-dir=${profile}`,
         "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
         "--disable-background-mode", url], {stdio: "ignore", windowsHide: true})
     process.once("disconnect", () => child.kill())

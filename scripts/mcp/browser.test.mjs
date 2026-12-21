@@ -1,7 +1,13 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import {join} from "node:path"
-import {browserPath} from "./browser.mjs"
+import {browserPath, isolatedAudioArgs} from "./browser.mjs"
+
+test("test browsers use fake playback and capture with output muted", () => {
+    assert.ok(isolatedAudioArgs.includes("--disable-audio-output"))
+    assert.ok(isolatedAudioArgs.includes("--mute-audio"))
+    assert.ok(isolatedAudioArgs.includes("--use-fake-device-for-media-stream"))
+})
 
 test("background automation and offline renders default to Headless Shell", () => {
     const shell = join("chromium_headless_shell-1243", "chrome-headless-shell-win64", "chrome-headless-shell.exe")
