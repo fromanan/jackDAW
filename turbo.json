@@ -21,6 +21,7 @@
       ]
     },
     "@opendaw/studio-core-wasm#build": {
+      "passThroughEnv": ["BINARYEN_CORES", "CARGO_BUILD_JOBS"],
       "dependsOn": [
         "^build"
       ],
@@ -35,6 +36,7 @@
       ]
     },
     "@opendaw/studio-matchering#build": {
+      "passThroughEnv": ["BINARYEN_CORES", "CARGO_BUILD_JOBS"],
       "dependsOn": [
         "^build"
       ],

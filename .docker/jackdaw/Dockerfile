@@ -43,6 +43,9 @@ ENV npm_config_cache=/work/npm-cache \
     npm_config_fetch_retries=5 \
     npm_config_fetch_timeout=600000 \
     TURBO_TELEMETRY_DISABLED=1 \
+    TURBO_CONCURRENCY=2 \
+    BINARYEN_CORES=2 \
+    CARGO_BUILD_JOBS=2 \
     TZ=America/New_York \
     JACKDAW_PORT=8082
 
@@ -51,6 +54,6 @@ WORKDIR /work
 EXPOSE 8082
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30m --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+process.env.JACKDAW_PORT+'/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+  CMD curl --fail --silent --show-error --max-time 4 --output /dev/null "http://127.0.0.1:${JACKDAW_PORT}/"
 
 ENTRYPOINT ["node", "/app/supervisor.mjs"]
