@@ -53,11 +53,14 @@ it("keeps the write clock continuous through frame and queue counter wrap", () =
     new Int32Array(buffer, 0, 2).fill(-8)
     const audio = new Float32Array(PlaybackRing.frames)
     const start = 2 ** 32 - 2 * PlaybackRing.frames
+    expect(writer.consumedFrame).toBe(0)
     reader.pull(audio, audio, start - PlaybackRing.frames)
+    expect(writer.consumedFrame).toBe(start)
     expect(writer.nextFrame).toBe(start)
     for (let index = 0; index < PlaybackRing.capacity; index++) {writer.push(audio, audio)}
     for (let index = 0; index < PlaybackRing.capacity; index++) {
         reader.pull(audio, audio, start + index * PlaybackRing.frames)
+        expect(writer.consumedFrame).toBe(start + (index + 1) * PlaybackRing.frames)
         expect(writer.nextFrame).toBe(start + PlaybackRing.capacity * PlaybackRing.frames)
     }
     reader.pull(audio, audio, start + PlaybackRing.capacity * PlaybackRing.frames)
@@ -118,4 +121,83 @@ it("retains a partial refill across a long underrun without counting extra gaps"
     expect(left[0]).toBeCloseTo(1 / PlaybackRing.frames)
     expect(right[127]).toBe(-1)
     expect(ring.gaps).toBe(1)
+})
+
+it("discards only the old prefix, wakes the parked writer and preserves the new clock across wrap", async () => {
+    const buffer = new SharedArrayBuffer(PlaybackRing.bytes)
+    const writer = new PlaybackRing(buffer)
+    const reader = new PlaybackRing(buffer)
+    const state = new Int32Array(buffer, 0, 2)
+    state.fill(-8)
+    const left = new Float32Array(PlaybackRing.frames)
+    const right = new Float32Array(PlaybackRing.frames)
+    const threshold = PlaybackRing.capacity / 2
+    for (let index = 0; index < threshold; index++) {writer.push(left.fill(1), right.fill(-1))}
+    reader.pull(left, right, 0)
+    writer.discardBuffered()
+    expect(Atomics.load(state, 1)).toBe(-7)
+    expect(writer.consumedFrame).toBe(PlaybackRing.frames)
+    expect(writer.nextFrame).toBe(2 * PlaybackRing.frames)
+    for (let index = 0; index <= threshold; index++) {writer.push(left.fill(2 + index), right.fill(-2 - index))}
+    const wake = writer.waitForSpace()
+    const next = writer.nextFrame
+    reader.pull(left, right, PlaybackRing.frames)
+    expect(await wake).toBe("ok")
+    expect(left[0]).toBeCloseTo(1, 1)
+    expect(right[127]).toBeCloseTo(0)
+    expect(writer.depth).toBe(threshold + 1)
+    expect(writer.nextFrame).toBe(next)
+    reader.pull(left, right, 2 * PlaybackRing.frames)
+    expect(left[0]).toBeCloseTo(2 / PlaybackRing.frames)
+    expect(right[127]).toBe(-2)
+    expect(writer.nextFrame).toBe(next)
+    expect(reader.gaps).toBe(0)
+})
+
+it("coalesces repeated discontinuities before a suspended consumer resumes", async () => {
+    const buffer = new SharedArrayBuffer(PlaybackRing.bytes)
+    const writer = new PlaybackRing(buffer)
+    const reader = new PlaybackRing(buffer)
+    const left = new Float32Array(PlaybackRing.frames)
+    const right = new Float32Array(PlaybackRing.frames)
+    writer.push(left.fill(1), right.fill(-1))
+    writer.discardBuffered()
+    while (writer.depth < PlaybackRing.capacity) {writer.push(left.fill(2), right.fill(-2))}
+    const wake = writer.waitForSpace()
+    writer.discardBuffered()
+    expect(writer.depth).toBe(PlaybackRing.capacity)
+    reader.pull(left, right, 4096)
+    expect(await wake).toBe("ok")
+    expect(writer.depth).toBe(0)
+    expect(writer.nextFrame).toBe(4096 + PlaybackRing.frames)
+    expect(left[0]).toBe(0)
+    expect(reader.gaps).toBe(0)
+})
+
+it("waits asynchronously for the first device clock on a running context", async () => {
+    const buffer = new SharedArrayBuffer(PlaybackRing.bytes)
+    const writer = new PlaybackRing(buffer)
+    const reader = new PlaybackRing(buffer)
+    const observed: Array<number> = []
+    const ready = writer.waitForClock().then(() => observed.push(writer.nextFrame))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(observed).toEqual([])
+    const frame = 2 ** 32 + 4096
+    const audio = new Float32Array(PlaybackRing.frames)
+    reader.pull(audio, audio, frame)
+    await ready
+    expect(observed).toEqual([frame + PlaybackRing.frames])
+    expect(writer.gaps).toBe(0)
+})
+
+it("accepts an already published clock after a startup discard without requiring another pull", async () => {
+    const buffer = new SharedArrayBuffer(PlaybackRing.bytes)
+    const writer = new PlaybackRing(buffer)
+    const reader = new PlaybackRing(buffer)
+    const audio = new Float32Array(PlaybackRing.frames)
+    writer.discardBuffered()
+    reader.pull(audio, audio, 8192)
+    await writer.waitForClock()
+    expect(writer.nextFrame).toBe(8192 + PlaybackRing.frames)
+    expect(writer.consumedFrame).toBe(writer.nextFrame)
 })

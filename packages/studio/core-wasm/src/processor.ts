@@ -9,6 +9,7 @@
 import "./worklet-scope" // MUST be first: shims `self`/`location` for inlined worker glue
 import {PlaybackRing} from "./PlaybackRing"
 import {OutputGuard} from "./OutputGuard"
+import {BufferedTransport} from "./BufferedTransport"
 import {RenderView} from "./RenderView"
 import {Exec, int, isDefined, Nullable, panic, SyncStream, Terminable, Terminator, tryCatch, UUID} from "@opendaw/lib-std"
 import {AudioData, PcmData, ppqn, QuantumClock, RenderQuantum} from "@opendaw/lib-dsp"
@@ -62,6 +63,7 @@ const GONIO_PAIRS = 512
 const MonitorChannels = 16 // matches the engine's MONITOR_CHANNELS and MonitoringRouter
 
 class WasmEngineProcessor extends AudioWorkletProcessor {
+    readonly #buffered: Nullable<BufferedTransport>
     readonly #terminator: Terminator = new Terminator()
     #stateView = new DataView(new ArrayBuffer(0))
     readonly #jumps: Array<TransportJump> = []
@@ -113,8 +115,11 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
     #recordingStopTime: number = Number.NaN
     #recordingGeneration: int = -1 // the client counts from 1, so a report before any prepare never matches
 
-    constructor({processorOptions}: {processorOptions: EngineProcessorAttachment} & AudioNodeOptions) {
+    constructor({processorOptions, buffered}: AudioNodeOptions & {
+        processorOptions: EngineProcessorAttachment, buffered?: BufferedTransport
+    }) {
         super()
+        this.#buffered = buffered ?? null
         this.#monitorViews = Array.from({length: MonitorChannels}, () => new RenderView())
         const {syncStreamBuffer, controlFlagsBuffer, hrClockBuffer, variant} = processorOptions
         this.#fetchSample = processorOptions.fetchSample === true
@@ -248,6 +253,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
                 setPosition: (position: number): void => this.#guarded(() => {
                     this.#playbackTimestamp = position
                     engine.set_position(position)
+                    this.#buffered?.discard()
                 }),
                 prepareRecordingState: (countIn: boolean, generation: int): void => this.#guarded(() => {
                     this.#transporting = true
@@ -371,7 +377,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
 
     process(inputs: Array<Array<Float32Array>>, outputs: Array<Array<Float32Array>>): boolean {
         if (!this.#valid) {return false} // will not revive
-        this.#quantumFrame = this.#quantumClock.advance(currentFrame)
+        this.#quantumFrame = isDefined(this.#buffered) ? currentFrame : this.#quantumClock.advance(currentFrame)
         if (Atomics.load(this.#controlFlags, 0) === 1) {
             if (typeof registerProcessor !== "function") {
                 outputs[0][0].fill(0)
@@ -496,7 +502,9 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         this.#stateSender.tryWrite()
         this.#drainClipChanges()
         this.#drainMarkerChanges()
-        this.#midi.drain(engine, this.#memory, this.#quantumFrame / sampleRate * 1000)
+        if (this.#midi.drain(engine, this.#memory, this.#quantumFrame / sampleRate * 1000)) {
+            this.#buffered?.protectBlock()
+        }
         const elapsed = this.#measureLoad ? this.#hrClock.end() : 0
         this.#updateHealth(elapsed)
         health.publish(elapsed, this.#memory.buffer.byteLength / 65536, this.#voiceCount, counts.clipped, counts.invalid)
@@ -575,7 +583,10 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         }
         const anchors = this.#anchorEdges.observeBlock(this.#quantumFrame, sampleRate, isPlaying, isRecording,
             position, jumps, pauseSample)
-        if (anchors.length > 0) {this.#engineToClient.transportAnchors(anchors)}
+        if (anchors.length > 0) {
+            this.#buffered?.protectBlock()
+            this.#engineToClient.transportAnchors(anchors)
+        }
     }
 
     // commands run between renders: the last rendered quantum's end is the first frame the stop excludes
@@ -586,8 +597,8 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
 
     #quantumEndTime(): number {return (this.#quantumFrame + RenderQuantum) / sampleRate}
 
-    #closeTransportAnchors(): void {
-        this.#anchorEdges.close(this.#quantumEndTime()).ifSome(anchor => this.#engineToClient.transportAnchors([anchor]))
+    #closeTransportAnchors(contextTime = this.#quantumEndTime()): void {
+        this.#anchorEdges.close(contextTime).ifSome(anchor => this.#engineToClient.transportAnchors([anchor]))
     }
 
     // Forward the engine's queued clip transitions to the client (TS `clipSequencing.changes()` +
@@ -649,6 +660,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
     #play(): void {
         if (this.#preferences.settings.playback.timestampEnabled) {
             this.#engine.set_position(this.#playbackTimestamp)
+            this.#buffered?.discard()
         }
         this.#transporting = true
         this.#engine.play()
@@ -663,12 +675,18 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         this.#transporting = false
         this.#engine.pause()
         this.#closeRecordingEdge()
-        this.#closeTransportAnchors()
+        const buffered = this.#buffered
+        const hardStop = reset || !wasTransporting
+        if (hardStop && !wasRecording && isDefined(buffered) && buffered.discard()) {
+            this.#closeTransportAnchors(buffered.ring.consumedFrame / sampleRate)
+        } else {
+            this.#closeTransportAnchors()
+        }
         if (wasRecording) {
             // TS `#stop`: leaving a recording returns the playhead to where playback started (or 0).
             this.#engine.set_position(this.#preferences.settings.playback.timestampEnabled ? this.#playbackTimestamp : 0.0)
         }
-        if (reset || !wasTransporting) {
+        if (hardStop) {
             this.#engine.stop_faded() // rewinds to 0, resets every plugin (voices, tails, detectors) after a faded quantum
             this.#playbackTimestamp = 0.0
             this.#engine.master_read(128)
@@ -805,8 +823,9 @@ if (typeof registerProcessor === "function") {
             currentFrame: {get: () => clock.currentFrame},
             currentTime: {get: () => clock.currentTime}
         })
-        const processor = new WasmEngineProcessor({processorOptions})
         const ring = new PlaybackRing(buffer)
+        const buffered = new BufferedTransport(ring)
+        const processor = new WasmEngineProcessor({processorOptions, buffered})
         const left = new Float32Array(RenderQuantum)
         const right = new Float32Array(RenderQuantum)
         const inputs: Array<Array<Float32Array>> = [[]]
@@ -817,12 +836,13 @@ if (typeof registerProcessor === "function") {
             resume.port2.postMessage(null)
         })
         const pump = async () => {
+            await ring.waitForClock()
             for (;;) {
                 for (let block = 0; block < PlaybackRing.capacity && ring.depth < PlaybackRing.capacity; block++) {
                     clock.currentFrame = ring.nextFrame
                     clock.currentTime = clock.currentFrame / rate
                     if (!processor.process(inputs, outputs)) {return}
-                    ring.push(left, right)
+                    buffered.push(left, right)
                 }
                 const wait = ring.waitForSpace()
                 await (wait === "refill" ? yieldToMessages() : wait)

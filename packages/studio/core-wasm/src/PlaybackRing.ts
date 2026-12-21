@@ -5,6 +5,7 @@ export class PlaybackRing {
     static readonly bytes = 64 + PlaybackRing.capacity * PlaybackRing.frames * 8
     readonly #state: Int32Array<SharedArrayBuffer>
     readonly #slots: Array<Float32Array>
+    #discarded = 0
     #primed = false
     #lastLeft = 0
     #lastRight = 0
@@ -18,17 +19,49 @@ export class PlaybackRing {
 
     get depth(): number {return (Atomics.load(this.#state, 0) - Atomics.load(this.#state, 1)) >>> 0}
     get gaps(): number {return Atomics.load(this.#state, 2)}
+    async waitForClock(): Promise<void> {
+        while (Atomics.load(this.#state, 15) === 0) {
+            await Atomics.waitAsync(this.#state, 15, 0).value
+        }
+    }
+
+    get consumedFrame(): number {
+        const state = this.#state
+        for (;;) {
+            const version = Atomics.load(state, 3)
+            const slot = 4 + (version & 1) * 3
+            const low = Atomics.load(state, slot) >>> 0
+            const high = Atomics.load(state, slot + 1)
+            if (version === Atomics.load(state, 3)) {return high * 0x100000000 + low}
+        }
+    }
+
+    // Publish the write boundary without reclaiming slots the reader may still be copying.
+    discardBuffered(): void {
+        const state = this.#state
+        const generation = (Atomics.load(state, 10) + 1) | 0
+        Atomics.store(state, 11 + (generation & 1), Atomics.load(state, 0))
+        Atomics.store(state, 10, generation)
+    }
+
     get nextFrame(): number {
         const state = this.#state
         const write = Atomics.load(state, 0)
+        const generation = Atomics.load(state, 10)
         for (;;) {
             const version = Atomics.load(state, 3)
             const slot = 4 + (version & 1) * 3
             const low = Atomics.load(state, slot) >>> 0
             const high = Atomics.load(state, slot + 1)
             const read = Atomics.load(state, slot + 2)
+            const discarded = Atomics.load(state, 13 + (version & 1))
             if (version === Atomics.load(state, 3)) {
-                return high * 0x100000000 + low + ((write - read) >>> 0) * PlaybackRing.frames
+                const frame = high * 0x100000000 + low
+                if (discarded !== generation) {
+                    const boundary = Atomics.load(state, 11 + (generation & 1))
+                    return frame + (1 + ((write - boundary) >>> 0)) * PlaybackRing.frames
+                }
+                return frame + ((write - read) >>> 0) * PlaybackRing.frames
             }
         }
     }
@@ -40,7 +73,12 @@ export class PlaybackRing {
         Atomics.store(state, slot, frame)
         Atomics.store(state, slot + 1, Math.floor(frame / 0x100000000))
         Atomics.store(state, slot + 2, read)
+        Atomics.store(state, 13 + (version & 1), this.#discarded)
         Atomics.store(state, 3, version)
+        if (version === 1) {
+            Atomics.store(state, 15, 1)
+            Atomics.notify(state, 15)
+        }
     }
 
     push(left: Float32Array, right: Float32Array): boolean {
@@ -57,21 +95,24 @@ export class PlaybackRing {
         const state = this.#state
         const read = Atomics.load(state, 1)
         const depth = (Atomics.load(state, 0) - read) >>> 0
-        if (depth === 0 || (!this.#primed && depth < PlaybackRing.capacity / 2)) {
-            if (this.#primed) {
-                Atomics.add(state, 2, 1)
-                this.#recover = true
-                for (let index = 0; index < 128; index++) {
-                    const gain = 1 - (index + 1) / 128
-                    left[index] = this.#lastLeft * gain
-                    right[index] = this.#lastRight * gain
-                }
-            } else {
-                left.fill(0)
-                right.fill(0)
+        const generation = Atomics.load(state, 10)
+        if (generation !== this.#discarded) {
+            const boundary = Atomics.load(state, 11 + (generation & 1))
+            this.#fadeOut(left, right)
+            if (generation !== Atomics.load(state, 10)) {
+                this.#publishClock(frame + PlaybackRing.frames, read)
+                return
             }
+            this.#discarded = generation
+            this.#publishClock(frame + PlaybackRing.frames, boundary)
+            Atomics.store(state, 1, boundary)
+            Atomics.notify(state, 1, 1)
+            return
+        }
+        if (depth === 0 || (!this.#primed && depth < PlaybackRing.capacity / 2)) {
+            if (this.#primed) {Atomics.add(state, 2, 1)}
+            this.#fadeOut(left, right)
             this.#publishClock(frame + PlaybackRing.frames, read)
-            this.#primed = false
             return
         }
         this.#primed = true
@@ -90,6 +131,21 @@ export class PlaybackRing {
         this.#publishClock(frame + PlaybackRing.frames, read + 1)
         Atomics.store(state, 1, read + 1)
         if (((read + 1) & (PlaybackRing.wakeInterval - 1)) === 0) {Atomics.notify(state, 1, 1)}
+    }
+
+    #fadeOut(left: Float32Array, right: Float32Array): void {
+        if (this.#primed) {
+            for (let index = 0; index < PlaybackRing.frames; index++) {
+                const gain = 1 - (index + 1) / PlaybackRing.frames
+                left[index] = this.#lastLeft * gain
+                right[index] = this.#lastRight * gain
+            }
+            this.#recover = true
+            this.#primed = false
+        } else {
+            left.fill(0)
+            right.fill(0)
+        }
     }
 
     waitForSpace(): Promise<string> | "refill" {

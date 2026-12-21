@@ -23,15 +23,15 @@ export class WasmMidiDrain {
     }
 
     // quantumStartMs: the context time of the rendered quantum, the records carry their time relative to it
-    drain(engine: EngineExports, memory: WebAssembly.Memory, quantumStartMs: number): void {
+    drain(engine: EngineExports, memory: WebAssembly.Memory, quantumStartMs: number): boolean {
         const count = engine.midi_out_count()
-        if (count === 0) {return}
+        if (count === 0) {return false}
         // Keep cold device lookups in a separate tail of the same reservation.
         const bytes = count * RECORD_BYTES
         const pointer = engine.input_reserve(bytes + DEVICE_BYTES)
         const taken = engine.midi_out_take(pointer)
         const sender = this.#sender
-        if (isNull(sender)) {return}
+        if (isNull(sender)) {return false}
         const buffer = memory.buffer
         if (this.#view?.buffer !== buffer) {this.#view = new DataView(buffer)}
         let view = this.#view
@@ -53,6 +53,7 @@ export class WasmMidiDrain {
                 sender.send(id, data, quantumStartMs + timeMs)
             }
         }
+        return taken > 0
     }
 
     #deviceId(engine: EngineExports, memory: WebAssembly.Memory, num: int, pointer: int): string {
