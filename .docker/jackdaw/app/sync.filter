@@ -13,6 +13,7 @@
 + /packages/
 + /crates/
 + /scripts/
++ /.gitignore
 + /package.json
 + /package-lock.json
 + /turbo.json
