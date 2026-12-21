@@ -4,6 +4,7 @@ import {SamplePeaks} from "@opendaw/lib-fusion"
 import {Sample} from "@opendaw/studio-adapters"
 import {SampleStorage} from "../samples"
 import {FactoryCatalog} from "../FactoryCatalog"
+import {CloudBackupCatalog} from "./CloudBackupCatalog"
 import {CloudHandler} from "./CloudHandler"
 import {CloudBackupStructure} from "./CloudBackupStructure"
 import {CloudBackupTombstones} from "./CloudBackupTombstones"
@@ -15,7 +16,6 @@ type SampleDomains = Record<"stock" | "local" | "cloud", ReadonlyArray<Sample>>
 export class CloudBackupSamples {
     static readonly RemotePath = "samples"
     static readonly RemoteCatalogPath = `${this.RemotePath}/index.json`
-    static readonly areSamplesEqual = ({uuid: a}: Sample, {uuid: b}: Sample) => a === b
 
     static pathFor(uuid: UUID.String): string {return `${this.RemotePath}/${uuid}.wav`}
 
@@ -55,20 +55,20 @@ export class CloudBackupSamples {
             await storage.loadTrashedIds(), this.#log)
         await storage.saveTrashedIds(tombstones)
         const [uploadProgress, trashProgress, downloadProgress] = Progress.splitWithWeights(progress, [0.45, 0.10, 0.45])
-        await this.#upload(uploadProgress)
-        await this.#trash(tombstones, trashProgress)
-        await this.#download(tombstones, downloadProgress)
+        const deleted = new Set(tombstones)
+        await this.#upload(deleted, uploadProgress)
+        await this.#trash(deleted, trashProgress)
+        await this.#download(deleted, downloadProgress)
         // Deleted for good elsewhere, still sitting here: it goes to this device's trash, not to the bin.
         await CloudBackupStructure.trashLocally(storage.structure, this.#sampleDomains.local
             .map(({uuid}) => uuid)
-            .filter(uuid => tombstones.includes(uuid) && !this.#trashed.has(uuid)))
+            .filter(uuid => deleted.has(uuid) && !this.#trashed.has(uuid)))
         await CloudBackupStructure.sync(this.#cloudHandler, storage.structure, CloudBackupSamples.RemotePath, this.#log)
     }
 
-    async #upload(progress: Progress.Handler) {
+    async #upload(trashed: ReadonlySet<UUID.String>, progress: Progress.Handler) {
         const {stock, local, cloud} = this.#sampleDomains
-        const maybeUnsyncedSamples = Arrays.subtract(local, stock, CloudBackupSamples.areSamplesEqual)
-        const unsyncedSamples = Arrays.subtract(maybeUnsyncedSamples, cloud, CloudBackupSamples.areSamplesEqual)
+        const unsyncedSamples = CloudBackupCatalog.missing(local, stock, cloud, trashed)
             .filter(({uuid}) => !this.#trashed.has(uuid))
         if (unsyncedSamples.length === 0) {
             this.#log("No unsynced samples found.")
@@ -90,14 +90,15 @@ export class CloudBackupSamples {
                 }))
                 return sample
             }))
-        const catalog: Array<Sample> = Arrays.merge(cloud, uploadedSamples, CloudBackupSamples.areSamplesEqual)
+        const catalog = cloud.concat(uploadedSamples)
         await this.#uploadCatalog(catalog)
+        this.#sampleDomains.cloud = catalog
         progress(1.0)
     }
 
-    async #trash(trashed: ReadonlyArray<UUID.String>, progress: Progress.Handler) {
+    async #trash(trashed: ReadonlySet<UUID.String>, progress: Progress.Handler) {
         const {cloud} = this.#sampleDomains
-        const obsolete = Arrays.intersect(cloud, trashed, (sample, uuid) => sample.uuid === uuid)
+        const obsolete = cloud.filter(({uuid}) => trashed.has(uuid))
         if (obsolete.length === 0) {
             progress(1.0)
             return
@@ -112,23 +113,21 @@ export class CloudBackupSamples {
             progress(1.0)
             return
         }
-        const result: ReadonlyArray<Sample> = await Promises.sequentialAll(
+        await Promises.sequentialAll(
             obsolete.map((sample, index, {length}) => async () => {
                 progress((index + 1) / length)
                 this.#log(`Deleting '${sample.name}'`)
                 await this.#cloudHandler.delete(CloudBackupSamples.pathFor(sample.uuid))
                 return sample
             }))
-        const catalog = cloud.slice()
-        result.forEach((sample) => Arrays.removeIf(catalog, ({uuid}) => sample.uuid === uuid))
+        const catalog = cloud.filter(({uuid}) => !trashed.has(uuid))
         await this.#uploadCatalog(catalog)
         progress(1.0)
     }
 
-    async #download(trashed: ReadonlyArray<UUID.String>, progress: Progress.Handler) {
+    async #download(trashed: ReadonlySet<UUID.String>, progress: Progress.Handler) {
         const {cloud, local} = this.#sampleDomains
-        const missingLocally = Arrays.subtract(cloud, local, CloudBackupSamples.areSamplesEqual)
-        const download = Arrays.subtract(missingLocally, trashed, (sample, uuid) => sample.uuid === uuid)
+        const download = CloudBackupCatalog.missing(cloud, local, Arrays.empty(), trashed)
         if (download.length === 0) {
             this.#log("No samples to download.")
             progress(1.0)

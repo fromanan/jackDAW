@@ -153,8 +153,12 @@ export namespace Promises {
         }
     }
 
+    const validateLimit = (limit: int): void =>
+        assert(Number.isInteger(limit) && limit > 0, "Concurrency must be a positive integer")
+
     export const allWithLimit = async <T, U>(tasks: ReadonlyArray<Provider<Promise<T | U>>>, limit = 1)
         : Promise<Array<T | U>> => {
+        validateLimit(limit)
         const results: Array<T | U> = new Array(tasks.length)
         let index = 0
         let hasError = false
@@ -179,6 +183,7 @@ export namespace Promises {
 
     export const allSettledWithLimit = async <T, U>(tasks: ReadonlyArray<Provider<Promise<T | U>>>, limit = 1)
         : Promise<PromiseSettledResult<T | U>[]> => {
+        validateLimit(limit)
         const results: PromiseSettledResult<T | U>[] = new Array(tasks.length)
         let index = 0
         const run = async () => {
@@ -197,32 +202,30 @@ export namespace Promises {
     }
 
     export class Limit<T> {
-        readonly #waiting: Array<[Provider<Promise<T>>, PromiseWithResolvers<T>]>
-
-        #running: int = 0 | 0
+        readonly #waiting = new Map<number, Exec>()
+        #head = 0
+        #tail = 0
+        #running = 0
 
         constructor(readonly max: int = 1) {
-            this.#waiting = []
+            validateLimit(max)
         }
 
         async add(provider: Provider<Promise<T>>): Promise<T> {
             if (this.#running < this.max) {
                 this.#running++
-                return provider().finally(() => this.#continue())
             } else {
-                const resolvers: PromiseWithResolvers<T> = Promise.withResolvers<T>()
-                this.#waiting.push([provider, resolvers])
-                return resolvers.promise.finally(() => this.#continue())
+                await new Promise<void>(resolve => this.#waiting.set(this.#tail++, resolve))
             }
-        }
-
-        #continue(): void {
-            assert(this.#running > 0, "Internal Error in Promises.Limit")
-            if (--this.#running < this.max) {
-                if (this.#waiting.length > 0) {
-                    const [provider, {resolve, reject}] = this.#waiting.shift()!
-                    this.#running++
-                    provider().then(resolve, reject)
+            try {
+                return await provider()
+            } finally {
+                const next = this.#waiting.get(this.#head)
+                if (isDefined(next)) {
+                    this.#waiting.delete(this.#head++)
+                    next()
+                } else {
+                    this.#running--
                 }
             }
         }

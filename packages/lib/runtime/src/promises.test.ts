@@ -16,3 +16,25 @@ describe("Promises.approvedRetry without a RuntimeNotifier", () => {
         expect(attempts).toBe(1)
     })
 })
+
+describe("Promises concurrency", () => {
+    it("releases a slot after immediate and queued synchronous failures", async () => {
+        const queue = new Promises.Limit<number>()
+        const fail = (): Promise<number> => {throw new Error("failed")}
+        await expect(queue.add(fail)).rejects.toThrow("failed")
+        const first = Promise.withResolvers<number>()
+        const running = queue.add(() => first.promise)
+        const failed = queue.add(fail)
+        const last = queue.add(async () => 3)
+        first.resolve(1)
+        await expect(running).resolves.toBe(1)
+        await expect(failed).rejects.toThrow("failed")
+        await expect(last).resolves.toBe(3)
+    })
+
+    it.each([0, -1, NaN, 0.5])("rejects invalid concurrency %s", async limit => {
+        expect(() => new Promises.Limit(limit)).toThrow()
+        await expect(Promises.allWithLimit([async () => 1], limit)).rejects.toThrow()
+        await expect(Promises.allSettledWithLimit([async () => 1], limit)).rejects.toThrow()
+    })
+})

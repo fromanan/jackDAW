@@ -55,24 +55,16 @@ export namespace network {
     export const progress = (progress: Progress.Handler) => (response: Response): Response => {
         const body = response.body
         if (isAbsent(body)) {return response}
-        const total = parseInt(response.headers.get("Content-Length") ?? "0", 10)
-        if (total === 0) {return response}
+        const total = Number(response.headers.get("Content-Length"))
+        if (!Number.isSafeInteger(total) || total <= 0) {return response}
         let loaded = 0
-        const reader = body.getReader()
-        const stream = new ReadableStream({
-            async start(controller) {
-                while (true) {
-                    const {done, value} = await reader.read()
-                    if (done) {
-                        controller.close()
-                        break
-                    }
-                    loaded += value.byteLength
-                    progress(loaded / total)
-                    controller.enqueue(value)
-                }
+        const stream = body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, controller) {
+                loaded += chunk.byteLength
+                progress(Math.min(1, loaded / total))
+                controller.enqueue(chunk)
             }
-        })
+        }))
         return new Response(stream, {
             headers: response.headers,
             status: response.status,

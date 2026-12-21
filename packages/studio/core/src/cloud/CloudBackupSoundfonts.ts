@@ -1,6 +1,7 @@
 import {Arrays, Errors, panic, Procedure, Progress, RuntimeNotifier, UUID} from "@opendaw/lib-std"
 import {network, Promises} from "@opendaw/lib-runtime"
 import {Soundfont} from "@opendaw/studio-adapters"
+import {CloudBackupCatalog} from "./CloudBackupCatalog"
 import {CloudHandler} from "./CloudHandler"
 import {CloudBackupStructure} from "./CloudBackupStructure"
 import {CloudBackupTombstones} from "./CloudBackupTombstones"
@@ -12,7 +13,6 @@ type SoundfontDomains = Record<"stock" | "local" | "cloud", ReadonlyArray<Soundf
 export class CloudBackupSoundfonts {
     static readonly RemotePath = "soundfonts"
     static readonly RemoteCatalogPath = `${this.RemotePath}/index.json`
-    static readonly areSoundfontsEqual = ({uuid: a}: Soundfont, {uuid: b}: Soundfont) => a === b
 
     static pathFor(uuid: UUID.String): string {return `${this.RemotePath}/${uuid}.wav`}
 
@@ -52,20 +52,20 @@ export class CloudBackupSoundfonts {
             await storage.loadTrashedIds(), this.#log)
         await storage.saveTrashedIds(tombstones)
         const [uploadProgress, trashProgress, downloadProgress] = Progress.splitWithWeights(progress, [0.45, 0.10, 0.45])
-        await this.#upload(uploadProgress)
-        await this.#trash(tombstones, trashProgress)
-        await this.#download(tombstones, downloadProgress)
+        const deleted = new Set(tombstones)
+        await this.#upload(deleted, uploadProgress)
+        await this.#trash(deleted, trashProgress)
+        await this.#download(deleted, downloadProgress)
         // Deleted for good elsewhere, still sitting here: it goes to this device's trash, not to the bin.
         await CloudBackupStructure.trashLocally(storage.structure, this.#soundfontDomains.local
             .map(({uuid}) => uuid)
-            .filter(uuid => tombstones.includes(uuid) && !this.#trashed.has(uuid)))
+            .filter(uuid => deleted.has(uuid) && !this.#trashed.has(uuid)))
         await CloudBackupStructure.sync(this.#cloudHandler, storage.structure, CloudBackupSoundfonts.RemotePath, this.#log)
     }
 
-    async #upload(progress: Progress.Handler) {
+    async #upload(trashed: ReadonlySet<UUID.String>, progress: Progress.Handler) {
         const {stock, local, cloud} = this.#soundfontDomains
-        const maybeUnsyncedSoundfonts = Arrays.subtract(local, stock, CloudBackupSoundfonts.areSoundfontsEqual)
-        const unsyncedSoundfonts = Arrays.subtract(maybeUnsyncedSoundfonts, cloud, CloudBackupSoundfonts.areSoundfontsEqual)
+        const unsyncedSoundfonts = CloudBackupCatalog.missing(local, stock, cloud, trashed)
             .filter(({uuid}) => !this.#trashed.has(uuid))
         if (unsyncedSoundfonts.length === 0) {
             this.#log("No unsynced soundfonts found.")
@@ -87,14 +87,15 @@ export class CloudBackupSoundfonts {
                 }))
                 return soundfont
             }))
-        const catalog: Array<Soundfont> = Arrays.merge(cloud, uploadedSoundfonts, CloudBackupSoundfonts.areSoundfontsEqual)
+        const catalog = cloud.concat(uploadedSoundfonts)
         await this.#uploadCatalog(catalog)
+        this.#soundfontDomains.cloud = catalog
         progress(1.0)
     }
 
-    async #trash(trashed: ReadonlyArray<UUID.String>, progress: Progress.Handler) {
+    async #trash(trashed: ReadonlySet<UUID.String>, progress: Progress.Handler) {
         const {cloud} = this.#soundfontDomains
-        const obsolete = Arrays.intersect(cloud, trashed, (soundfont, uuid) => soundfont.uuid === uuid)
+        const obsolete = cloud.filter(({uuid}) => trashed.has(uuid))
         if (obsolete.length === 0) {
             progress(1.0)
             return
@@ -109,23 +110,21 @@ export class CloudBackupSoundfonts {
             progress(1.0)
             return
         }
-        const result: ReadonlyArray<Soundfont> = await Promises.sequentialAll(
+        await Promises.sequentialAll(
             obsolete.map((soundfont, index, {length}) => async () => {
                 progress((index + 1) / length)
                 this.#log(`Deleting '${soundfont.name}'`)
                 await this.#cloudHandler.delete(CloudBackupSoundfonts.pathFor(soundfont.uuid))
                 return soundfont
             }))
-        const catalog = cloud.slice()
-        result.forEach((soundfont) => Arrays.removeIf(catalog, ({uuid}) => soundfont.uuid === uuid))
+        const catalog = cloud.filter(({uuid}) => !trashed.has(uuid))
         await this.#uploadCatalog(catalog)
         progress(1.0)
     }
 
-    async #download(trashed: ReadonlyArray<UUID.String>, progress: Progress.Handler) {
+    async #download(trashed: ReadonlySet<UUID.String>, progress: Progress.Handler) {
         const {cloud, local} = this.#soundfontDomains
-        const missingLocally = Arrays.subtract(cloud, local, CloudBackupSoundfonts.areSoundfontsEqual)
-        const download = Arrays.subtract(missingLocally, trashed, (soundfont, uuid) => soundfont.uuid === uuid)
+        const download = CloudBackupCatalog.missing(cloud, local, Arrays.empty(), trashed)
         if (download.length === 0) {
             this.#log("No soundfonts to download.")
             progress(1.0)

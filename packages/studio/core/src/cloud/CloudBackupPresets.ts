@@ -1,5 +1,6 @@
 import {Arrays, Errors, panic, Procedure, Progress, RuntimeNotifier, UUID} from "@opendaw/lib-std"
 import {network, Promises} from "@opendaw/lib-runtime"
+import {CloudBackupCatalog} from "./CloudBackupCatalog"
 import {CloudHandler} from "./CloudHandler"
 import {PresetMeta, PresetStorage} from "../presets"
 import {FactoryCatalog} from "../FactoryCatalog"
@@ -9,7 +10,6 @@ type PresetDomains = Record<"stock" | "local" | "cloud", ReadonlyArray<PresetMet
 export class CloudBackupPresets {
     static readonly RemotePath = "presets"
     static readonly RemoteCatalogPath = `${this.RemotePath}/index.json`
-    static readonly arePresetsEqual = ({uuid: a}: PresetMeta, {uuid: b}: PresetMeta) => a === b
 
     static pathFor(uuid: UUID.String): string {return `${this.RemotePath}/${uuid}.odp`}
 
@@ -42,15 +42,15 @@ export class CloudBackupPresets {
     async #start(progress: Progress.Handler) {
         const trashed = await PresetStorage.loadTrashedIds()
         const [uploadProgress, trashProgress, downloadProgress] = Progress.splitWithWeights(progress, [0.45, 0.10, 0.45])
-        await this.#upload(uploadProgress)
-        await this.#trash(trashed, trashProgress)
-        await this.#download(trashed, downloadProgress)
+        const deleted = new Set(trashed)
+        await this.#upload(deleted, uploadProgress)
+        await this.#trash(deleted, trashProgress)
+        await this.#download(deleted, downloadProgress)
     }
 
-    async #upload(progress: Progress.Handler) {
+    async #upload(trashed: ReadonlySet<UUID.String>, progress: Progress.Handler) {
         const {stock, local, cloud} = this.#presetDomains
-        const maybeUnsyncedPresets = Arrays.subtract(local, stock, CloudBackupPresets.arePresetsEqual)
-        const unsyncedPresets = Arrays.subtract(maybeUnsyncedPresets, cloud, CloudBackupPresets.arePresetsEqual)
+        const unsyncedPresets = CloudBackupCatalog.missing(local, stock, cloud, trashed)
         if (unsyncedPresets.length === 0) {
             this.#log("No unsynced presets found.")
             progress(1.0)
@@ -70,14 +70,15 @@ export class CloudBackupPresets {
                 }))
                 return preset
             }))
-        const catalog: Array<PresetMeta> = Arrays.merge(cloud, uploadedPresets, CloudBackupPresets.arePresetsEqual)
+        const catalog = cloud.concat(uploadedPresets)
         await this.#uploadCatalog(catalog)
+        this.#presetDomains.cloud = catalog
         progress(1.0)
     }
 
-    async #trash(trashed: ReadonlyArray<UUID.String>, progress: Progress.Handler) {
+    async #trash(trashed: ReadonlySet<UUID.String>, progress: Progress.Handler) {
         const {cloud} = this.#presetDomains
-        const obsolete = Arrays.intersect(cloud, trashed, (preset, uuid) => preset.uuid === uuid)
+        const obsolete = cloud.filter(({uuid}) => trashed.has(uuid))
         if (obsolete.length === 0) {
             progress(1.0)
             return
@@ -92,23 +93,21 @@ export class CloudBackupPresets {
             progress(1.0)
             return
         }
-        const result: ReadonlyArray<PresetMeta> = await Promises.sequentialAll(
+        await Promises.sequentialAll(
             obsolete.map((preset, index, {length}) => async () => {
                 progress((index + 1) / length)
                 this.#log(`Deleting '${preset.name}'`)
                 await this.#cloudHandler.delete(CloudBackupPresets.pathFor(preset.uuid))
                 return preset
             }))
-        const catalog = cloud.slice()
-        result.forEach(preset => Arrays.removeIf(catalog, ({uuid}) => preset.uuid === uuid))
+        const catalog = cloud.filter(({uuid}) => !trashed.has(uuid))
         await this.#uploadCatalog(catalog)
         progress(1.0)
     }
 
-    async #download(trashed: ReadonlyArray<UUID.String>, progress: Progress.Handler) {
+    async #download(trashed: ReadonlySet<UUID.String>, progress: Progress.Handler) {
         const {cloud, local} = this.#presetDomains
-        const missingLocally = Arrays.subtract(cloud, local, CloudBackupPresets.arePresetsEqual)
-        const download = Arrays.subtract(missingLocally, trashed, (preset, uuid) => preset.uuid === uuid)
+        const download = CloudBackupCatalog.missing(cloud, local, Arrays.empty(), trashed)
         if (download.length === 0) {
             this.#log("No presets to download.")
             progress(1.0)
