@@ -164,3 +164,52 @@ it.each(["success", "read", "allocation", "unaligned", "truncated"])("stages ste
         port2.close()
     }
 })
+
+it("preserves recently played stereo pages and pending requests when memory pressure shrinks the cache", async () => {
+    const memory = new WebAssembly.Memory({initial: 17})
+    const {port1, port2} = new MessageChannel()
+    const address = 16
+    const words = new Uint32Array(memory.buffer, address)
+    const frames = 16384
+    const stride = frames * 2
+    const pages = [0, 1, 11, 2, 3, 4, 8, 9].map(index => {
+        const samples = new Float32Array(stride)
+        samples[0] = index
+        samples[frames] = -index
+        return {index, samples}
+    })
+    words[1] = 8
+    const engine = {
+        render: vi.fn(), sample_stream_open: () => address, sample_stream_pointer: () => address,
+        sample_stream_resize: (_handle: number, count: number) => {
+            for (let page = 0; page < 12; page++) {
+                const slot = words[30 + page]
+                words[22 + count + page] = slot > count && slot !== 0xffffffff ? 0 : slot
+            }
+            words.copyWithin(22 + count + 12, 42, 42 + count * stride)
+            words[1] = count
+            return address
+        },
+        sample_stream_promote: vi.fn()
+    }
+    SampleStreamReader.attach(engine, memory, 7, {format: "stream", numberOfChannels: 2, numberOfFrames: 12 * frames,
+        sampleRate: 48000, slots: 8, port: port2, pages}, vi.fn())
+    words.set([0, 1, 0, 2, 3, 4, 100, 99], 22)
+    words[2] = 101
+    words[30 + 10] = 0xffffffff
+    port1.postMessage({type: "resize", slots: 6})
+    await vi.waitFor(() => expect(words[1]).toBe(6))
+    port1.close()
+    port2.close()
+    expect(words[28]).toBe(1)
+    expect(words[28 + 11]).toBe(3)
+    expect(words[28 + 10]).toBe(0xffffffff)
+    for (const index of [8, 9]) {
+        const slot = words[28 + index]
+        expect(slot).toBeGreaterThan(0)
+        const samples = new Float32Array(memory.buffer, address + 4 * (40 + (slot - 1) * stride), stride)
+        expect([samples[0], samples[frames]]).toEqual([index, -index])
+    }
+    expect(words[28 + 1]).toBe(0)
+    expect(words[28 + 2]).toBe(0)
+})

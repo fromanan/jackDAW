@@ -91,6 +91,7 @@ export class SampleStreamReader {
             if (data.type === "resize") {
                 const count = data.slots
                 if (count < this.#slots && count >= 4) {
+                    this.#retainRecent(count)
                     this.api.sample_stream_resize(handle, count)
                     this.#refresh()
                 }
@@ -193,16 +194,53 @@ export class SampleStreamReader {
         this.#close()
     }
 
+    #evictionSlot(limit: number): number {
+        const words = this.#words
+        let slot = -1
+        for (let candidate = 0; candidate < limit; candidate++) {
+            const owner = this.#owners[candidate]
+            if (owner < 0) {return candidate}
+            if (owner === 0 || owner === this.#pages - 1) {continue}
+            if (slot < 0 || words[Header + candidate] < words[Header + slot]) {slot = candidate}
+        }
+        return slot
+    }
+
+    #retainRecent(count: number): void {
+        const table = Header + this.#slots
+        const words = this.#words
+        const data = new Uint32Array(this.memory.buffer, this.#address + 4 * (table + this.#pages), this.#slots * this.#stride)
+        for (;;) {
+            const target = this.#evictionSlot(count)
+            if (target < 0) {return}
+            let source = -1
+            for (let slot = count; slot < this.#slots; slot++) {
+                const owner = this.#owners[slot]
+                if (owner < 0) {continue}
+                if (owner === 0 || owner === this.#pages - 1) {
+                    source = slot
+                    break
+                }
+                if (source < 0 || words[Header + slot] > words[Header + source]) {source = slot}
+            }
+            if (source < 0) {return}
+            const index = this.#owners[source]
+            const previous = this.#owners[target]
+            if (previous >= 0 && index !== 0 && index !== this.#pages - 1
+                && words[Header + source] <= words[Header + target]) {return}
+            data.copyWithin(target * this.#stride, source * this.#stride, (source + 1) * this.#stride)
+            if (previous >= 0) {words[table + previous] = 0}
+            this.#owners[source] = -1
+            this.#owners[target] = index
+            words[Header + target] = words[Header + source]
+            words[table + index] = target + 1
+        }
+    }
+
     #install({index, samples}: SamplePage): void {
         const table = Header + this.#slots
         const words = this.#words
-        let slot = 0
-        for (let candidate = 0; candidate < this.#slots; candidate++) {
-            const owner = this.#owners[candidate]
-            if (owner < 0) {slot = candidate; break}
-            if (owner === 0 || owner === this.#pages - 1) {continue}
-            if (slot === 0 || words[Header + candidate] < words[Header + slot]) {slot = candidate}
-        }
+        const slot = this.#evictionSlot(this.#slots)
         const previous = this.#owners[slot]
         if (previous >= 0) {words[table + previous] = 0}
         const pointer = this.#address + 4 * (table + this.#pages + slot * this.#stride)
