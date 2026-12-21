@@ -189,6 +189,7 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
                 port1.close()
             }})
             renderHealth.attachPlayback(shared)
+            renderHealth.primePlayback("loading")
             worker.postMessage({processorOptions, port: port2, buffer: shared, rate: context.sampleRate}, [port2])
             return port1
         }
@@ -405,6 +406,7 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
     play(): void {
         if (isDefined(this.#external)) {return this.#external.play()}
         this.#overloadStopRequested = false
+        this.renderHealth.primePlayback("play")
         this.wake()
         this.#commands.play()
     }

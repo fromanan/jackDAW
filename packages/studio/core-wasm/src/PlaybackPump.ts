@@ -13,7 +13,7 @@ export namespace PlaybackPump {
             for (;;) {
                 for (let block = 0; block < PlaybackRing.capacity; block++) {
                     const depth = ring.depth
-                    if (depth >= ring.target || (block >= blocksPerTurn && depth >= PlaybackRing.capacity / 2)) {break}
+                    if (depth >= ring.target || (block >= blocksPerTurn && depth >= ring.primeDepth)) {break}
                     if (!render()) {return}
                 }
                 const wait = ring.waitForSpace()

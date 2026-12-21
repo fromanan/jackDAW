@@ -27,7 +27,13 @@ export class PlaybackRing {
 
     get depth(): number {return (Atomics.load(this.#state, 0) - Atomics.load(this.#state, 1)) >>> 0}
     get target(): number {
-        return this.#reserve.length > 0 && Atomics.load(this.#reserve, 0) === 1 ? this.limit : PlaybackRing.capacity
+        const requested = this.#reserve.length > 0 ? Atomics.load(this.#reserve, 0) : 0
+        if (requested === 0) {return PlaybackRing.capacity}
+        return requested === 1 ? this.limit : Math.min(this.limit, 128)
+    }
+    get primeDepth(): number {
+        const requested = this.#reserve.length > 0 ? Atomics.load(this.#reserve, 0) : 0
+        return Math.max(PlaybackRing.capacity / 2, Math.min(requested, this.limit - PlaybackRing.wakeInterval))
     }
     get gaps(): number {return Atomics.load(this.#state, 2)}
     async waitForClock(): Promise<void> {
@@ -120,7 +126,7 @@ export class PlaybackRing {
             Atomics.notify(state, 1, 1)
             return
         }
-        if (depth === 0 || (!this.#primed && depth < PlaybackRing.capacity / 2)) {
+        if (depth === 0 || (!this.#primed && depth < this.primeDepth)) {
             if (this.#primed) {Atomics.add(state, 2, 1)}
             this.#fadeOut(left, right)
             this.#publishClock(frame + PlaybackRing.frames, read)

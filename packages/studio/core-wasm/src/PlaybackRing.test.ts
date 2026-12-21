@@ -1,6 +1,40 @@
-import {expect, it} from "vitest"
+import {expect, it, vi} from "vitest"
 import {PlaybackRing} from "./PlaybackRing"
 import {RenderHealth} from "@opendaw/studio-adapters"
+
+it("holds the first sample through startup and hands off to the current reserve", context => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(100)
+    context.onTestFinished(() => {now.mockRestore()})
+    const buffer = new SharedArrayBuffer(RenderHealth.playbackBytes)
+    const health = new RenderHealth()
+    health.attachPlayback(buffer)
+    health.primePlayback("loading")
+    const ring = new PlaybackRing(buffer)
+    expect(ring.primeDepth).toBe(120)
+    health.primePlayback("play")
+    health.buildReserve = false
+    expect(ring.primeDepth).toBe(64)
+    const left = new Float32Array(128)
+    const right = new Float32Array(128)
+    expect(ring.target).toBe(128)
+    for (let index = 1; index < 64; index++) {
+        ring.push(left.fill(index), right.fill(-index))
+        ring.pull(left, right, index * 128)
+        expect(left[127]).toBe(0)
+    }
+    ring.push(left.fill(64), right.fill(-64))
+    ring.pull(left, right, 64 * 128)
+    expect(left[127]).toBe(1)
+    expect(right[127]).toBe(-1)
+    expect(ring.gaps).toBe(0)
+    now.mockReturnValue(3101)
+    health.buildReserve = true
+    expect(ring.primeDepth).toBe(16)
+    expect(ring.target).toBe(256)
+    health.buildReserve = false
+    expect(ring.target).toBe(32)
+    expect(ring.depth).toBe(63)
+})
 
 it("expands during a build and drains the reserve in order after publication", () => {
     const buffer = new SharedArrayBuffer(RenderHealth.playbackBytes)
@@ -12,14 +46,14 @@ it("expands during a build and drains the reserve in order after publication", (
     const right = new Float32Array(PlaybackRing.frames)
     expect(writer.target).toBe(32)
     health.buildReserve = true
-    expect(writer.target).toBe(128)
+    expect(writer.target).toBe(256)
     for (let block = 0; block < writer.target; block++) {
         expect(writer.push(left.fill(block), right.fill(-block))).toBe(true)
     }
     health.buildReserve = false
     expect(writer.target).toBe(32)
-    expect(writer.depth).toBe(128)
-    for (let block = 0; block < 128; block++) {
+    expect(writer.depth).toBe(256)
+    for (let block = 0; block < 256; block++) {
         reader.pull(left, right, block * PlaybackRing.frames)
         expect(left[127]).toBe(block)
         expect(right[0]).toBe(-block)

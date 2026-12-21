@@ -1,5 +1,5 @@
 export class RenderHealth {
-    static readonly playbackBytes = 64 + 128 * 128 * 8 + 4
+    static readonly playbackBytes = 64 + 256 * 128 * 8 + 4
     static readonly #capacity = 2048
     static readonly #header = 16
     static readonly #reportOffset = (RenderHealth.#header + RenderHealth.#capacity) * 4
@@ -7,6 +7,8 @@ export class RenderHealth {
     readonly #data: Int32Array<SharedArrayBuffer>
     readonly report: Uint8Array<SharedArrayBuffer>
     #playback: Int32Array = new Int32Array(0)
+    #startupUntil = 0
+    #startupDepth = 0
     #read = 0
     #written = 0
 
@@ -17,10 +19,17 @@ export class RenderHealth {
 
     attachPlayback(buffer: SharedArrayBuffer): void {this.#playback = new Int32Array(buffer, 0, 16)}
     get buffered(): boolean {return this.#playback.length > 0}
+    primePlayback(phase: "loading" | "play"): void {
+        if (!this.buffered) {return}
+        this.#startupDepth = phase === "loading" ? 120 : 64
+        this.#startupUntil = performance.now() + (phase === "loading" ? 10000 : 3000)
+        this.buildReserve = true
+    }
     set buildReserve(active: boolean) {
         const buffer = this.#playback.buffer
         if (buffer.byteLength !== RenderHealth.playbackBytes) {return}
-        Atomics.store(new Int32Array(buffer, buffer.byteLength - 4), 0, Number(active))
+        const startup = performance.now() < this.#startupUntil
+        Atomics.store(new Int32Array(buffer, buffer.byteLength - 4), 0, startup ? this.#startupDepth : Number(active))
     }
     get buffer(): SharedArrayBuffer {return this.#data.buffer}
     get adaptive(): boolean {return Atomics.load(this.#data, 1) === 1}
