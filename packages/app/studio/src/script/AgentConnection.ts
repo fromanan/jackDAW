@@ -21,6 +21,7 @@ import {StudioService} from "@/service/StudioService"
 import {StudioScriptHost} from "@/script/StudioScriptHost"
 import {AgentTask} from "@/script/AgentTask"
 import {AgentTaskDialog} from "@/script/AgentTaskDialog"
+import {AgentResume} from "./AgentResume"
 import {AgentTexts} from "@/script/AgentTexts"
 
 export type AgentConnectionState = "off" | "waiting" | "connected"
@@ -80,7 +81,6 @@ export class AgentConnection {
     static readonly ServerMcpUrl = Browser.isLocalHost() ? "http://127.0.0.1:8791/agent/mcp" : "https://live.opendaw.studio/agent/mcp"
     static readonly TokenKey = "agent-relay-token"
     static readonly ModeKey = "agent-relay-mode"
-    static readonly ResumeKey = "opendaw.local-agent.resume"
     static readonly RetryMillis = 2000
     static readonly IdleMillis = 120_000
     static readonly ReadingTitle = "The agent is reading the project."
@@ -111,15 +111,7 @@ export class AgentConnection {
         if (stored.status === "success" && isAgentToken(stored.value) && stored.value.expires > Date.now()) {
             this.#token.wrap(stored.value)
         }
-        const resume = tryCatch(() => sessionStorage.getItem(AgentConnection.ResumeKey))
-        if (resume.status === "success" && resume.value === location.pathname) {
-            const navigation = performance.getEntriesByType("navigation")[0]
-            if (navigation instanceof PerformanceNavigationTiming && navigation.type === "reload") {
-                this.connect("local", true)
-            } else {
-                sessionStorage.removeItem(AgentConnection.ResumeKey)
-            }
-        }
+        if (AgentResume.consume()) {this.connect("local", true)}
     }
 
     get state(): ObservableValue<AgentConnectionState> {return this.#state}
@@ -132,7 +124,7 @@ export class AgentConnection {
     connect(mode: AgentRelayMode, automate = false): void {
         this.disconnect()
         if (mode === "local" && automate) {
-            sessionStorage.setItem(AgentConnection.ResumeKey, location.pathname)
+            AgentResume.enable()
             this.#automation = true
         }
         this.#mode.setValue(mode)
@@ -150,8 +142,7 @@ export class AgentConnection {
 
     disconnect(): void {
         this.#automation = false
-        const cleared = tryCatch(() => sessionStorage.removeItem(AgentConnection.ResumeKey))
-        if (cleared.status === "failure") {console.warn("Could not clear agent reconnect", cleared.error)}
+        AgentResume.clear()
         this.#endTask()
         this.#cancelled = false
         this.#state.setValue("off")

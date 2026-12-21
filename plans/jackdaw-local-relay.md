@@ -11,3 +11,9 @@ Keep the startup catalog aligned with AgentTexts. Only one client should edit at
 Expose agent_status and refresh_studio in the cold catalog and after Studio attaches. The local dialog grants reload consent for this tab and path only. On reload the connection resumes through the existing retry loop. An opted-in development tab uses the existing server revision check, draft recovery and editor cache. Check safety before queuing and immediately before navigation. Remote and ordinary local sessions retain manual refresh.
 
 Acceptance covers a disconnected server probe, two clients, a refused refresh without consent, an opted-in refresh, a changed connection ID and a fresh context read. Also verify Disconnect clears consent, an unavailable server leaves the page open and a busy task blocks refresh.
+
+## Recovery during startup
+
+Studio can normalize /create to / before AgentConnection starts. Treat those routes as one workspace during reload, reject other navigation and keep Disconnect authoritative. Install a loopback development service worker only after local opt-in. Failed navigation waits for the revision endpoint. A separate entry script error handler covers a server disappearing after HTML arrives and before Studio boots. No script edit is replayed.
+
+Test with an isolated temporary browser profile, a loopback fault proxy and a separate Codex relay. Start with opt-in once. Create an unsaved instrument and note, issue refresh_studio, interrupt the document request, restore service and verify a new connection ID, the project and the note. Repeat a normal refresh and remove the instrument by identity. Also interrupt the entry module, clear consent, reload and confirm it stays off. Simulate a generation change after downtime without requesting refresh to exercise the automatic update path.

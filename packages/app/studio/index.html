@@ -108,6 +108,31 @@
             background: color-mix(in srgb, currentColor 7%, transparent);
         }
     </style>
+    <script>
+        document.currentScript.remove()
+        if (["localhost", "127.0.0.1"].includes(location.hostname)
+            && performance.getEntriesByType("navigation")[0]?.type === "reload"
+            && ["/", "/create"].includes(location.pathname)
+            && ["/", "/create"].includes(sessionStorage.getItem("opendaw.local-agent.resume"))) {
+            const retryBoot = () => {
+                if (!document.getElementById("preloader")) {return}
+                const probe = async () => {
+                    const ready = await fetch("/__opendaw-dev-revision", {cache: "no-store", signal: AbortSignal.timeout(4000)})
+                        .then(response => response.ok && response.json()).then(snapshot => snapshot.generation).catch(() => false)
+                    if (!document.getElementById("preloader")) {return}
+                    if (ready) {location.reload()} else {setTimeout(probe, 3000)}
+                }
+                setTimeout(probe, 5000)
+            }
+            window.addEventListener("error", event => {
+                if (event.target instanceof HTMLScriptElement && event.target.type === "module") {retryBoot()}
+            }, true)
+            window.addEventListener("studio-boot-offline", event => {
+                event.preventDefault()
+                retryBoot()
+            }, {once: true})
+        }
+    </script>
     <script type="module" src="/src/main.ts"></script>
 </head>
 <body>

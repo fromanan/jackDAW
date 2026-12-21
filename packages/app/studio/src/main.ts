@@ -46,6 +46,8 @@ if (Browser.isMobile() && mobileContest !== null) {
         wasmOfflineWorkerUrl
     }).then(() => console.debug(`Booted in ${Math.ceil(Date.now() - now)}ms`)).catch(error => {
         console.error("Could not start openDAW", error)
+        if (import.meta.env.DEV && error instanceof TypeError && /fetch|network|loading/i.test(error.message)
+            && !window.dispatchEvent(new Event("studio-boot-offline", {cancelable: true}))) {return}
         document.querySelector("#preloader")?.remove()
         alert(`Could not start ${Branding.ProjectName}. Please reload the page.`)
     })
