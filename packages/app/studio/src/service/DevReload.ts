@@ -12,6 +12,7 @@ export namespace DevReload {
     const CheckInterval = 1_000
     const MaxRetryInterval = 60_000
     const DraftIdentityFile = "draft.json"
+    const DraftBaselineFile = "baseline-v1.bin"
 
     let approved = false
     let draftGeneration = 0
@@ -52,6 +53,9 @@ export namespace DevReload {
             uuid: UUID.toString(profile.uuid), modified: profile.lastSavedModified,
             saved: profile.saved(), dirty: profile.hasUnsavedChanges()
         }))})
+        if (profile.hasUnsavedChanges()) {
+            profile.draftBaseline().ifSome(bytes => entries.push({name: DraftBaselineFile, bytes: bytes.slice()}))
+        }
         profile.cover.ifSome(bytes => entries.push({name: ProjectPaths.ProjectCoverFile, bytes: new Uint8Array(bytes)}))
         await Workers.Opfs.writeBatch(path, entries)
         if (generation !== draftGeneration) {
@@ -102,8 +106,13 @@ export namespace DevReload {
         const {uuid, modified, saved, dirty} = JSON.parse(decoder.decode(identity))
         if (typeof uuid !== "string" || typeof modified !== "string" || typeof saved !== "boolean"
             || typeof dirty !== "boolean") {throw new Error("Invalid draft identity")}
-        return Option.wrap(new ProjectProfile(UUID.parse(uuid), project, meta, coverBytes, saved,
-            saved ? Option.wrap(modified) : Option.None, dirty))
+        const profile = new ProjectProfile(UUID.parse(uuid), project, meta, coverBytes, saved,
+            saved ? Option.wrap(modified) : Option.None, dirty)
+        if (dirty) {
+            await readOptional(DraftBaselineFile).then(baseline => baseline.ifSome(bytes => profile.restoreDraftBaseline(bytes)))
+                .catch(error => console.warn("Could not compare recovered edits with saved content", error))
+        }
+        return Option.wrap(profile)
     }
 
     const restoreLegacyDraft = async (service: StudioService, path: string): Promise<Option<ProjectProfile>> => {

@@ -1,5 +1,5 @@
 import {BoxGraph, Update} from "@opendaw/lib-box"
-import {Arrays, ByteArrayOutput, isDefined, UUID} from "@opendaw/lib-std"
+import {Arrays, ByteArrayInput, ByteArrayOutput, isDefined, UUID} from "@opendaw/lib-std"
 import {ProjectMetaBox, UserInterfaceBox} from "@opendaw/studio-boxes"
 import {ProjectEditorState} from "./ProjectEditorState"
 
@@ -53,6 +53,36 @@ export class ProjectContentChanges {
     hasSavedBox(uuid: UUID.Bytes): boolean {return this.#saved.has(UUID.toString(uuid))}
 
     snapshot(): ReadonlyMap<string, Uint8Array> {return new Map(this.#current)}
+
+    writeBaseline(output: ByteArrayOutput): void {
+        output.writeInt(this.#dirty.size)
+        for (const key of this.#dirty) {
+            output.writeString(key)
+            const saved = this.#saved.get(key)
+            output.writeInt(saved?.length ?? -1)
+            if (isDefined(saved)) {output.writeBytes(new Int8Array(saved.buffer, saved.byteOffset, saved.byteLength))}
+        }
+    }
+
+    restoreBaseline(input: ByteArrayInput): void {
+        const saved = new Map(this.#current)
+        const count = input.readInt()
+        if (count < 0) {throw new Error("Invalid draft change count")}
+        for (let index = 0; index < count; index++) {
+            const key = input.readString()
+            const length = input.readInt()
+            if (length === -1) {
+                saved.delete(key)
+            } else {
+                if (length < 0 || !input.available(length)) {throw new Error("Invalid draft box length")}
+                const bytes = new Uint8Array(length)
+                input.readBytes(new Int8Array(bytes.buffer))
+                saved.set(key, bytes)
+            }
+        }
+        if (input.remaining() !== 0) {throw new Error("Unexpected draft data")}
+        this.markSaved(saved)
+    }
 
     markSaved(snapshot: ReadonlyMap<string, Uint8Array>): void {
         this.#saved = snapshot

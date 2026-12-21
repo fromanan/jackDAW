@@ -142,6 +142,48 @@ describe("ProjectProfile storage", () => {
         expect(profile.hasUnsavedChanges()).toBe(false)
     })
 
+    it("ignores no-ops, reverted covers and editor changes across a draft reload", async () => {
+        const profile = createProfile(false)
+        const original = new Uint8Array([1, 2, 3])
+        profile.updateCover(Option.wrap(original.buffer))
+        const id = profile.coverId
+        await profile.saveAs(profile.meta)
+        profile.updateModifyDate()
+        profile.updateCover(Option.wrap(original.slice().buffer))
+        profile.project.editing.modify(() => profile.project.rootBox.pianoMode.noteLabels.setValue(true))
+        expect(profile.hasUnsavedChanges()).toBe(false)
+        profile.updateCover(Option.None)
+        expect(profile.hasUnsavedChanges()).toBe(true)
+        profile.updateCover(Option.wrap(original.slice().buffer))
+        expect(profile.coverId).toBe(id)
+        expect(profile.hasUnsavedChanges()).toBe(false)
+        profile.updateCover(Option.wrap(new Uint8Array([4, 5, 6]).buffer))
+        const label = profile.project.primaryAudioBusBox.label.getValue()
+        profile.project.editing.modify(() => profile.project.primaryAudioBusBox.label.setValue("Different"))
+        const restored = new ProjectProfile(profile.uuid, profile.project.copy(), ProjectMeta.copy(profile.meta),
+            profile.cover, true, Option.wrap(profile.lastSavedModified))
+        restored.restoreDraftBaseline(profile.draftBaseline().unwrap("saved content"))
+        expect(restored.hasUnsavedChanges()).toBe(true)
+        restored.updateCover(Option.wrap(original.slice().buffer))
+        expect(restored.hasUnsavedChanges()).toBe(true)
+        restored.project.editing.modify(() => restored.project.primaryAudioBusBox.label.setValue(label))
+        expect(restored.hasUnsavedChanges()).toBe(false)
+        restored.project.editing.undo()
+        expect(restored.hasUnsavedChanges()).toBe(true)
+    })
+
+    it("tracks real changes on a new project even after a development refresh", () => {
+        const profile = createProfile(false)
+        profile.updateMetaData("name", "Edited")
+        const restored = new ProjectProfile(profile.uuid, profile.project.copy(), ProjectMeta.copy(profile.meta),
+            profile.cover, false, Option.None, true)
+        restored.restoreDraftBaseline(profile.draftBaseline().unwrap("new project baseline"))
+        expect(restored.hasUnsavedChanges()).toBe(true)
+        restored.updateMetaData("name", "Song")
+        restored.project.editing.modify(() => restored.project.userInterfaceBoxes[0].mixerMidiEffectsCollapsed.setValue(true))
+        expect(restored.hasUnsavedChanges()).toBe(false)
+    })
+
     it("autosaves idle edits only after the project has a first save", async () => {
         const now = vi.spyOn(performance, "now").mockReturnValue(0)
         const profile = createProfile(false)

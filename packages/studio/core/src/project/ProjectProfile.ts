@@ -1,8 +1,11 @@
 import {
     asInstanceOf,
     Arrays,
+    ByteArrayInput,
+    ByteArrayOutput,
     Errors,
     EmptyExec,
+    isDefined,
     isNull,
     Notifier,
     Observer,
@@ -42,8 +45,8 @@ export class ProjectProfile {
     #restoredDraft: boolean
     #hasUnsavedDraft: boolean
     #revision = 0
-    #coverRevision = 0
-    #savedCoverRevision = 0
+    #savedCover: Option<ArrayBuffer>
+    #savedCoverId: string
     #savedRadioToken: ProjectMeta["radioToken"]
     #editorRevision = 0
     #savedEditorRevision = 0
@@ -62,6 +65,7 @@ export class ProjectProfile {
         this.#project = project
         this.#meta = meta
         this.#cover = cover
+        this.#savedCover = cover
         this.#saved = hasBeenSaved
         this.#lastSavedModified = draftSavedModified.unwrapOrElse(meta.modified)
         this.#restoredDraft = draftSavedModified.nonEmpty()
@@ -77,6 +81,7 @@ export class ProjectProfile {
         } else {
             this.#metaBox = this.#createMetaBox()
         }
+        this.#savedCoverId = this.coverId
         this.#content = new ProjectContentChanges(project.boxGraph)
         project.own(project.boxGraph.subscribeToAllUpdates({onUpdate: update => {
             if (!this.#content.record(update) && !this.#applyingLocal) {this.#editorRevision++}
@@ -177,7 +182,8 @@ export class ProjectProfile {
 
     async #writeSnapshot(): Promise<void> {
         const content = this.#content.snapshot()
-        const cover = this.#coverRevision
+        const cover = this.#cover
+        const coverId = this.coverId
         const radioToken = this.meta.radioToken
         const modified = this.meta.modified
         await ProjectProfile.#writeFiles(this)
@@ -185,7 +191,8 @@ export class ProjectProfile {
         this.#lastSavedModified = modified
         this.#restoredDraft = false
         this.#hasUnsavedDraft = false
-        this.#savedCoverRevision = cover
+        this.#savedCover = cover
+        this.#savedCoverId = coverId
         this.#savedRadioToken = radioToken
         this.#savedEditorRevision = -1
         if (!this.hasUnsavedChanges()) {this.#project.editing.markSaved()}
@@ -228,8 +235,45 @@ export class ProjectProfile {
     }
 
     saved(): boolean {return this.#saved}
+
+    draftBaseline(): Option<Uint8Array> {
+        if (this.#hasUnsavedDraft) {return Option.None}
+        const output = ByteArrayOutput.create()
+        output.writeString(this.#savedCoverId)
+        output.writeBoolean(isDefined(this.#savedRadioToken))
+        if (isDefined(this.#savedRadioToken)) {output.writeString(this.#savedRadioToken)}
+        const changedCover = !this.#sameCover(this.#cover, this.#savedCover)
+        output.writeBoolean(changedCover)
+        if (changedCover) {
+            output.writeInt(this.#savedCover.mapOr(bytes => bytes.byteLength, -1))
+            this.#savedCover.ifSome(bytes => output.writeBytes(new Int8Array(bytes)))
+        }
+        this.#content.writeBaseline(output)
+        return Option.wrap(new Uint8Array(output.toArrayBuffer()))
+    }
+
+    restoreDraftBaseline(bytes: Uint8Array): void {
+        const input = new ByteArrayInput(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+        const coverId = input.readString()
+        const token = input.readBoolean() ? input.readString() : undefined
+        const readCover = (): Option<ArrayBuffer> => {
+            const length = input.readInt()
+            if (length === -1) {return Option.None}
+            if (length < 0 || !input.available(length)) {throw new Error("Invalid draft cover length")}
+            const cover = new ArrayBuffer(length)
+            input.readBytes(new Int8Array(cover))
+            return Option.wrap(cover)
+        }
+        const cover = input.readBoolean() ? readCover() : this.#cover
+        this.#content.restoreBaseline(input)
+        this.#savedCoverId = coverId
+        this.#savedRadioToken = token
+        this.#savedCover = cover
+        this.#hasUnsavedDraft = false
+    }
+
     hasUnsavedChanges(): boolean {
-        return this.#content.hasChanges() || this.#hasUnsavedDraft || this.#coverRevision !== this.#savedCoverRevision
+        return this.#content.hasChanges() || this.#hasUnsavedDraft || !this.#sameCover(this.#cover, this.#savedCover)
             || this.meta.radioToken !== this.#savedRadioToken
     }
 
@@ -246,23 +290,27 @@ export class ProjectProfile {
         return this.#coverIdUpdated.subscribe(observer)
     }
 
+    #sameCover(left: Option<ArrayBuffer>, right: Option<ArrayBuffer>): boolean {
+        const first = left.unwrapOrNull()
+        const second = right.unwrapOrNull()
+        return first === second || !isNull(first) && !isNull(second)
+            && Arrays.equals(new Uint8Array(first), new Uint8Array(second))
+    }
+
     updateCover(cover: Option<ArrayBuffer>): void {
-        const next = cover.unwrapOrNull()
-        const previous = this.#cover.unwrapOrNull()
-        if (next === previous || !isNull(next) && !isNull(previous)
-            && Arrays.equals(new Uint8Array(next), new Uint8Array(previous))) {return}
-        this.#cover = isNull(next) ? Option.None : Option.wrap(next)
-        this.#coverRevision++
-        const coverId = isNull(next) ? "" : UUID.toString(UUID.generate())
+        if (this.#sameCover(cover, this.#cover)) {return}
+        const restored = this.#sameCover(cover, this.#savedCover)
+        this.#cover = restored ? this.#savedCover : cover
+        const coverId = restored ? this.#savedCoverId : cover.isEmpty() ? "" : UUID.toString(UUID.generate())
         this.#runLocal(() => this.#metaBox.coverId.setValue(coverId))
         this.#coverUpdated.notify(this.#cover)
     }
 
     /** Stores cover bytes fetched over P2P for the current cover-id (does not change the shared id). */
     setFetchedCover(cover: ArrayBuffer): void {
+        if (this.#sameCover(Option.wrap(cover), this.#cover)) {return}
         this.#cover = Option.wrap(cover)
         this.#recordEdit()
-        this.#coverRevision++
         this.#coverUpdated.notify(this.#cover)
     }
 

@@ -21,6 +21,17 @@ const documentOf = (channels: ReadonlyArray<ReadonlyArray<number>>): SampleDocum
 const values = (document: SampleDocument, channel: number = 0): Array<number> => Array.from(document.audio.frames[channel])
 
 describe("SampleDocument", () => {
+    test("compares sample content across no-ops and manual reversions", () => {
+        const document = documentOf([[1, 2], [3, 4]])
+        document.replace(0, 1, create([[1], [3]]), {from: 0, to: 1})
+        expect(document.hasUnsavedChanges).toBe(false)
+        document.replace(0, 1, create([[1], [9]]), {from: 0, to: 1})
+        expect(document.hasUnsavedChanges).toBe(true)
+        document.replace(0, 1, create([[1], [3]]), {from: 0, to: 0})
+        expect(document.hasUnsavedChanges).toBe(false)
+        document.undo()
+        expect(document.hasUnsavedChanges).toBe(true)
+    })
     test("select orders and clamps", () => {
         const document = documentOf([[1, 2, 3, 4]])
         document.select(3, 1)
