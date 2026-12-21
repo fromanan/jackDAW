@@ -1,9 +1,9 @@
 # Experimental: the Jackdaw (openDAW Studio) dev server, as run-server.bat runs it.
-# The checkout is mounted read-only and synced into a Docker volume, where the
-# container installs, builds and serves its own Linux copy.
+# Only the builder reads the checkout. Tests run in disposable copies.
 #
 #   docker compose up -d --build            start (or update after the image changes)
-#   docker compose exec jackdaw rebuild     sync, rebuild the dependencies and restart Vite
+#   docker compose exec builder rebuild     sync, build and publish a release
+#   docker compose run --rm -T tests        exercise the offline recovery tests
 #   docker compose exec jackdaw jackdaw-status
 #   docker compose logs -f
 #   docker compose down                     stop (keeps the volume)
@@ -11,7 +11,7 @@ name: jackdaw
 
 services:
   jackdaw:
-    build: .
+    entrypoint: ["node", "/app/runtime.mjs"]
     image: jackdaw/studio-dev:dev
     init: true
     restart: unless-stopped
@@ -19,7 +19,25 @@ services:
     ports:
       # Same origin as run-server.bat, so the browser keeps its projects and settings.
       - "127.0.0.1:${JACKDAW_HOST_PORT:-8082}:8082"
+    volumes:
+      - jackdaw-work:/work
+    tmpfs:
+      - /work/src:ro
+      - /work/mirror:ro
+      - /work/crates:ro
+
+  builder:
+    build: .
+    image: jackdaw/studio-dev:dev
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    cpus: 2
+    mem_limit: 6g
+    healthcheck:
+      disable: true
     environment:
+      JACKDAW_ROLE: builder
       JACKDAW_SYNC_SECONDS: ${JACKDAW_SYNC_SECONDS:-2}
     volumes:
       - type: bind
@@ -27,6 +45,23 @@ services:
         target: /checkout
         read_only: true
       - jackdaw-work:/work
+
+  tests:
+    profiles: ["tests"]
+    image: jackdaw/studio-dev:dev
+    init: true
+    cpus: 2
+    mem_limit: 4g
+    healthcheck:
+      disable: true
+    entrypoint: ["/bin/sh", "/app/test.sh"]
+    volumes:
+      - type: volume
+        source: jackdaw-work
+        target: /source
+        read_only: true
+        volume:
+          subpath: src
 
 volumes:
   jackdaw-work:
