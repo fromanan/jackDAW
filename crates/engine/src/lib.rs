@@ -1649,6 +1649,27 @@ fn sample_offset(position: f64, block: &Block, sample_rate: f32) -> usize {
     engine_env::block::frame_of(block, position, sample_rate)
 }
 
+#[derive(Debug, PartialEq)]
+struct PendingSeek {
+    position: f64,
+    remaining: usize,
+}
+
+#[cfg(any(test, target_family = "wasm"))]
+impl PendingSeek {
+    fn new(position: f64, sample_rate: f32) -> Self {
+        Self {position, remaining: (sample_rate * 30.0) as usize}
+    }
+
+    fn poll(&mut self, ready: bool) -> core::task::Poll<Result<f64, ()>> {
+        use core::task::Poll;
+        if ready {return Poll::Ready(Ok(self.position));}
+        if self.remaining == 0 {return Poll::Ready(Err(()));}
+        self.remaining = self.remaining.saturating_sub(engine_env::RENDER_QUANTUM);
+        Poll::Pending
+    }
+}
+
 struct Engine {
     graph: BoxGraph,
     registry: Registry,
@@ -1660,7 +1681,7 @@ struct Engine {
     is_recording: bool,
     is_counting_in: bool,
     paused_locate: bool,
-    pending_seek: Option<(f64, usize)>,
+    pending_seek: Option<PendingSeek>,
     // a faded STOP (`stop_faded`): the next quantum fades the mix out, then every plugin resets
     stop_fading: bool,
     recording_start: f64,
@@ -2065,12 +2086,13 @@ impl Engine {
         } else {None};
         self.refresh_tempo_map();
         #[cfg(target_family = "wasm")]
-        if let Some((position, remaining)) = self.pending_seek.take() {
+        if let Some(mut seek) = self.pending_seek.take() {
+            use core::task::Poll;
             if self.transport.is_playing() && !self.is_recording && !self.is_counting_in {
-                if remaining == 0 || self.seek_ready(position) {
-                    self.apply_position(position);
-                } else {
-                    self.pending_seek = Some((position, remaining.saturating_sub(engine_env::RENDER_QUANTUM)));
+                match seek.poll(self.seek_ready(seek.position)) {
+                    Poll::Ready(Ok(position)) => self.apply_position(position),
+                    Poll::Ready(Err(())) => report_error(format_args!("Seek cancelled after waiting 30 seconds for sample pages")),
+                    Poll::Pending => self.pending_seek = Some(seek),
                 }
             }
         }
@@ -2399,7 +2421,7 @@ impl Engine {
             self.pending_seek = None;
             let ready = self.seek_ready(position);
             if !ready && self.transport.is_playing() && !self.is_counting_in {
-                self.pending_seek = Some((position, (self.sample_rate * 0.2) as usize));
+                self.pending_seek = Some(PendingSeek::new(position, self.sample_rate));
                 return;
             }
         }
@@ -4414,6 +4436,21 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 mod tests {
     use super::{compare_lifecycle};
     use engine_env::event::Event;
+
+    #[test]
+    fn slow_seek_waits_for_audio_and_never_forces_a_missing_page() {
+        use core::task::Poll;
+        let mut seek = super::PendingSeek::new(4321.5, 48000.0);
+        for _ in 0..375 {
+            assert_eq!(seek.poll(false), Poll::Pending);
+        }
+        assert_eq!(seek.poll(true), Poll::Ready(Ok(4321.5)));
+        let mut stalled = super::PendingSeek::new(960.0, 44100.0);
+        for _ in 0..1_323_000usize.div_ceil(engine_env::RENDER_QUANTUM) {
+            assert_eq!(stalled.poll(false), Poll::Pending);
+        }
+        assert_eq!(stalled.poll(false), Poll::Ready(Err(())));
+    }
 
     fn note_on(position: f64) -> Event {
         Event::NoteStart {id: 0, position, duration: 240.0, pitch: 60, cent: 0.0, velocity: 0.8}
