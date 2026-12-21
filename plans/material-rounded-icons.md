@@ -15,3 +15,9 @@ Render the remaining 124 symbols at the same five sizes and check the painted bo
 Use Material Rounded paths for waveform, mixing, vinyl, meter, EQ, bus, generator, audio device, cloud, embedded window, pad grid and cable. Reduce instrument drawings, tape reel, dial and wave folding to distinct silhouettes. Reuse the waveform in sample rows. Set menu glyphs to 16px with 3px side margins to avoid fractional sizing at default zoom.
 
 Compare the old and new drawings side by side. Check menu headers, commands and sliders for aligned labels, then verify sample names and waveform icons remain visible together.
+
+## Instrument silhouettes and Fold
+
+Use the generated six-glyph reference to draw native SVG paths for a horizontal fretboard with note positions, acoustic and electric guitars, a drum kit, saxophone and tape reel. Keep the existing BassGuitar identifier for saved projects. Use Material Rounded CloudQueue, CloseFullscreen and Waves for cloud, embedded panels and Fold.
+
+Compare the nine symbols against the previous revision at small sizes. Check for clear guitar cutaways, a visible sound hole, separate toms and cymbals, a curved saxophone bell and three reel openings.
