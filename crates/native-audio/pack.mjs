@@ -27,4 +27,14 @@ const record = (name, spec, register) => register({
 for (const spec of COMPOSITES) {record("composite_register", spec, registerComposite)}
 for (const spec of EFFECT_COMPOSITES) {record("effect_composite_register", spec, registerEffectComposite)}
 writeFileSync(join(target, "manifest.json"), JSON.stringify({devices, composites}))
-console.log("Browser-only devices", devices.filter(device => !device.supported).map(device => device.boxType))
+console.log("Devices excluded from the standalone Wasmtime benchmark", devices.filter(device => !device.supported).map(device => device.boxType))
+const binaries = [{name: "engine", bytes: readFileSync(engine)}, ...DEVICES.map(({boxType, url}) =>
+    ({name: boxType, bytes: readFileSync(new URL(url.slice(1), dist))}))]
+const header = Buffer.from(JSON.stringify({type: "boot", modules: binaries.map(({name, bytes}) => ({name, length: bytes.length}))}))
+const prefix = Buffer.alloc(4)
+prefix.writeUInt32LE(header.length)
+writeFileSync(join(target, "runtime.bin"), Buffer.concat([prefix, header, ...binaries.map(entry => entry.bytes)]))
+const {build} = await import("esbuild")
+const {fileURLToPath} = await import("node:url")
+await build({entryPoints: [fileURLToPath(new URL("runtime.js", import.meta.url))], bundle: true,
+    platform: "browser", format: "iife", outfile: join(target, "runtime.js")})

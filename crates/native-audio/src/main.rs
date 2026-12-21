@@ -1,5 +1,6 @@
 mod bridge;
 mod graph;
+mod plugin_host;
 use cpal::traits::{DeviceTrait, HostTrait};
 use jackdaw_native_audio::{device, host, start_engine, Block, Result, Stats};
 use std::{

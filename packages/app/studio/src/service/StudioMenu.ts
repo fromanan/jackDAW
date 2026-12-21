@@ -9,6 +9,7 @@ import {StudioService} from "@/service/StudioService"
 import {GlobalShortcuts} from "@/ui/shortcuts/GlobalShortcuts"
 import {VideoRenderer} from "@/video/VideoRenderer"
 import {AudioPerformance} from "@/audio/AudioPerformance"
+import {NativeOutput} from "@/audio/NativeOutput"
 import {AudioHealth} from "@/audio/AudioHealth"
 import {audioDiagnosticsItem, createDebugMenu} from "@/service/DebugMenu"
 import {connectRoom} from "@/service/StudioLiveRoomConnect"
@@ -191,6 +192,7 @@ export const populateStudioMenu = (service: StudioService) => {
                         icon: IconSymbol.Folder
                     }).setTriggerProcedure(() => RouteLocation.get().navigateTo("/storage")),
                     MenuItem.default({label: "Audio Performance..."}).setTriggerProcedure(() => AudioPerformance.show(service)),
+                    NativeOutput.menu(service),
                     audioDiagnosticsItem(service),
                     MenuItem.default({label: "Sample Rate"}).setRuntimeChildrenProcedure(menu => {
                         const rates = ["device", "44100", "48000", "96000"]

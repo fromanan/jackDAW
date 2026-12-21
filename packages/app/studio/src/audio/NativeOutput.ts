@@ -1,5 +1,7 @@
 import {isDefined, isNotNull, Nullable, Option, RuntimeNotifier, Terminator} from "@opendaw/lib-std"
-import {MenuItem} from "@opendaw/studio-core"
+import {NativeAssets} from "./NativeAssets"
+import {SampleLoader} from "@opendaw/studio-adapters"
+import {MenuItem, WclapBundles} from "@opendaw/studio-core"
 import type {StudioService} from "@/service/StudioService"
 import {Dialogs} from "@/ui/components/dialogs"
 import {AudioHealth} from "./AudioHealth"
@@ -9,6 +11,7 @@ export namespace NativeOutput {
     type Backend = "WASAPI" | "ASIO"
     type Device = {label: string, rate: number}
     type Stats = {
+        blocks: number, dspNs: number, queueUs: number, samples: number, revisions: number, underruns: number
         type: "stats", position: number, playing: boolean, tempo: number, late: number, intervals: number,
         driverErrors: number, playbackUs: number, timestamps: number, active: number, renderNs: number, callbacks: number
     }
@@ -42,7 +45,7 @@ export namespace NativeOutput {
             }
             const project = profile.unwrap("native project").project
             const node = engine.worklet.unwrap("native transport")
-            const socket = new WebSocket("ws://127.0.0.1:8792/jackdaw/v2")
+            const socket = new WebSocket("ws://127.0.0.1:8792/jackdaw/v3")
             const session = new Terminator()
             state.session = session
             const fail = (message: string) => {
@@ -79,11 +82,14 @@ export namespace NativeOutput {
                     state.details = choices.find(choice => choice.value === index)?.text ?? backend
                     timeout.id = setTimeout(() => fail("Native graph did not start."), 90000)
                     socket.send(JSON.stringify([index, audioContext.sampleRate, AudioHealth.active().ms]))
-                    const snapshot = {sent: false}
+                    const write = NativeAssets.writer(project.boxGraph,
+                        uuid => SampleLoader.frames(project.sampleManager.getOrCreate(uuid)), WclapBundles.fetch,
+                        packet => {
+                            if (state.session !== session) {throw new Error("Native session ended")}
+                            socket.send(packet)
+                        })
                     session.own(NativeProject.observe(project.boxGraph, bytes => {
-                        if (snapshot.sent) {return fail("Project edited. Reconnect to load the new graph.")}
-                        socket.send(bytes)
-                        snapshot.sent = true
+                        void write(bytes).catch(error => fail(String(error)))
                     }))
                     return
                 }
@@ -120,7 +126,9 @@ export namespace NativeOutput {
                 state.details = state.details.split("\n")[0] + "\nDriver estimate " + delay +
                     " · Mean render " + render.toFixed(3) + " ms\nDriver errors " + reply.driverErrors +
                     " · Late callbacks " + reply.late + " · Long intervals " + reply.intervals +
-                    "\nNon-silent blocks " + reply.active + " · Hardware underrun count unavailable"
+                    "\nQueue " + (reply.queueUs / Math.max(1, reply.blocks) / 1000).toFixed(2) + " ms · Underruns " + reply.underruns +
+                    "\nDSP " + (reply.dspNs / Math.max(1, reply.blocks) / 1e6).toFixed(3) + " ms/block · Samples " +
+                    reply.samples + " · Revisions " + reply.revisions + "\nNon-silent blocks " + reply.active + " · Hardware underrun count unavailable"
             }
             socket.onopen = () => socket.send(backend)
             socket.onmessage = event => {

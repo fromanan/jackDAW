@@ -130,6 +130,7 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
         const numberOfChannels = ExportConfiguration.countStems(Option.wrap(exportConfiguration)) * 2
         const budgetMs = (RenderQuantum / context.sampleRate) * 1000
         const reader = SyncStream.reader<EngineState>(EngineStateSchema(), state => {
+            if (isDefined(this.#external)) {return}
             if (state.isPlaying && !this.#isPlaying.getValue()) {
                 this.#overloadStopRequested = false
                 this.#consecutiveOverloadCount = 0
@@ -366,20 +367,44 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
         )
     }
 
+    #external: Nullable<Pick<EngineCommands, "play" | "stop" | "setPosition"> & {release: Procedure<string>}> = null
+
+    externalTransport(commands: Pick<EngineCommands, "play" | "stop" | "setPosition"> & {release: Procedure<string>}) {
+        if (isDefined(this.#external)) {throw new Error("An external transport is already active")}
+        this.sleep()
+        this.#external = commands
+        return {
+            update: (position: number, playing: boolean, tempo: number) => {
+                if (this.#external !== commands) {return}
+                this.#isPlaying.setValue(playing)
+                if (tempo > 0) {this.#bpm.setValue(tempo)}
+                this.#position.setValue(position)
+            },
+            terminate: () => {
+                if (this.#external !== commands) {return}
+                this.#external = null
+                this.#isPlaying.setValue(false)
+                this.#commands.setPosition(this.#position.getValue())
+                this.wake()
+            }
+        }
+    }
     play(): void {
+        if (isDefined(this.#external)) {return this.#external.play()}
         this.#overloadStopRequested = false
         this.wake()
         this.#commands.play()
     }
-    stop(reset: boolean = false): void {this.#commands.stop(reset)}
+    stop(reset: boolean = false): void {(this.#external ?? this.#commands).stop(reset)}
     stopOnOverload(): boolean {
         if (this.#overloadStopRequested || !this.#isPlaying.getValue()) {return false}
         this.#overloadStopRequested = true
         this.stop(false)
         return true
     }
-    setPosition(position: ppqn): void {this.#commands.setPosition(position)}
+    setPosition(position: ppqn): void {(this.#external ?? this.#commands).setPosition(position)}
     prepareRecordingState(countIn: boolean): void {
+        this.#external?.release("Recording requires Browser Audio.")
         this.#recordingGeneration++
         this.#recordingStart.clear()
         this.#commands.prepareRecordingState(countIn, this.#recordingGeneration)
@@ -387,11 +412,12 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
     stopRecording(): void {this.#commands.stopRecording()}
     panic(): void {this.#commands.panic()}
     sleep(): void {
+        this.#external?.stop(true)
         Atomics.store(this.#controlFlags, 0, 1)
         this.#isPlaying.setValue(false)
         this.#commands.stop(true)
     }
-    wake(): void {Atomics.store(this.#controlFlags, 0, 0)}
+    wake(): void {if (isNull(this.#external)) {Atomics.store(this.#controlFlags, 0, 0)}}
     loadClickSound(index: 0 | 1, data: AudioData): void {this.#commands.loadClickSound(index, data)}
     wclapOpenGui(uuid: UUID.Bytes): Promise<WclapGuiInfo> {return this.#commands.wclapOpenGui(uuid)}
     wclapCloseGui(uuid: UUID.Bytes): void {this.#commands.wclapCloseGui(uuid)}
@@ -581,6 +607,7 @@ export class EngineWorklet extends AudioWorkletNode implements Engine {
     }
 
     terminate(): void {
+        this.#external?.release("Project closed.")
         this.#commands.terminate()
         this.#terminator.terminate()
         this.disconnect()
