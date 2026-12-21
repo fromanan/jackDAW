@@ -5,7 +5,7 @@ import {Branding} from "@/Branding"
 if (localStorage.getItem("opendaw-suppress-unload-guard") !== null) {
     window.addEventListener("beforeunload", event => event.stopImmediatePropagation(), {capture: true})
 }
-import {isDefined, Progress, RuntimeNotification, RuntimeNotifier, Terminator, tryCatch, UUID} from "@opendaw/lib-std"
+import {isDefined, Progress, RuntimeNotification, RuntimeNotifier, tryCatch, UUID} from "@opendaw/lib-std"
 import {StudioService} from "@/service/StudioService"
 import {SampleMetaData, SoundfontMetaData} from "@opendaw/studio-adapters"
 import {Dialogs} from "@/ui/components/dialogs.tsx"
@@ -166,21 +166,6 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
         firstWorkspacePaint, audioDevices,
         sampleManager, soundfontManager, chainedSampleProvider, chainedSoundfontProvider, chainedWclapProvider,
         cloudAuthManager, buildInfo)
-    const titleLifecycle = new Terminator()
-    service.projectProfileService.catchupAndSubscribe(optProfile => {
-        titleLifecycle.terminate()
-        if (optProfile.isEmpty()) {
-            document.title = Branding.ProjectTitle
-            return
-        }
-        const profile = optProfile.unwrap("active project")
-        const updateTitle = (): void => {
-            const name = profile.saved() ? profile.meta.name.trim() : ""
-            document.title = `${Branding.ProjectTitle} | ${name || "Untitled"}`
-        }
-        updateTitle()
-        titleLifecycle.own(profile.subscribeMetaData(updateTitle))
-    })
     if (import.meta.env.DEV) {AudioResume.install(service)}
     if (isDefined(context.playbackStats)) {
         new BufferUnderrunDetector(context.playbackStats, service.engine)

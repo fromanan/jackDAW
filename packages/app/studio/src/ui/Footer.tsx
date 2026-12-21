@@ -86,12 +86,11 @@ export const Footer = ({lifecycle, service}: Construct) => {
                                     if (optProfile.nonEmpty()) {
                                         const profile = optProfile.unwrap()
                                         const updateName = (): void => {
-                                            const {name} = profile.meta
+                                            const savedName = profile.saved() ? profile.meta.name.trim() : ""
+                                            const name = savedName || "Untitled"
                                             const dirty = profile.hasUnsavedChanges()
-                                            const suffix = dirty ? " (*)" : ""
-                                            const label = `${name}${suffix}`
-                                            const projectName = profile.saved() ? name.trim() : ""
-                                            const title = `${Branding.ProjectTitle} | ${projectName || "Untitled"}${suffix}`
+                                            const label = dirty ? `${name} (*)` : name
+                                            const title = `${Branding.ProjectTitle} | ${label}`
                                             if (document.title !== title) {document.title = title}
                                             const hint = dirty ? "Unsaved project changes" : ""
                                             if (value.textContent === label && value.title === hint) {return}
@@ -103,6 +102,7 @@ export const Footer = ({lifecycle, service}: Construct) => {
                                         profileLifecycle.ownAll(profile.subscribeMetaData(updateName),
                                             Runtime.scheduleInterval(updateName, 250))
                                     } else {
+                                        document.title = Branding.ProjectTitle
                                         value.textContent = "⏏︎"
                                         value.title = ""
                                         value.removeAttribute("aria-label")
