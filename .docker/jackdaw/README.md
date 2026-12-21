@@ -77,8 +77,10 @@ the package builds. `app/supervisor.mjs` runs as the non-root `node` user:
    successful publish. Recreating the container briefly interrupts connections.
 
 The build log is `/work/control/last-build.log`; the state is
-`/work/control/state.json`. The healthcheck asks Vite for `/` and allows
-30 minutes for the first start.
+`/work/control/state.json`. Every 30 seconds Docker fetches the full Studio
+page through the live proxy on loopback. The localhost Host header selects
+the prepared release and avoids running Vite's development HTML transforms.
+The check allows four seconds for HTTP and 30 minutes for the first start.
 
 Mounts:
 

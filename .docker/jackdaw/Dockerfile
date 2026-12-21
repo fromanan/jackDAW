@@ -55,6 +55,7 @@ WORKDIR /work
 EXPOSE 8082
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30m --retries=3 \
-  CMD curl --fail --silent --show-error --max-time 4 --output /dev/null "http://127.0.0.1:${JACKDAW_PORT}/"
+  CMD exec curl --disable --noproxy '*' --fail --silent --show-error --max-time 4 --output /dev/null \
+      --header "Host: localhost:${JACKDAW_PORT}" "http://127.0.0.1:${JACKDAW_PORT}/"
 
 ENTRYPOINT ["node", "/app/supervisor.mjs"]
