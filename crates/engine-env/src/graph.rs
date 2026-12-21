@@ -20,7 +20,7 @@ impl<V: Ord + Copy> Graph<V> {
     }
 
     pub fn add_vertex(&mut self, vertex: V) {
-        debug_assert!(!self.vertices.contains(&vertex), "Vertex already exists");
+        debug_assert!(!self.predecessors.contains_key(&vertex), "Vertex already exists");
         self.vertices.push(vertex);
         let previous = self.predecessors.insert(vertex, Vec::new());
         debug_assert!(previous.is_none(), "Predecessor already exists");
@@ -36,6 +36,10 @@ impl<V: Ord + Copy> Graph<V> {
 
     pub fn get_predecessors(&self, vertex: V) -> &[V] {
         self.predecessors.get(&vertex).map_or(&[], |list| list.as_slice())
+    }
+
+    pub(crate) fn ordered_keys(&self) -> impl Iterator<Item = V> + '_ {
+        self.predecessors.keys().copied()
     }
 
     pub fn vertices(&self) -> &[V] {

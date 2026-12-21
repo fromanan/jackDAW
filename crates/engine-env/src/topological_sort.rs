@@ -1,11 +1,4 @@
-//! Topological sort over a `Graph` (contract from `lib/dsp/src/graph.ts`: sources before consumers,
-//! feedback loops flagged). ALLOCATION-FREE in `update`: an iterative tri-color depth-first search over
-//! retained buffers, pre-sized via `reserve` at processor-registration time (reconcile), because `update`
-//! runs lazily inside the render callback where the engine must never allocate. Deviation from the TS
-//! transitive-successor algorithm (deliberate): a cycle is detected as a back-edge to a GRAY vertex, so
-//! WHICH vertices get flagged in an already-cyclic graph can differ, but the sorted order for acyclic
-//! graphs (the only shape production allows, `would_cycle` rejects loops up front) is identical, and
-//! `has_loops` agrees. O(V + E) instead of O(V^3).
+// Iterative DFS uses retained buffers and O((V + E) log V) time for ordered lookups.
 
 use alloc::vec::Vec;
 use crate::graph::Graph;
@@ -16,14 +9,14 @@ const BLACK: u8 = 2; // sorted
 
 pub struct TopologicalSort<V: Ord + Copy> {
     sorted: Vec<V>,
-    with_loops: Vec<V>,
+    has_loops: bool,
     states: Vec<(V, u8)>, // sorted by vertex for binary search
-    stack: Vec<(V, usize)> // DFS frames: (vertex, next predecessor index)
+    stack: Vec<(usize, usize)> // DFS frames: (state index, next predecessor index)
 }
 
 impl<V: Ord + Copy> TopologicalSort<V> {
     pub fn new() -> Self {
-        Self {sorted: Vec::new(), with_loops: Vec::new(), states: Vec::new(), stack: Vec::new()}
+        Self {sorted: Vec::new(), has_loops: false, states: Vec::new(), stack: Vec::new()}
     }
 
     /// Pre-size the retained buffers for `vertices` nodes. Called where allocation is allowed (processor
@@ -38,16 +31,15 @@ impl<V: Ord + Copy> TopologicalSort<V> {
     /// once `reserve` covered the vertex count (each vertex enters `stack`/`sorted` exactly once).
     pub fn update(&mut self, graph: &Graph<V>) {
         self.sorted.clear();
-        self.with_loops.clear();
+        self.has_loops = false;
         self.states.clear();
         self.stack.clear();
+        self.states.extend(graph.ordered_keys().map(|vertex| (vertex, WHITE)));
         for &vertex in graph.vertices() {
-            self.states.push((vertex, WHITE));
-        }
-        self.states.sort_unstable_by_key(|entry| entry.0);
-        for &vertex in graph.vertices() {
-            if self.state(vertex) == WHITE {
-                self.dfs(graph, vertex);
+            if let Some(index) = self.index(vertex) {
+                if self.states[index].1 == WHITE {
+                    self.dfs(graph, index);
+                }
             }
         }
     }
@@ -58,55 +50,65 @@ impl<V: Ord + Copy> TopologicalSort<V> {
     }
 
     pub fn has_loops(&self) -> bool {
-        !self.with_loops.is_empty()
+        self.has_loops
     }
 
-    // Iterative depth-first search, predecessors first: a WHITE predecessor is descended into, a GRAY one
-    // is a back-edge (feedback loop, flagged and skipped), a BLACK one is already sorted. A vertex is
-    // pushed to `sorted` when all its predecessors are done (post-order), matching the recursive TS visit.
-    fn dfs(&mut self, graph: &Graph<V>, root: V) {
-        self.set_state(root, GRAY);
+    fn index(&self, vertex: V) -> Option<usize> {
+        self.states.binary_search_by_key(&vertex, |entry| entry.0).ok()
+    }
+
+    fn dfs(&mut self, graph: &Graph<V>, root: usize) {
+        self.states[root].1 = GRAY;
         self.stack.push((root, 0));
-        while let Some(&(vertex, index)) = self.stack.last() {
-            let predecessors = graph.get_predecessors(vertex);
-            if index < predecessors.len() {
-                self.stack.last_mut().expect("frame").1 += 1;
-                let predecessor = predecessors[index];
-                match self.state(predecessor) {
+        while let Some((index, next)) = self.stack.last_mut() {
+            let vertex = self.states[*index].0;
+            if let Some(&source) = graph.get_predecessors(vertex).get(*next) {
+                *next += 1;
+                let Some(predecessor) = self.index(source) else {continue};
+                match self.states[predecessor].1 {
                     WHITE => {
-                        self.set_state(predecessor, GRAY);
+                        self.states[predecessor].1 = GRAY;
                         self.stack.push((predecessor, 0));
                     }
-                    GRAY => {
-                        self.flag_loop(vertex);
-                        self.flag_loop(predecessor);
-                    }
+                    GRAY => self.has_loops = true,
                     _ => {}
                 }
             } else {
+                self.states[*index].1 = BLACK;
                 self.stack.pop();
-                self.set_state(vertex, BLACK);
                 self.sorted.push(vertex);
             }
         }
     }
+}
 
-    fn state(&self, vertex: V) -> u8 {
-        self.states.binary_search_by(|entry| entry.0.cmp(&vertex)).map_or(WHITE, |index| self.states[index].1)
-    }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    fn set_state(&mut self, vertex: V, state: u8) {
-        if let Ok(index) = self.states.binary_search_by(|entry| entry.0.cmp(&vertex)) {
-            self.states[index].1 = state;
+    #[test]
+    fn reserved_buffers_cover_deep_cycles_and_repeated_updates() {
+        let mut graph = Graph::new();
+        let mut sort = TopologicalSort::new();
+        let count = 8192;
+        for vertex in (0..count).rev() {
+            graph.add_vertex(vertex);
         }
-    }
-
-    // Loops are exceptional (production rejects them via `would_cycle`), so this rare push growing the
-    // retained buffer is acceptable.
-    fn flag_loop(&mut self, vertex: V) {
-        if !self.with_loops.contains(&vertex) {
-            self.with_loops.push(vertex);
+        for vertex in 1..count {
+            graph.add_edge(vertex - 1, vertex);
         }
+        sort.reserve(count);
+        let capacities = |sort: &TopologicalSort<usize>| (sort.sorted.capacity(), sort.states.capacity(), sort.stack.capacity());
+        let reserved = capacities(&sort);
+        graph.add_edge(count - 1, 0);
+        sort.update(&graph);
+        assert!(sort.has_loops());
+        assert_eq!(capacities(&sort), reserved);
+        graph.remove_edge(count - 1, 0);
+        sort.update(&graph);
+        assert!(!sort.has_loops());
+        assert!(sort.sorted().iter().copied().eq(0..count));
+        assert_eq!(capacities(&sort), reserved);
     }
 }
 

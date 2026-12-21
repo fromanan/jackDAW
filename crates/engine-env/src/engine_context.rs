@@ -186,7 +186,7 @@ impl EngineContext {
     /// Whether a node is still a registered vertex — checked before `remove_edge`, which panics on a missing
     /// TARGET vertex (a torn-down bus's sum node whose incoming edges vanished with it).
     pub fn has_node(&self, id: NodeId) -> bool {
-        self.graph.vertices().contains(&id)
+        self.processors.contains_key(&id)
     }
 
     /// Whether adding the edge `source -> target` would close a cycle: true iff `target` is already a
@@ -194,6 +194,7 @@ impl EngineContext {
     /// make `target` depend on `source`). Used to reject a feedback loop in output / send bus routing up front
     /// (the topological sort silently drops a back-edge; rejecting here is clearer and keeps the graph acyclic).
     pub fn would_cycle(&self, source: NodeId, target: NodeId) -> bool {
+        if source == target {return true;}
         let mut stack = alloc::vec![source];
         let mut seen = alloc::collections::BTreeSet::new();
         while let Some(node) = stack.pop() {
@@ -211,24 +212,36 @@ impl EngineContext {
 
     /// The nodes on every cycle the edge `source -> target` closes, empty when it closes none.
     pub fn feedback_nodes(&self, source: NodeId, target: NodeId) -> BTreeSet<NodeId> {
-        let ancestors = |node: NodeId| {
-            let mut stack = alloc::vec![node];
-            let mut seen = BTreeSet::new();
-            while let Some(current) = stack.pop() {
-                for &predecessor in self.graph.get_predecessors(current) {
-                    if seen.insert(predecessor) {
-                        stack.push(predecessor);
+        let mut upstream = BTreeSet::from([source]);
+        let mut stack = alloc::vec![source];
+        while let Some(node) = stack.pop() {
+            for &predecessor in self.graph.get_predecessors(node) {
+                if upstream.insert(predecessor) {
+                    stack.push(predecessor);
+                }
+            }
+        }
+        if !upstream.contains(&target) {
+            return BTreeSet::new();
+        }
+        let mut successors = BTreeMap::<NodeId, Vec<NodeId>>::new();
+        for node in upstream {
+            for &predecessor in self.graph.get_predecessors(node) {
+                successors.entry(predecessor).or_default().push(node);
+            }
+        }
+        let mut feedback = BTreeSet::from([target]);
+        stack.push(target);
+        while let Some(node) = stack.pop() {
+            if let Some(nodes) = successors.get(&node) {
+                for &next in nodes {
+                    if feedback.insert(next) {
+                        stack.push(next);
                     }
                 }
             }
-            seen
-        };
-        let mut upstream = ancestors(source);
-        if !upstream.contains(&target) && source != target {
-            return BTreeSet::new();
         }
-        upstream.insert(source);
-        upstream.into_iter().filter(|&node| node == target || ancestors(node).contains(&target)).collect()
+        feedback
     }
 
     /// Flag exactly `nodes` as sitting on a feedback loop, telling only the processors whose flag changed.

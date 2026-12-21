@@ -118,3 +118,17 @@ fn a_sidechain_from_downstream_names_exactly_the_nodes_on_its_loop() {
     context.set_feedback(Default::default());
     assert!(!*vocoder_flag.borrow() && !*revamp_flag.borrow(), "an opened loop clears its flags");
 }
+
+#[test]
+fn rejects_self_routing_and_finds_all_feedback_branches() {
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let mut context = EngineContext::new();
+    let [root, left, right, tail, other] = [0, 1, 2, 3, 4].map(|tag| context.register_processor(probe(tag, &log)));
+    assert!(context.would_cycle(root, root));
+    assert_eq!(context.feedback_nodes(root, root), [root].into());
+    for (source, target) in [(root, left), (root, right), (left, tail), (right, tail), (other, tail)] {
+        context.register_edge(source, target);
+    }
+    assert_eq!(context.feedback_nodes(tail, root), [root, left, right, tail].into());
+    assert!(!context.would_cycle(root, tail));
+}

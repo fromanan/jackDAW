@@ -1,0 +1,7 @@
+# Processor scheduling and feedback
+
+Graph edits invalidate the render order. Rebuild that order lazily with three buffers reserved at processor registration. Keep a single cycle flag because consumers only query loop presence. Populate the state table directly from ordered graph keys and store state indices in DFS frames. Registration and predecessor order still determine traversal. Ignore disconnected source IDs left in predecessor lists so they cannot appear in the schedule or grow it beyond the registered count.
+
+The traversal uses O(V) scratch space and O((V + E) log V) time including ordered lookups. During routing, reject direct self-edges and use the existing processor map for membership. Find feedback paths at reconciliation by walking upstream once, reversing those edges, and walking downstream from the target within that subgraph. This replaces one ancestor search per candidate with bounded graph passes at the cost of temporary O(V + E) storage when feedback exists.
+
+Run cargo test --locked --manifest-path crates/Cargo.toml -p engine-env --lib --tests. All 168 tests passed locally. Coverage includes a reversed 8,192-node chain with a cycle then a repair, unchanged capacities of all three reserved buffers, duplicate dangling edges, direct self-routing, and feedback through parallel branches with an unrelated feeder. Capacity checks cover retained vectors only. Live callback timing and WASM allocation tracing remain unmeasured.

@@ -104,3 +104,14 @@ fn disconnected_vertices_all_appear() {
     assert_eq!(sorted, vec![1, 2, 3]);
     assert!(!has_loops);
 }
+
+#[test]
+fn a_removed_source_cannot_enter_the_schedule_via_stale_edges() {
+    let mut graph = Graph::new();
+    graph.add_vertex(8);
+    graph.add_vertex(3);
+    graph.add_edge(3, 8);
+    graph.add_edge(3, 8);
+    graph.remove_vertex(3);
+    assert_eq!(order(&graph), (vec![8], false));
+}

@@ -9,6 +9,7 @@
 //! at `frames_ptr + c * frame_count * 4`. The PCM storage is talc-owned and kept alive in the slot, so the
 //! pointer is stable until the sample is freed (its box removed).
 
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use abi::SampleRef;
 use math::Pcm;
@@ -26,7 +27,6 @@ struct Slot {
     stream: Vec<core::cell::Cell<u32>>,
     storage: Vec<u8>, // planar PCM in `format`; empty until `allocate`
     floats: Vec<f32>, // the float copy of 16 bit frames, built once a reader that needs floats asks
-    floats_wanted: bool,
     format: u32,
     frame_count: u32,
     channel_count: u32,
@@ -71,6 +71,8 @@ struct Entry {
 /// device resolves to `None` via its outdated generation.
 pub struct SampleResource {
     entries: Vec<Entry>,
+    handles: BTreeMap<Uuid, u32>,
+    conversions: Vec<u32>, // descending indices so the lowest slot is processed first
     free_indices: Vec<u32>, // freed slot indices awaiting reuse
     pending: Vec<u32>, // handles in `Requested` state, awaiting a load request to the host
     float_budget: usize // values turned into floats per render block, `usize::MAX` for all at once
@@ -87,7 +89,7 @@ pub const FLOAT_BUDGET: usize = 1 << 15;
 fn convert(slot: &mut Slot, budget: usize) -> usize {
     let total = slot.frame_count as usize * slot.channel_count as usize;
     let done = slot.floats.len();
-    if !slot.floats_wanted || done >= total || slot.floats.capacity() < total {
+    if done >= total || slot.floats.capacity() < total {
         return 0;
     }
     let count = budget.min(total - done);
@@ -98,7 +100,8 @@ fn convert(slot: &mut Slot, budget: usize) -> usize {
 
 impl SampleResource {
     pub const fn new() -> Self {
-        Self {entries: Vec::new(), free_indices: Vec::new(), pending: Vec::new(), float_budget: FLOAT_BUDGET}
+        Self {entries: Vec::new(), handles: BTreeMap::new(), conversions: Vec::new(),
+            free_indices: Vec::new(), pending: Vec::new(), float_budget: FLOAT_BUDGET}
     }
 
     /// An offline render passes `usize::MAX`: it has no quantum to keep and must not start without its samples.
@@ -119,24 +122,34 @@ impl SampleResource {
         }
         let total = slot.frame_count as usize * slot.channel_count as usize;
         if slot.format == abi::SAMPLE_FORMAT_I16 {
-            slot.floats_wanted = true;
             if slot.floats.capacity() < total {
-                let _ = slot.floats.try_reserve_exact(total - slot.floats.len());
-            }
-            if at_once {
-                convert(slot, usize::MAX);
+                slot.floats.try_reserve_exact(total - slot.floats.len()).ok()?;
             }
             if slot.floats.len() < total {
-                return None;
+                let (index, _) = decode_handle(handle);
+                if !at_once {
+                    if let Err(position) = self.conversions.binary_search_by(|active| index.cmp(active)) {
+                        self.conversions.insert(position, index);
+                    }
+                    return None;
+                }
+                convert(slot, usize::MAX);
+                let sample = Self::float_ref(slot);
+                self.cancel_conversion(index);
+                return Some(sample);
             }
         }
-        Some(SampleRef {
+        Some(Self::float_ref(slot))
+    }
+
+    fn float_ref(slot: &Slot) -> SampleRef {
+        SampleRef {
             frames_ptr: if slot.format == abi::SAMPLE_FORMAT_I16 {slot.floats.as_ptr()} else {slot.storage.as_ptr() as *const f32} as u32,
             frame_count: slot.frame_count,
             channel_count: slot.channel_count,
             sample_rate: slot.sample_rate,
             format: abi::SAMPLE_FORMAT_F32
-        })
+        }
     }
 
     // native pointers do not fit the u32 a handle's frames are addressed by, so tests reach the buffers here
@@ -149,13 +162,21 @@ impl SampleResource {
     /// Advances the float copies readers asked for, by the budget of one render block in total.
     pub fn convert_floats(&mut self) {
         let mut budget = self.float_budget;
-        for entry in self.entries.iter_mut() {
-            if budget == 0 {
+        while budget > 0 {
+            let Some(&index) = self.conversions.last() else {break};
+            let slot = self.entries[index as usize].slot.as_mut().expect("active conversion");
+            budget -= convert(slot, budget);
+            if slot.floats.len() == slot.frame_count as usize * slot.channel_count as usize {
+                self.conversions.pop();
+            } else {
                 break;
             }
-            if let Some(slot) = entry.slot.as_mut() {
-                budget -= convert(slot, budget);
-            }
+        }
+    }
+
+    fn cancel_conversion(&mut self, index: u32) {
+        if let Ok(position) = self.conversions.binary_search_by(|active| index.cmp(active)) {
+            self.conversions.remove(position);
         }
     }
 
@@ -165,7 +186,7 @@ impl SampleResource {
         if let Some(handle) = self.handle_of(uuid) {
             return handle;
         }
-        let slot = Slot {uuid, stream: Vec::new(), storage: Vec::new(), floats: Vec::new(), floats_wanted: false, format: abi::SAMPLE_FORMAT_F32, frame_count: 0, channel_count: 0, sample_rate: 0.0, state: State::Requested};
+        let slot = Slot {uuid, stream: Vec::new(), storage: Vec::new(), floats: Vec::new(), format: abi::SAMPLE_FORMAT_F32, frame_count: 0, channel_count: 0, sample_rate: 0.0, state: State::Requested};
         let index = match self.free_indices.pop() {
             Some(index) => {
                 self.entries[index as usize].slot = Some(slot);
@@ -175,18 +196,18 @@ impl SampleResource {
                 let index = self.entries.len() as u32;
                 debug_assert!(index <= HANDLE_INDEX_MASK, "sample slot index space exhausted");
                 self.entries.push(Entry {generation: 0, slot: Some(slot)});
+                self.conversions.reserve(self.entries.len() - self.conversions.len());
                 index
             }
         };
         let handle = encode_handle(index, self.entries[index as usize].generation);
+        self.handles.insert(uuid, handle);
         self.pending.push(handle);
         handle
     }
 
     fn handle_of(&self, uuid: Uuid) -> Option<u32> {
-        self.entries.iter().enumerate().find_map(|(index, entry)|
-            entry.slot.as_ref().filter(|slot| slot.uuid == uuid)
-                .map(|_| encode_handle(index as u32, entry.generation)))
+        self.handles.get(&uuid).copied()
     }
 
     // Resolve a handle to its live slot: the entry must exist AND carry the handle's generation.
@@ -341,14 +362,15 @@ impl SampleResource {
     /// Diagnostic slot-table sizes for leak probes: (table entries, live slots). The table must not grow
     /// across box delete/recreate cycles (freed indices are recycled).
     pub fn debug_counts(&self) -> (u32, u32) {
-        (self.entries.len() as u32, self.entries.iter().filter(|entry| entry.slot.is_some()).count() as u32)
+        (self.entries.len() as u32, self.handles.len() as u32)
     }
 
     /// Free the sample for `uuid` (its box was removed): drop the slot's storage, bump the generation (so
     /// every handle out there dies), and recycle the index for the next request.
     pub fn free(&mut self, uuid: Uuid) {
-        let Some(handle) = self.handle_of(uuid) else { return };
+        let Some(handle) = self.handles.remove(&uuid) else { return };
         let (index, _) = decode_handle(handle);
+        self.cancel_conversion(index);
         let entry = &mut self.entries[index as usize];
         entry.slot = None;
         entry.generation = (entry.generation + 1) & HANDLE_GENERATION_MASK;
@@ -546,6 +568,38 @@ mod tests {
         assert!(resource.resolve_floats(second).is_none(), "the second got only what was left");
         resource.convert_floats();
         assert!(resource.resolve_floats(second).is_some());
+    }
+
+    #[test]
+    fn conversion_queue_preserves_slot_order_and_drops_recycled_generations() {
+        let mut resource = SampleResource::new();
+        resource.set_float_budget(2);
+        let first = sixteen_bit(&mut resource, 1, &[1, 2, 3]);
+        let second = sixteen_bit(&mut resource, 2, &[4, 5, 6]);
+        let capacity = resource.conversions.capacity();
+        for handle in [second, first, second] {
+            assert!(resource.resolve_floats(handle).is_none());
+        }
+        assert_eq!(resource.conversions.len(), 2);
+        resource.convert_floats();
+        assert_eq!(floats_of(&mut resource, first).len(), 2);
+        assert!(floats_of(&mut resource, second).is_empty());
+        resource.free(uuid(1));
+        resource.free(uuid(1));
+        assert!(resource.resolve_uuid(uuid(1)).is_none());
+        let replacement = sixteen_bit(&mut resource, 3, &[7]);
+        assert_ne!(first, replacement);
+        assert_eq!(resource.request(uuid(3)), replacement);
+        assert!(resource.resolve_floats(first).is_none());
+        resource.convert_floats();
+        assert_eq!(floats_of(&mut resource, second).len(), 2);
+        assert!(floats_of(&mut resource, replacement).is_empty());
+        resource.set_float_budget(usize::MAX);
+        assert!(resource.resolve_floats(second).is_some());
+        assert!(resource.conversions.is_empty());
+        resource.convert_floats();
+        assert_eq!(resource.conversions.capacity(), capacity);
+        assert_eq!(resource.debug_counts(), (2, 2));
     }
 
     #[test]
