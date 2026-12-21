@@ -1,6 +1,18 @@
 # Jackdaw startup and connection audit
 
-Run the local Studio development server normally for page, startup, event stream, interrupted response, HTTP error and slow response logs. Set `$env:JACKDAW_VERBOSE = "1"` in PowerShell before launching the server for all requests and TCP connections. Unset it with `Remove-Item Env:JACKDAW_VERBOSE` before the next launch. Read the server console or Docker Compose logs and the browser console. No log files are created by the plugin.
+The Studio Vite development server logs requests and TCP connections by default. Set `$env:JACKDAW_VERBOSE = "0"` before launching to limit logging to startup, page loads, browser events, event streams, disconnects, errors and slow responses. Remove that override to restore verbose logging.
+
+## Reviewing a failed boot
+
+On Windows open `%LOCALAPPDATA%\Jackdaw\logs`. Other local systems use `~/Jackdaw/logs`. The Docker supervisor's blue and green servers use separate directories in the persistent volume under `/work/control/logs/blue` and `/work/control/logs/green`. The startup line prints the directory. Set `JACKDAW_LOG_DIR` in the server environment to override it. Give simultaneous servers separate directories.
+
+Read `client.log` for browser startup events received by Vite. Match the run UUID and page number to the document request in `server.log`. Both files use US Eastern timestamps. Check `.1` for the previous file through `.4` for the oldest retained backup. Each channel rotates independently before an append batch would exceed 5 MiB. Restarts retain the existing files. On disk errors the console warns and Studio continues. An abrupt process exit can lose queued records.
+
+These files contain structured diagnostics. Raw browser exceptions and Vite error text stay in their respective consoles. A failure before Vite configures the plugin requires the launcher's output. For Docker also check the supervisor logs.
+
+## Environments
+
+Studio BuildInfo supports development and production. The normal local and Docker dev commands use Vite development. Bundled preview uses a production build. CI can deploy a release build to dev or main. There is no separate staging or QA runtime profile. Deployment targets do not enable the development logging plugin.
 
 ## Reading a failure
 
@@ -17,6 +29,6 @@ Match the browser page number to the server document request in the same server 
 
 ## Acceptance
 
-Run the Studio Vitest suite. The integration test serves real HTML on loopback, executes the injected listener with a simulated module error, checks the correlated POST, and rejects cross-site and malformed events. For manual diagnosis, enable Preserve log, reload once and look for start, module and ready. Block the main module in browser developer tools and reload to see script. Remove the block after testing.
+Run the Studio Vitest suite. The integration test serves real HTML on loopback, executes the injected listener with a simulated module error, checks both log files, and rejects cross-site and malformed events. The rotation test reopens both writers repeatedly and checks archive contents and retention. For manual diagnosis, enable Preserve log, reload once and look for start, module and ready. Block the main module in browser developer tools and reload to see script. Remove the block after testing.
 
 Reports are best effort and deduplicated per event per page. The receiver accepts only fixed event and error names and numeric fields. Browser messages, stacks, URLs and credentials are excluded from reports. A stopped server cannot receive a beacon. Browser output remains useful in that case.

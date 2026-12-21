@@ -1,6 +1,10 @@
 import {AsyncLocalStorage} from "node:async_hooks"
+import {errorMonitor} from "node:events"
 import {readFileSync} from "node:fs"
-import {basename, join} from "node:path"
+import {basename, dirname, join} from "node:path"
+import {homedir} from "node:os"
+import {randomUUID} from "node:crypto"
+import {RotatingLog} from "./RotatingLog"
 import {stripVTControlCharacters} from "node:util"
 import {createLogger, type Logger, type Plugin} from "vite"
 
@@ -9,13 +13,31 @@ export namespace DevServerDiagnostics {
     const requestLabel = ({id, method, path, started}: RequestInfo): string =>
         `request #${id} ${method} ${path} after ${(performance.now() - started).toFixed(1)} ms`
 
-    export const create = (): {logger: Logger, plugin: Plugin} => {
+    const logDirectory = (): string => {
+        const lease = process.env.JACKDAW_PLAYBACK_LEASE
+        if (lease) {return join(dirname(lease), "logs", basename(join(process.cwd(), "../../..")))}
+        return join(process.env.LOCALAPPDATA || homedir(), "Jackdaw", "logs")
+    }
+
+    export const create = () => {
         const requests = new AsyncLocalStorage<RequestInfo>()
         const base = createLogger()
         const state = {nextId: 0, nextSocket: 0, client: ""}
-        const verbose = process.env.JACKDAW_VERBOSE === "1"
+        const verbose = process.env.JACKDAW_VERBOSE !== "0"
+        const directory = process.env.JACKDAW_LOG_DIR || logDirectory()
+        const files = {server: new RotatingLog(directory, "server"), client: new RotatingLog(directory, "client")}
+        const run = randomUUID()
+        const clock = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit",
+            minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3, timeZoneName: "short", hourCycle: "h23"
+        })
+        const record = (channel: keyof typeof files, message: string) =>
+            files[channel].write(`[${clock.format(Date.now())}] [${run}] ${message}`)
         const sockets = new WeakMap<object, number>()
-        const trace = (message: string) => base.info(`[Jackdaw ${process.pid}] ${message}`, {timestamp: true})
+        const trace = (message: string, channel: keyof typeof files = "server") => {
+            record(channel, message)
+            base.info(`[Jackdaw ${process.pid}] ${message}`, {timestamp: true})
+        }
         const logger: Logger = {
             ...base,
             info(message, options) {
@@ -27,6 +49,9 @@ export namespace DevServerDiagnostics {
                 if (request) {request.reported = true}
                 const context = request ? requestLabel(request) : "server background task"
                 const error = options?.error
+                const kind = error?.name?.match(/^[a-zA-Z]{1,48}$/)?.[0] ?? "Error"
+                const code = stripVTControlCharacters(message).match(/\bE(?:ADDRINUSE|ACCES|NOENT|CONNRESET|CONNREFUSED|TIMEDOUT)\b/)?.[0]
+                record("server", `error ${code ?? kind} ${request ? "request #" + request.id : "background"}`)
                 const details = error?.stack && !message.includes(error.stack) ? `\n${error.stack}` : ""
                 const cause = error?.cause
                 const causeDetails = cause instanceof Error ? `\nCaused by: ${cause.stack ?? cause.message}` : ""
@@ -35,6 +60,7 @@ export namespace DevServerDiagnostics {
         }
         return {
             logger,
+            drain: () => Promise.all([files.server.drain(), files.client.drain()]),
             plugin: {
                 name: "opendaw-dev-diagnostics",
                 transformIndexHtml: {
@@ -46,6 +72,9 @@ export namespace DevServerDiagnostics {
                     }
                 },
                 configureServer(server) {
+                    trace(`starting verbose=${verbose} logs=${directory}`)
+                    server.httpServer?.on(errorMonitor, (error: NodeJS.ErrnoException) =>
+                        trace(`server error ${error.code ?? error.name}`))
                     state.client = readFileSync(join(server.config.root, "dev/BootDiagnostics.js"), "utf8")
                     server.httpServer?.once("listening", () => trace(`listening verbose=${verbose}`))
                     server.httpServer?.once("close", () => trace("server closed"))
@@ -80,7 +109,7 @@ export namespace DevServerDiagnostics {
                                 return
                             }
                             const [, page, event, elapsed, kind] = match
-                            trace(`client page #${page} ${event} +${elapsed}ms ${kind}`)
+                            trace(`client page #${page} ${event} +${elapsed}ms ${kind}`, "client")
                             response.writeHead(204).end()
                             return
                         }
@@ -107,7 +136,7 @@ export namespace DevServerDiagnostics {
                         requests.run(context, next)
                     })
                 }
-            }
+            } satisfies Plugin
         }
     }
 }
