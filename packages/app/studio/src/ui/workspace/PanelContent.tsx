@@ -1,7 +1,8 @@
 import css from "./PanelContent.sass?inline"
 import type {PanelContentFactory} from "@/ui/workspace/PanelContents.tsx"
 import {createElement, DomElement, JsxValue, replaceChildren} from "@opendaw/lib-jsx"
-import {assert, isDefined, Lifecycle, Option, Terminable, Terminator, UUID, VitalSigns} from "@opendaw/lib-std"
+import {DevView} from "@/service/DevView"
+import {Exec, Provider, assert, isDefined, Lifecycle, Option, Terminable, Terminator, UUID, VitalSigns} from "@opendaw/lib-std"
 import {PanelType} from "@/ui/workspace/PanelType.ts"
 import {PanelState} from "@/ui/workspace/PanelState.ts"
 import {Surface} from "../surface/Surface"
@@ -196,15 +197,35 @@ export class PanelContent {
 
     #closePopout(): void {Surface.getById(this.#id).ifSome(surface => surface.close())}
 
-    refresh(): void {
-        this.#mounted.ifSome(container => {
+    async prepare(factory: PanelContentFactory, scope: Terminator, valid: Provider<boolean>): Promise<Exec> {
+        const mounted = this.#mounted
+        if (mounted.isEmpty()) {return () => {}}
+        const container = mounted.unwrap()
+        const owner = container.ownerDocument.defaultView ?? window
+        const lifecycle = scope.own(new Terminator())
+        const content = factory.create(lifecycle, this.#panelType)
+        const render = typeof content === "function" ? await content() : content
+        if (!valid() || mounted !== this.#mounted || !DevView.idle(owner)) {throw new Error("Panel changed during reload")}
+        const value = typeof render === "function" ? render(lifecycle) : render
+        const staged = container.ownerDocument.createElement("div")
+        replaceChildren(staged, value)
+        return () => {
+            if (mounted !== this.#mounted || !DevView.idle(owner)) {throw new Error("Panel is busy")}
+            const restore = DevView.capture(container)
             this.#terminator.terminate()
-            this.#mountContent(container)
-        })
+            this.#mounted = Option.wrap(container)
+            this.#terminator.own(lifecycle)
+            this.#terminator.own({terminate: () => {this.#mounted = Option.None}})
+            container.replaceChildren(...Array.from(staged.childNodes))
+            const anchors = PanelAnchors[this.#panelType]
+            if (isDefined(anchors) && value instanceof Element) {TourAnchors.register(lifecycle, value, ...anchors)}
+            restore(container)
+        }
     }
 
     #mountContent(container: DomElement): void {
         if (import.meta.env.DEV) {
+            DevView.install(container.ownerDocument.defaultView ?? window)
             this.#mounted = Option.wrap(container)
             this.#terminator.own({terminate: () => {this.#mounted = Option.None}})
         }

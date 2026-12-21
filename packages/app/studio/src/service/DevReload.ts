@@ -4,6 +4,7 @@ import {Project, ProjectEditorState, ProjectMeta, ProjectMigration, ProjectPaths
 import {Dialogs} from "@/ui/components/dialogs"
 import type {StudioService} from "@/service/StudioService"
 import {DevScopedUpdates} from "./DevScopedUpdates"
+import {DevDiagnostics} from "./DevDiagnostics"
 import {DevHot} from "./DevHot"
 import {DevUpdateProtocol} from "./DevUpdateProtocol"
 
@@ -33,7 +34,7 @@ export namespace DevReload {
                 && result.error.name === "TimeoutError") {return Option.None}
             throw result.error
         }
-        if (result.value.status === 503) {return Option.None}
+        if ([502, 503, 504].includes(result.value.status)) {return Option.None}
         if (!result.value.ok) {throw new Error(`Could not read the development revision (HTTP ${result.value.status})`)}
         return Option.wrap(DevUpdateProtocol.Snapshot.parse(await result.value.json()))
     }
@@ -162,6 +163,10 @@ export namespace DevReload {
         let refreshRequested = false
         let refreshVerified = false
         const automated = {pending: false}
+        const stream = {connected: false, next: 0}
+        const active = (): boolean => service.engine.isPlaying.getValue() || service.engine.isRecording.getValue()
+            || service.screenRecorder.recording.getValue() || service.sampleEditor.hasUnsavedChanges
+            || service.engine.isCountingIn?.getValue() || service.engine.transportLocked?.getValue()
         const prompt = {dismissed: false, candidate: "", since: 0}
         const enabled = (): boolean => service.agentConnection.mapOr(connection => connection.automation, false)
         const safe = (): boolean => service.agentConnection.mapOr(connection => connection.automation && connection.idle, false)
@@ -220,7 +225,10 @@ export namespace DevReload {
                     queuePreparation()
                     return
                 }
-                if (automated.pending && !safe()) {
+                if (active() || (automated.pending && !safe())) {
+                    if (!automated.pending) {
+                        RuntimeNotifier.notify({message: "Refresh cancelled because Studio became busy.", icon: "Info"})
+                    }
                     refreshRequested = false
                     refreshVerified = false
                     automated.pending = false
@@ -248,7 +256,11 @@ export namespace DevReload {
             if (service.projectProfileService.getValue().mapOr(profile => profile.hasUnsavedChanges(), false)) {
                 messages.push("Studio will resume with your unsaved project edits.")
             }
-            if (service.sampleEditor.hasUnsavedChanges) {messages.push("Unsaved Sample Editor changes will be lost.")}
+            if (active()) {
+                RuntimeNotifier.notify({message: "Stop playback or recording and save sample edits before refreshing.", icon: "Info"})
+                seenRevision = ""
+                return
+            }
             const confirmation = Dialogs.approve({
                 headline, details,
                 message: messages.join(" "),
@@ -288,9 +300,11 @@ export namespace DevReload {
             queuePreparation()
         }
         const poll = async (): Promise<void> => {
-            const due = performance.now() >= retry.next
+            const due = performance.now() >= Math.max(retry.next, stream.next)
+            if (due) {stream.next = stream.connected ? performance.now() + 15000 : 0}
             const result = due ? await readRevision() : Option.None
             if (due && result.isEmpty()) {
+                DevDiagnostics.state.connection = "Disconnected · retrying"
                 cache.active = true
                 retry.delay = Math.min(retry.delay * 2, MaxRetryInterval)
                 retry.next = performance.now() + retry.delay
@@ -301,20 +315,23 @@ export namespace DevReload {
             queuePreparation()
             if (result.isEmpty()) {return}
             const update = result.unwrap("development revision")
+            DevDiagnostics.state.connection = stream.connected ? "Connected · events" : "Connected · polling"
+            DevDiagnostics.state.revision = update.revision
             if (update.generation === generation) {
                 DevHot.apply(update.hot, Number(revision))
                 await DevScopedUpdates.apply(update.changed, Number(revision))
                 if (update.shared <= Number(revision)) {return}
             }
+            DevDiagnostics.state.refresh = DevUpdateProtocol.describe(update, generation, Number(revision))
             const shared = `${update.generation}:${update.shared}`
             if (shared === seenRevision || confirming || refreshRequested || prompt.dismissed) {return}
+            stream.next = 0
             if (prompt.candidate !== shared) {
                 prompt.candidate = shared
                 prompt.since = performance.now()
                 return
             }
-            if (performance.now() - prompt.since < 2_000 || service.engine.isPlaying.getValue()
-                || service.engine.isRecording.getValue() || service.screenRecorder.recording.getValue()
+            if (performance.now() - prompt.since < 2_000 || active()
                 || service.projectProfileService.getValue().mapOr(profile =>
                     profile.project.isRecording() || profile.project.boxGraph.inTransaction(), false)) {return}
             if (enabled()) {
@@ -362,6 +379,20 @@ export namespace DevReload {
             return true
         }
         actions.request = () => {void confirmRefresh("Refresh Studio?").catch(reportFailure)}
+        if (typeof window.EventSource === "function") {
+            const source = new EventSource(DevUpdateProtocol.EventsRoute)
+            const wake = () => {
+                stream.connected = true
+                stream.next = retry.next = 0
+                check()
+            }
+            source.onopen = source.onmessage = wake
+            source.onerror = () => {
+                stream.connected = false
+                stream.next = 0
+            }
+            window.addEventListener("pagehide", event => {if (!event.persisted) {source.close()}}, {once: true})
+        }
         check()
         window.setInterval(check, CheckInterval)
     }

@@ -51,6 +51,16 @@ it("settles shared changes, waits for playback and respects Keep editing without
     expect(mocks.approve).toHaveBeenCalledOnce()
     DevReload.request()
     expect(mocks.approve).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+    const reload = vi.fn()
+    vi.stubGlobal("location", {reload})
+    mocks.approve.mockImplementationOnce(async () => {
+        transport.playing = true
+        return true
+    })
+    DevReload.request()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(reload).not.toHaveBeenCalled()
 })
 
 it("explains restart and removal without listing changes already loaded in this tab", () => {

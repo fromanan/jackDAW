@@ -47,4 +47,19 @@ it("keeps one messenger and drains writes before switching workers", async () =>
     await failed
     expect(workers[2].terminate).toHaveBeenCalledOnce()
     expect(workers[1].terminate).not.toHaveBeenCalled()
+    const stalled = DevWorker.reload()
+    const timedOut = expect(stalled).rejects.toThrow("drain timed out")
+    workers[3].onmessage(ready)
+    workers[1].onmessage({data: {channel: "opfs", message: {type: "resolve", returnId: 0}}})
+    await vi.advanceTimersByTimeAsync(15100)
+    await timedOut
+    expect(workers[3].terminate).toHaveBeenCalledOnce()
+    expect(workers[1].terminate).not.toHaveBeenCalled()
+    workers[1].onmessage({data: {channel: "opfs", message: {type: "resolve", returnId: 1}}})
+    for (let index = 4; index < 54; index++) {
+        const swap = DevWorker.reload()
+        workers[index].onmessage(ready)
+        await swap
+        expect(workers[index - 1].terminate).toHaveBeenCalledOnce()
+    }
 })

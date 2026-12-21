@@ -17,7 +17,7 @@ import {
     Nullable,
     Observer,
     Option,
-    Provider,
+    Provider, Exec, Procedure,
     RuntimeNotifier,
     RuntimeSignal,
     safeRead,
@@ -150,7 +150,7 @@ export class StudioService implements ProjectEnv {
             chords: StudioPreferences.createMutableObservableValue("timeline", "chords")
         }
     } as const
-    readonly menu = populateStudioMenu(this)
+    menu = populateStudioMenu(this)
     readonly panelLayout = new PanelContents(createPanelFactory(this))
     readonly spotlight = new Spotlight(this)
     readonly samplePlayback: SamplePlayback
@@ -273,6 +273,30 @@ ${String(detail)}`,
     }
 
     panicEngine(): void {this.runIfProject(({engine}) => engine.panic())}
+    #trial: Option<{ready: Exec, fail: Procedure<unknown>}> = Option.None
+
+    async trialEngine(rollback: Exec): Promise<void> {
+        const {promise, resolve, reject} = Promise.withResolvers<void>()
+        const trial = {ready: resolve, fail: reject}
+        this.#trial = Option.wrap(trial)
+        const timeout = window.setTimeout(() => reject(new Error("Engine readiness timed out")), 15000)
+        const profile = this.projectProfileService.getValue().unwrap("engine profile")
+        const started = tryCatch(() => this.restartEngine())
+        if (started.status === "failure") {reject(started.error)}
+        const result = await Promises.tryCatch(promise)
+        clearTimeout(timeout)
+        this.#trial = Option.None
+        if (result.status === "rejected") {
+            rollback()
+            if (this.projectProfileService.getValue().contains(profile) && this.engine.worklet.nonEmpty()
+                && !this.engine.isPlaying.getValue() && !this.engine.isRecording.getValue() && !this.screenRecorder.recording.getValue()
+                && !profile.project.isRecording() && !profile.project.boxGraph.inTransaction()) {
+                this.restartEngine()
+            }
+            throw result.error
+        }
+    }
+
     restartEngine(): void {this.runIfProject(({engine}) => engine.restart())}
 
     async newProject() {
@@ -670,9 +694,13 @@ ${String(detail)}`,
                 } else {
                     this.timeline.clips.count.setValue(3)
                 }
+                lifeTime.own({terminate: () => this.#trial.ifSome(trial => trial.fail(new Error("Project changed")))})
                 const markReady = (worklet: EngineWorklet): void => {
                     worklet.isReady().then(() => {
-                        if (this.engine.worklet.contains(worklet)) {this.#playbackReady.setValue(true)}
+                        if (this.engine.worklet.contains(worklet)) {
+                            this.#playbackReady.setValue(true)
+                            this.#trial.ifSome(trial => trial.ready())
+                        }
                     }).catch(console.warn)
                 }
                 const recovery = AudioHealth.recovery()
@@ -713,6 +741,16 @@ ${String(detail)}`,
                         if (!import.meta.env.DEV) {this.switchScreen(restartState.screen)}
                     },
                     failedToStart: event => {
+                        if (this.#trial.nonEmpty()) {
+                            this.#trial.unwrap().fail(event)
+                            window.setTimeout(() => {
+                                if (!this.#projectProfileService.getValue().contains(profile) || this.engine.worklet.nonEmpty()) {return}
+                                const restored = tryCatch(() => project.startAudioWorklet(restart, {}))
+                                if (restored.status === "success") {restart.load?.(restored.value)}
+                                else {this.#showAudioEngineFailure("startup", restored.error).catch(console.error)}
+                            }, 0)
+                            return
+                        }
                         WasmEngine.probe(this.audioContext)
                             .catch(reason => console.warn("[openDAW audio] Worklet probe failed", reason))
                         this.#showAudioEngineFailure("startup", event).catch(console.error)

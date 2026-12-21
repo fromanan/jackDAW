@@ -13,6 +13,7 @@ import {AudioHealth} from "./AudioHealth"
 const className = Html.adoptStyleSheet(css, "AudioPerformance")
 
 export namespace AudioPerformance {
+    const lease = {next: 0}
     type Stats = ReturnType<typeof AudioOutputDiagnostics.playback>
     type Entry = ReturnType<typeof capture>
     const history: Array<Entry> = []
@@ -40,7 +41,12 @@ export namespace AudioPerformance {
         }
         const entry = capture(service, stats, health)
         if (import.meta.env.DEV && (entry.playing || entry.recording || service.screenRecorder.recording.getValue())) {
-            import.meta.hot?.send("jackdaw:playing", true)
+            if (performance.now() >= lease.next) {
+                lease.next = performance.now() + 1200
+                void fetch("/__opendaw-playing", {method: "POST"}).then(response => {
+                    if (!response.ok) {console.warn("Playback lease unavailable", response.status)}
+                }).catch(console.warn)
+            }
         }
         const previous = history.at(-1)
         if (isNotNull(health)) {

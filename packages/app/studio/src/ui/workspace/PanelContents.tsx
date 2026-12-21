@@ -1,4 +1,4 @@
-import {Func, Lifecycle, Maps, Provider} from "@opendaw/lib-std"
+import {Func, Lifecycle, Maps, Provider, Terminator} from "@opendaw/lib-std"
 import {JsxValue} from "@opendaw/lib-jsx"
 import {PanelType} from "@/ui/workspace/PanelType.ts"
 import {PanelContent} from "@/ui/workspace/PanelContent.tsx"
@@ -40,11 +40,18 @@ export class PanelContents {
 
     releasePopouts(): void {this.#contents.forEach(content => content.releasePopout())}
 
-    refresh(factory: PanelContentFactory, types: ReadonlySet<PanelType>): void {
+    async refresh(factory: PanelContentFactory, types: ReadonlySet<PanelType>, valid: Provider<boolean>): Promise<void> {
+        const scope = new Terminator()
+        const selected = Array.from(this.#contents).filter(([type]) => types.size === 0 || types.has(type))
+        const results = await Promise.allSettled(selected.map(([, content]) => content.prepare(factory, scope, valid)))
+        const failed = results.find(result => result.status === "rejected")
+        if (failed?.status === "rejected" || !valid()) {
+            scope.terminate()
+            if (failed?.status === "rejected") {throw failed.reason}
+            return
+        }
         this.#factory.create = factory.create
-        this.#contents.forEach((content, type) => {
-            if (types.size === 0 || types.has(type)) {content.refresh()}
-        })
+        results.forEach(result => {if (result.status === "fulfilled") {result.value()}})
     }
 
     get factory(): PanelContentFactory {return this.#factory}

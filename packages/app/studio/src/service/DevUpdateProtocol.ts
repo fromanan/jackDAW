@@ -7,6 +7,7 @@ export namespace DevUpdateProtocol {
         ManifestoPage: ["/src/ui/pages/ManifestoPage.tsx", "/src/ui/pages/ManifestoPage.sass", "/public/manifesto.md"],
         WclapNames: ["/src/service/WclapNames.ts"]
     } as const
+    export const EventsRoute = "/__opendaw-dev-events"
     export const RevisionRoute = "/__opendaw-dev-revision"
     export const RevisionQuery = "opendaw-revision"
     export const BaselineMeta = "opendaw-dev-revision"
