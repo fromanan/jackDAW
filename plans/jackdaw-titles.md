@@ -8,3 +8,5 @@ Use JackDAW throughout studio copy, preserving URLs, script globals, asset keys 
 Set ProjectName in packages/app/studio/src/Branding.ts. The browser title preserves the casing of ProjectName and appends Studio. Use letters, numbers, spaces, dots or hyphens, starting with a letter or number. Restart Vite after edits so the HTML and UI agree. For Docker, run docker compose exec jackdaw rebuild from .docker/jackdaw.
 
 Verify the main page, popout, MIDI test and authentication callback serve resolved titles. Check the startup message, menu, starter script and notepad for unresolved placeholders.
+
+Follow the active profile and its metadata for the browser tab. Verify a new project shows “JackDAW Studio | Untitled” until first save. Save, rename, switch projects, and close to confirm the title follows the active name and returns to “JackDAW Studio” on the dashboard.
