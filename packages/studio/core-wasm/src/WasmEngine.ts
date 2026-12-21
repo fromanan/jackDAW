@@ -112,6 +112,8 @@ export namespace WasmEngine {
                 {engineModule, deviceModules, deviceBoxTypes, composites, effectComposites}
             return {
                 processorName: processor.name,
+                playbackWorkerUrl: processor.name === WASM_ENGINE_PROCESSOR_NAME ? urls.processorUrl
+                    : urls.processorUrl + (urls.processorUrl.includes("?") ? "&" : "?") + "opendawProcessor=" + processor.name,
                 attachment,
                 connectSync: (messenger: Messenger, project: Project): Terminable => connectSync(messenger, project),
                 recordSampleLoad: (event: SampleLoadEvent): void => history.recordSample(event)
