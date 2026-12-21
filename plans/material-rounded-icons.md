@@ -9,3 +9,9 @@ Compare symbol IDs and order with the previous library. Render each replacement 
 Use GitHub, Instagram, LinkedIn and DirectionsRunRounded paths from the same MUI release. Keep WebCLAP identical to the paths in packages/app/manual/public/webclap.svg. Center the mark on a square canvas with padding. Adjust specialist view boxes around the painted bounds, including filter and Signalsmith strokes. Leave cursor hotspots unchanged.
 
 Render the remaining 124 symbols at the same five sizes and check the painted bounds in an expanded viewport for overflow. Compare WebCLAP path data directly with the manual asset.
+
+## Small controls
+
+Use Material Rounded paths for waveform, mixing, vinyl, meter, EQ, bus, generator, audio device, cloud, embedded window, pad grid and cable. Reduce instrument drawings, tape reel, dial and wave folding to distinct silhouettes. Reuse the waveform in sample rows. Set menu glyphs to 16px with 3px side margins to avoid fractional sizing at default zoom.
+
+Compare the old and new drawings side by side. Check menu headers, commands and sliders for aligned labels, then verify sample names and waveform icons remain visible together.

@@ -21,7 +21,7 @@ export const HeaderMenuDataElement = ({data}: { data: HeaderMenuData }) => (
     <div className={Html.buildClassList("header")}
          style={{"--color": data?.color?.toString() ?? Colors.gray.toString()}}>
         <div className="icon-space"/>
-        {data.icon && <Icon symbol={data.icon} style={{margin: "0 0.25em", fontSize: "1.25em"}}/>}
+        {data.icon && <Icon symbol={data.icon} className="menu-icon"/>}
         <div className="label">{data.label}</div>
         <div className="shortcut"/>
     </div>
@@ -32,7 +32,7 @@ export const DefaultMenuDataElement = ({data}: { data: DefaultMenuData }) => (
         <svg classList="check-icon" viewBox="0 0 12 12">
             <path d="M2 7L5 10L10 3"/>
         </svg>
-        {data.icon && <Icon symbol={data.icon} style={{margin: "0 0.25em", fontSize: "1.25em"}}/>}
+        {data.icon && <Icon symbol={data.icon} className="menu-icon"/>}
         <div className="label">{data.label}</div>
         <div className="shortcut">{[...data.shortcut ?? []].map(s => <span>{s}</span>)}</div>
         <svg classList="children-icon" viewBox="0 0 12 12">
@@ -56,7 +56,7 @@ export const ValueSliderMenuDataElement = (
     return (
         <div className="input-value"
              style={{"--color": color?.toString() ?? Colors.gray.toString()}}>
-            <Icon symbol={icon} style={{margin: "0 0.25em", fontSize: "1.25em"}}/>
+            <Icon symbol={icon} className="menu-icon"/>
             <div className="name">{name}</div>
             <input type="range" min="0" max="1" step="any" data-close-on-blur onInit={element => {
                 element.oninput = () => model.setValue(valueMapping.y(element.valueAsNumber))

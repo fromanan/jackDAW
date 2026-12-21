@@ -17,7 +17,7 @@ import {Promises} from "@opendaw/lib-runtime"
 import {DragAndDrop} from "@/ui/DragAndDrop"
 import {ChopTrigger} from "@/ui/devices/instruments/PlayfieldDeviceEditor/ChopTrigger"
 import {StudioService} from "@/service/StudioService"
-import {WaveformIcon} from "@/ui/browse/WaveformIcon"
+import {Icon} from "@/ui/components/Icon"
 
 const className = Html.adoptStyleSheet(css, "Sample")
 
@@ -92,7 +92,7 @@ export const SampleView = ({
                      }),
                      Events.subscribeDblDwn(element, () => playback.toggle(sample.uuid))
                  )}>
-                <span className="name"><WaveformIcon/>{name}</span>
+                <span className="name"><Icon symbol={IconSymbol.Waveform} className="waveform"/>{name}</span>
                 <span className="right">{bpm > 0 ? bpm.toFixed(1) : "-"}</span>
                 <span className="right">{duration < 0.1 ? "< 0.1" : duration.toFixed(1)}</span>
             </div>
