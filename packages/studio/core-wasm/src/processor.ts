@@ -8,7 +8,7 @@
 // honest no-ops for now — the transport state simply never reports them active.
 import "./worklet-scope" // MUST be first: shims `self`/`location` for inlined worker glue
 import {RenderView} from "./RenderView"
-import {Exec, int, Nullable, panic, SyncStream, Terminable, Terminator, tryCatch, UUID} from "@opendaw/lib-std"
+import {Exec, int, isDefined, Nullable, panic, SyncStream, Terminable, Terminator, tryCatch, UUID} from "@opendaw/lib-std"
 import {AudioAnalyser, AudioData, LowBandAnalyser, PcmData, ppqn, QuantumClock, RenderQuantum} from "@opendaw/lib-dsp"
 import {Communicator, Messenger} from "@opendaw/lib-runtime"
 import {Address} from "@opendaw/lib-box"
@@ -68,6 +68,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
     readonly #chLeftView = new RenderView()
     readonly #chRightView = new RenderView()
     readonly #stagingView = new RenderView()
+    readonly #monitorViews: ReadonlyArray<RenderView>
     readonly #memory: WebAssembly.Memory
     readonly #fetchSample: boolean
     readonly #engine: EngineExports
@@ -120,6 +121,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
 
     constructor({processorOptions}: {processorOptions: EngineProcessorAttachment} & AudioNodeOptions) {
         super()
+        this.#monitorViews = Array.from({length: MonitorChannels}, () => new RenderView())
         const {syncStreamBuffer, controlFlagsBuffer, hrClockBuffer, variant} = processorOptions
         this.#fetchSample = processorOptions.fetchSample === true
         const {engineModule, deviceModules, deviceBoxTypes, composites, effectComposites} = variant as WasmEngineAttachment
@@ -476,11 +478,14 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         takeNotices(engine, this.#memory).forEach(notice => this.#engineToClient.notice(notice))
         if (monitoring.length > 0 && monitorOutput !== undefined) {
             const outputPtr = engine.monitor_output_ptr()
-            const staged = new Float32Array(this.#memory.buffer, outputPtr, MonitorChannels * RenderQuantum)
+            const memory = this.#memory.buffer
             for (const {channels} of monitoring) {
                 for (const channel of channels) {
                     const target = monitorOutput[channel]
-                    if (target !== undefined && channel < MonitorChannels) {target.set(staged.subarray(channel * RenderQuantum, (channel + 1) * RenderQuantum))}
+                    if (isDefined(target) && channel >= 0 && channel < MonitorChannels) {
+                        const offset = outputPtr + channel * RenderQuantum * Float32Array.BYTES_PER_ELEMENT
+                        target.set(this.#monitorViews[channel].get(memory, offset, RenderQuantum))
+                    }
                 }
             }
         }
