@@ -1,3 +1,4 @@
+import {AgentLibraryServer} from "./dev/AgentLibraryServer"
 import {Branding} from "./src/Branding"
 import {readdirSync, readFileSync, statSync, writeFileSync} from "fs"
 import {extname, isAbsolute, resolve} from "path"
@@ -117,6 +118,7 @@ export default defineConfig(({command}) => {
             }
         },
         plugins: [
+            AgentLibraryServer.plugin,
             {
                 name: "studio-branding",
                 transformIndexHtml: {order: "pre", handler: html => Branding.render(html)}

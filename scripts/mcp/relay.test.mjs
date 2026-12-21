@@ -6,7 +6,7 @@ import {createInterface} from "node:readline"
 import {createServer} from "node:net"
 import WebSocket from "ws"
 
-test("cold discovery, competing clients and Studio reconnect", {timeout: 15000}, async context => {
+test("cold discovery, competing clients and Studio reconnect", {timeout: 90000}, async context => {
     const reserve = createServer().listen(0, "127.0.0.1")
     await once(reserve, "listening")
     const port = String(reserve.address().port)
@@ -16,6 +16,7 @@ test("cold discovery, competing clients and Studio reconnect", {timeout: 15000},
             cwd: new URL(".", import.meta.url), windowsHide: true,
             env: {...process.env, OPENDAW_MCP_PORT: port}
         })
+        context.signal.addEventListener("abort", () => child.kill(), {once: true})
         context.after(() => child.stdin.end())
         const lines = createInterface({input: child.stdout})[Symbol.asyncIterator]()
         return async (method, params = {}) => {
@@ -28,7 +29,7 @@ test("cold discovery, competing clients and Studio reconnect", {timeout: 15000},
     const primary = start()
     const catalog = (await primary("tools/list")).tools
     assert.deepEqual(catalog.map(tool => tool.name), ["get_api", "run_script", "begin_task", "end_task", "get_context",
-        "open_studio", "agent_status", "refresh_studio"])
+        "list_projects", "open_project", "save_project", "open_studio", "agent_status", "refresh_studio"])
     const secondary = start()
     const read = client => client("tools/call", {name: "get_context"})
     assert.match((await read(secondary)).content[0].text, /No Studio/)

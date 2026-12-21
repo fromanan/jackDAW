@@ -21,6 +21,7 @@ import {StudioService} from "@/service/StudioService"
 import {StudioScriptHost} from "@/script/StudioScriptHost"
 import {AgentTask} from "@/script/AgentTask"
 import {AgentTaskDialog} from "@/script/AgentTaskDialog"
+import {AgentProjects} from "./AgentProjects"
 import {AgentLaunch} from "./AgentLaunch"
 import {AgentResume} from "./AgentResume"
 import {AgentTexts} from "@/script/AgentTexts"
@@ -89,6 +90,7 @@ export class AgentConnection {
     static readonly CancelledMessage = "The user cancelled. Stop and report what you did so far."
 
     readonly #service: StudioService
+    readonly #projects: AgentProjects
     readonly #state: DefaultObservableValue<AgentConnectionState>
     readonly #mode: DefaultObservableValue<AgentRelayMode>
     readonly #token: MutableObservableOption<AgentToken>
@@ -105,6 +107,7 @@ export class AgentConnection {
 
     constructor(service: StudioService) {
         this.#service = service
+        this.#projects = new AgentProjects(service)
         this.#state = new DefaultObservableValue<AgentConnectionState>("off")
         this.#mode = new DefaultObservableValue<AgentRelayMode>(readStorage(AgentConnection.ModeKey) === "local" ? "local" : "server")
         this.#token = new MutableObservableOption<AgentToken>()
@@ -222,6 +225,22 @@ export class AgentConnection {
         }
         if (name !== "begin_task" && name !== "end_task" && !this.#cancelled && this.#task.isEmpty()) {
             this.#beginTask(AgentConnection.ReadingTitle)
+        }
+        if (["list_projects", "open_project", "save_project"].includes(name)) {
+            if (!import.meta.env.DEV || this.#mode.getValue() !== "local" || this.#cancelled) {
+                return failure("Saved projects require an active local agent.")
+            }
+            if (this.#running > 1) {return failure("Wait for the other project operation to finish.")}
+            this.#countCall()
+            const {AgentLibrary} = await import("./AgentLibrary")
+            if (name === "list_projects") {return ok(JSON.stringify(await AgentLibrary.list()))}
+            const id = argumentOf(args, "id")
+            if (name === "save_project") {
+                return typeof id === "string" ? ok(await this.#projects.save(id)) : failure("Expected project ID.")
+            }
+            const title = argumentOf(args, "name")
+            if (typeof title !== "string") {return failure("Expected exact project name.")}
+            return ok(await this.#projects.open(title, typeof id === "string" ? id : undefined))
         }
         switch (name) {
             case "get_api": {

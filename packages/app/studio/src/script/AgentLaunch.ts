@@ -18,7 +18,10 @@ export namespace AgentLaunch {
             const socket = new WebSocket(url + "/launch")
             socket.onopen = () => socket.send(ticket)
             socket.onmessage = event => {
-                if (event.data === "approved") {approve()}
+                if (event.data === "approved") {
+                    localStorage.setItem("jackdaw.agent.background", "1")
+                    approve()
+                }
             }
             socket.onerror = () => console.warn("Could not verify the background Studio request")
         })

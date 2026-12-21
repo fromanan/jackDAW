@@ -77,6 +77,16 @@ export class ProjectProfileService {
         return this.#profile.subscribe(observer)
     }
 
+    async publishSaved(profile: ProjectProfile): Promise<void> {
+        if (!import.meta.env.DEV) {return}
+        const result = await Promises.tryCatch(import("@/script/AgentLibrary")
+            .then(({AgentLibrary}) => AgentLibrary.publish(profile.uuid)))
+        if (result.status === "rejected") {
+            console.warn("Local project sync failed", result.error)
+            RuntimeNotifier.notify({message: "Saved locally. Agent copy could not sync.", icon: "Warning"})
+        }
+    }
+
     async save(): Promise<boolean> {
         return this.#profile.mapOr(async profile => {
             if (!profile.saved()) {return this.#saveAs(profile)}
@@ -92,6 +102,7 @@ export class ProjectProfileService {
             }
             if (!this.#profile.contains(profile)) {return false}
             this.#discardSavedDraft(profile)
+            await this.publishSaved(profile)
             RuntimeNotifier.notify({message: "Save successful", icon: "Checkbox"})
             return true
         }, () => Promise.resolve(true))
@@ -137,6 +148,7 @@ export class ProjectProfileService {
         } else {
             this.#discardSavedDraft(profile)
         }
+        await this.publishSaved(optProfile.unwrapOrElse(profile))
         RuntimeNotifier.notify({message: "Save successful", icon: "Checkbox"})
         return true
     }

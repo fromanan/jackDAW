@@ -617,6 +617,7 @@ ${String(detail)}`,
                     profile.autosave(canAutosave)
                         .then(saved => {
                             if (!saved) {return}
+                            void this.#projectProfileService.publishSaved(profile)
                             autosaveFailed = false
                             if (import.meta.env.DEV && this.#projectProfileService.getValue().contains(profile)
                                 && !profile.hasUnsavedChanges()) {

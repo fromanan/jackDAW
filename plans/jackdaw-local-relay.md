@@ -23,3 +23,9 @@ Test with an isolated temporary browser profile, a loopback fault proxy and a se
 Use one locally enabled open_studio tool. The listener serializes launches, reuses an attached Studio, waits for the development entry module, and starts an isolated background Edge profile. Validate a short-lived ticket once at the relay before entering the normal opted-in local connection path. Keep normal browser tabs and remote relay settings unchanged.
 
 Acceptance uses a fresh Codex client with no Studio socket. Open, poll for a connection, read the dashboard, and verify a repeated request reuses it. Close only the empty test instance. Confirm disconnection, issue two launch requests, verify one new browser and a new connection ID, and read the empty dashboard again. Check a disabled launch and peer forwarding with node --test scripts/mcp/relay.test.mjs.
+
+### Saved library acceptance
+
+Mirror saved graphs into an opt-in local Docker volume by UUID. Compare revisions before accepting changes from either side and retain the preceding snapshot. Publish browser saves and reconcile on startup under the project write lock. Keep the dedicated agent profile separate.
+
+Exercise duplicate names and stale saves in tests. For the browser round trip, save a disposable project, close the source browser, open by name from a second profile via Codex, add a MIDI note and save. Restart the source profile and check the note identity, pitch, duration and cleared pending flag. Keep real projects read-only during verification.

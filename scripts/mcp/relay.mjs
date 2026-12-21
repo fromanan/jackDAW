@@ -63,6 +63,12 @@ const catalog = [
     ]
 
 const controls = [
+    {name: "list_projects", description: "List locally shared saved project names, IDs and revisions.",
+        inputSchema: {type: "object", properties: {}}},
+    {name: "open_project", description: "Open the exact saved name for editing. Supply id for duplicates. Check get_context. Save explicitly with save_project after run_script. Browser-only media may be unavailable.",
+        inputSchema: {type: "object", properties: {name: {type: "string"}, id: {type: "string"}}, required: ["name"]}},
+    {name: "save_project", description: "Commit edits to the revision opened by open_project. Requires that project's id. Changes sync on next source browser startup. Never replay an uncertain save.",
+        inputSchema: {type: "object", properties: {id: {type: "string"}}, required: ["id"]}},
     {name: "open_studio", description: "Reuse the connected Studio or start a separate background Jackdaw workspace on this enabled PC. Poll agent_status, then check get_context before editing. Never assumes a project.",
         inputSchema: {type: "object", properties: {}, additionalProperties: false}},
     {name: "agent_status", description: "Check relay, local development server and Studio connection without opening a task.",

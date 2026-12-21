@@ -47,3 +47,9 @@ The user-level Codex registration applies across workspaces. Clients share one S
 The relay retries listener ownership and Studio retries socket loss. No refresh call can open a closed browser or restart Docker.
 
 On localhost and 127.0.0.1, opted-in development tabs install a network-only recovery worker. It does not cache music, scripts or app responses. During a rebuild a failed workspace reload can wait for the development revision endpoint and reload again. The same tab can retry a failed entry module before the workspace appears. Keep the original tab open. Browser first visits, hard reloads bypassing service workers, disabled site storage and a conflicting root worker cannot rely on this fallback. If a tab was already on a browser error page before the fix was installed, reload it once after the server returns.
+
+### Saved projects in local development
+
+After the owner authorizes the whole local library, enable it with `docker exec jackdaw-jackdaw-1 touch /work/control/agent-library-enabled`. Load Studio once in the browser profile and origin holding the library. Each source browser using this enabled server can publish saved projects and read the shared collection. Keep the server local. Removing the marker disables access and leaves the volume intact.
+
+Use open_studio if disconnected, begin_task, list_projects, then open_project with the exact name and an id if ambiguous. Verify the returned project before editing. Call save_project with that id before end_task. Check pendingBrowserSync until the original browser next starts Studio. Reload an already open source tab only after saving local work. On conflict preserve both versions and compare them before editing again. Only project structure and metadata travel with the snapshot. Browser-local audio and plugins may be unavailable.

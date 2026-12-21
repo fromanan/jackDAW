@@ -106,6 +106,10 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     } else {
         await Workers.install(workersUrl)
     }
+    if (import.meta.env.DEV) {
+        await import("@/script/AgentLibrary").then(({AgentLibrary}) => AgentLibrary.install())
+            .catch(error => console.warn("Saved project sync unavailable", error))
+    }
     const audioModulesReady = Promises.tryCatch(Promise.all([
         AudioWorklets.createFor(context),
         firstWorkspacePaint.then(() => WasmEngine.ensureReady(context))
