@@ -6,6 +6,7 @@ type PageApi = {
     sample_stream_open(handle: number, frames: number, channels: number, rate: number, slots: number): number
     sample_stream_pointer(handle: number): number
     sample_stream_resize(handle: number, slots: number): number
+    sample_stream_stage?(handle: number, page: number): number
     sample_stream_promote(handle: number): number
 }
 
@@ -44,7 +45,8 @@ export class SampleStreamReader {
             }
         }
         const reader = new SampleStreamReader(
-            {sample_stream_open, sample_stream_pointer, sample_stream_resize, sample_stream_promote},
+            {sample_stream_open, sample_stream_pointer, sample_stream_resize, sample_stream_promote,
+                sample_stream_stage: engine.sample_stream_stage},
             memory, handle, source, report, active)
         active.add(reader)
     }
@@ -135,6 +137,7 @@ export class SampleStreamReader {
     }
 
     #failPromotion(reason: string): void {
+        this.api.sample_stream_stage?.(this.handle, -1)
         this.#promotionState = "failed"
         this.#promotion = new Float32Array(0)
         this.report(reason)
@@ -159,7 +162,18 @@ export class SampleStreamReader {
         if (!promoting) {return}
         const numberOfFrames = this.#numberOfFrames
         const numberOfChannels = this.#numberOfChannels
-        if (this.#next === 0) {
+        const stage = this.api.sample_stream_stage
+        if (isDefined(stage)) {
+            const address = stage(this.handle, this.#next) >>> 0
+            if (address === 0) {return this.#failPromotion("Sample does not fit in resident memory")}
+            const bytes = numberOfFrames * numberOfChannels * Float32Array.BYTES_PER_ELEMENT
+            if (address % Float32Array.BYTES_PER_ELEMENT !== 0 || address + bytes > this.memory.buffer.byteLength) {
+                return this.#failPromotion("Invalid resident sample allocation")
+            }
+            if (this.#promotion.buffer !== this.memory.buffer || this.#promotion.byteOffset !== address) {
+                this.#promotion = new Float32Array(this.memory.buffer, address, numberOfChannels * numberOfFrames)
+            }
+        } else if (this.#next === 0) {
             const storage = tryCatch(() => new Float32Array(numberOfChannels * numberOfFrames))
             if (storage.status === "failure") {return this.#failPromotion(String(storage.error))}
             this.#promotion = storage.value
@@ -174,8 +188,8 @@ export class SampleStreamReader {
             return
         }
         const address = this.api.sample_stream_promote(this.handle) >>> 0
-        if (address > 0) {new Float32Array(this.memory.buffer, address, this.#promotion.length).set(this.#promotion)}
-        else {return this.#failPromotion("Sample does not fit in resident memory")}
+        if (address === 0) {return this.#failPromotion("Sample does not fit in resident memory")}
+        if (!isDefined(stage)) {new Float32Array(this.memory.buffer, address, this.#promotion.length).set(this.#promotion)}
         this.#close()
     }
 

@@ -67,12 +67,12 @@ impl Engine {
         let sample_changed_index = reg.sample_changed_index;
         let mut subs = Vec::new();
         for child in self.collection_children(device_uuid, hub_field) {
-            resolve_and_deliver_sample(&self.graph, child, &[SAMPLE_FILE_KEY], sample_changed_index, state_ptr, declaration_index_in(&self.graph, child));
+            resolve_and_deliver_sample::<true>(&self.graph, child, &[SAMPLE_FILE_KEY], sample_changed_index, state_ptr, declaration_index_in(&self.graph, child));
             // the index is read at delivery: a reordered @sample re-numbers its child, its file is delivered again
             for key in [SAMPLE_FILE_KEY, DECL_INDEX_KEY] {
                 subs.push(self.graph.subscribe_vertex(Propagation::This, Address::of(child, vec![key]),
                     Box::new(move |graph, _update| {
-                        resolve_and_deliver_sample(graph, child, &[SAMPLE_FILE_KEY], sample_changed_index, state_ptr, declaration_index_in(graph, child));
+                        resolve_and_deliver_sample::<true>(graph, child, &[SAMPLE_FILE_KEY], sample_changed_index, state_ptr, declaration_index_in(graph, child));
                     })));
             }
         }

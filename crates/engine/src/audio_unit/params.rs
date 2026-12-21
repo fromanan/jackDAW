@@ -82,10 +82,12 @@ pub(crate) fn refresh_params(handles: &[ParamHandle], reg: DeviceReg, state_ptr:
 /// handle when the `file` pointer targets an `AudioFileBox` (the frames are requested through `SAMPLES`), or
 /// "unbound" (`present = 0`) when the pointer has no target (cleared). Touches `SAMPLES` (its own cell) and the
 /// device, never `&mut Engine`, so it is safe from a transaction observer.
-pub(crate) fn resolve_and_deliver_sample(graph: &BoxGraph, device_uuid: Uuid, path: &[u16], sample_changed_index: u32, state_ptr: u32, id: u32) {
+pub(crate) fn resolve_and_deliver_sample<const FLOAT_READER: bool>(graph: &BoxGraph, device_uuid: Uuid, path: &[u16], sample_changed_index: u32, state_ptr: u32, id: u32) {
     match graph.target_of(&Address::of(device_uuid, path.to_vec())) {
         Some(target) => {
-            let handle = unsafe { SAMPLES.get() }.request(target.uuid);
+            let samples = unsafe { SAMPLES.get() };
+            let handle = samples.request(target.uuid);
+            if FLOAT_READER {samples.prepare_floats(handle);}
             call_device_sample_changed(sample_changed_index, state_ptr, id, handle, 1);
         }
         None => call_device_sample_changed(sample_changed_index, state_ptr, id, 0, 0)
@@ -555,11 +557,11 @@ impl Engine {
         for (index, path) in paths.iter().enumerate() {
             let id = index as u32;
             let sample_changed_index = reg.sample_changed_index;
-            resolve_and_deliver_sample(&self.graph, device_uuid, path, sample_changed_index, state_ptr, id);
+            resolve_and_deliver_sample::<false>(&self.graph, device_uuid, path, sample_changed_index, state_ptr, id);
             let owned_path = path.clone();
             let sub = self.graph.subscribe_vertex(Propagation::This, Address::of(device_uuid, path.clone()),
                 Box::new(move |graph, _update| {
-                    resolve_and_deliver_sample(graph, device_uuid, &owned_path, sample_changed_index, state_ptr, id);
+                    resolve_and_deliver_sample::<false>(graph, device_uuid, &owned_path, sample_changed_index, state_ptr, id);
                 }));
             subs.push(sub);
         }

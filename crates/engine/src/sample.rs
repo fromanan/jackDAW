@@ -27,6 +27,7 @@ struct Slot {
     stream: Vec<core::cell::Cell<u32>>,
     storage: Vec<u8>, // planar PCM in `format`; empty until `allocate`
     floats: Vec<f32>, // the float copy of 16 bit frames, built once a reader that needs floats asks
+    float_reader: bool,
     format: u32,
     frame_count: u32,
     channel_count: u32,
@@ -109,6 +110,23 @@ impl SampleResource {
         self.float_budget = values;
     }
 
+    pub(crate) fn prepare_floats(&mut self, handle: u32) {
+        if let Some(slot) = self.slot_mut(handle) {
+            slot.float_reader = true;
+            Self::reserve_floats(slot);
+        }
+    }
+
+    fn reserve_floats(slot: &mut Slot) {
+        if slot.float_reader && slot.state == State::Ready && slot.format == abi::SAMPLE_FORMAT_I16 {
+            let total = slot.frame_count as usize * slot.channel_count as usize;
+            if slot.floats.capacity() < total {
+                // An exhausted heap leaves the reader pending until a rebind or offline retry.
+                let _ = slot.floats.try_reserve_exact(total - slot.floats.len());
+            }
+        }
+    }
+
     /// As `resolve` with f32 frames: a 16 bit sample resolves once its shared float copy is complete.
     pub fn resolve_floats(&mut self, handle: u32) -> Option<SampleRef> {
         let at_once = self.float_budget == usize::MAX;
@@ -123,6 +141,7 @@ impl SampleResource {
         let total = slot.frame_count as usize * slot.channel_count as usize;
         if slot.format == abi::SAMPLE_FORMAT_I16 {
             if slot.floats.capacity() < total {
+                if slot.float_reader && !at_once {return None;}
                 slot.floats.try_reserve_exact(total - slot.floats.len()).ok()?;
             }
             if slot.floats.len() < total {
@@ -186,7 +205,7 @@ impl SampleResource {
         if let Some(handle) = self.handle_of(uuid) {
             return handle;
         }
-        let slot = Slot {uuid, stream: Vec::new(), storage: Vec::new(), floats: Vec::new(), format: abi::SAMPLE_FORMAT_F32, frame_count: 0, channel_count: 0, sample_rate: 0.0, state: State::Requested};
+        let slot = Slot {uuid, stream: Vec::new(), storage: Vec::new(), floats: Vec::new(), float_reader: false, format: abi::SAMPLE_FORMAT_F32, frame_count: 0, channel_count: 0, sample_rate: 0.0, state: State::Requested};
         let index = match self.free_indices.pop() {
             Some(index) => {
                 self.entries[index as usize].slot = Some(slot);
@@ -279,6 +298,7 @@ impl SampleResource {
             slot.channel_count = channel_count;
             slot.sample_rate = sample_rate;
             slot.state = State::Ready;
+            Self::reserve_floats(slot);
         }
     }
 
@@ -348,12 +368,42 @@ impl SampleResource {
         slot.stream.as_ptr() as u32
     }
 
+    fn stage_page(&mut self, handle: u32, page: u32) -> u32 {
+        let Some(slot) = self.slot_mut(handle) else {return 0};
+        if slot.format != abi::SAMPLE_FORMAT_STREAM || slot.stream.is_empty() {return 0;}
+        if page == u32::MAX {
+            slot.storage = Vec::new();
+            return 0;
+        }
+        let frames = slot.frame_count as usize;
+        if page as usize >= frames.div_ceil(abi::stream::PAGE) {return 0;}
+        let Some(bytes) = frames.checked_mul(slot.channel_count as usize * 4) else {return 0};
+        let start = page as usize * abi::stream::PAGE * 4;
+        if start != slot.storage.len() {return 0;}
+        if start == 0 && slot.storage.try_reserve_exact(bytes).is_err() {return 0;}
+        let plane = frames * 4;
+        let count = (plane - start).min(abi::stream::PAGE * 4);
+        let spare = slot.storage.spare_capacity_mut();
+        spare[..count].fill(core::mem::MaybeUninit::new(0));
+        if slot.channel_count == 2 {
+            spare[plane..plane + count].fill(core::mem::MaybeUninit::new(0));
+        }
+        let end = start + count;
+        // SAFETY: pages initialize matching ranges in both planes in order, without reallocating.
+        unsafe {slot.storage.set_len(if end == plane {bytes} else {end});}
+        slot.storage.as_mut_ptr() as u32
+    }
+
     fn promote(&mut self, handle: u32) -> u32 {
         let Some(slot) = self.slot_mut(handle) else {return 0};
-        if slot.format != abi::SAMPLE_FORMAT_STREAM {return 0;}
+        if slot.format != abi::SAMPLE_FORMAT_STREAM || slot.stream.is_empty() {return 0;}
         let Some(bytes) = (slot.frame_count as usize).checked_mul(slot.channel_count as usize * 4) else {return 0};
-        let Some(storage) = try_filled(bytes, 0u8) else {return 0};
-        slot.storage = storage;
+        if slot.storage.is_empty() {
+            let Some(storage) = try_filled(bytes, 0u8) else {return 0};
+            slot.storage = storage;
+        } else if slot.storage.len() != bytes {
+            return 0;
+        }
         slot.stream = Vec::new();
         slot.format = abi::SAMPLE_FORMAT_F32;
         slot.storage.as_ptr() as u32
@@ -395,6 +445,11 @@ pub extern "C" fn sample_stream_resize(handle: u32, slots: u32) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn sample_stream_stage(handle: u32, page: u32) -> u32 {
+    unsafe {crate::SAMPLES.get()}.stage_page(handle, page)
+}
+
+#[no_mangle]
 pub extern "C" fn sample_stream_promote(handle: u32) -> u32 {
     unsafe {crate::SAMPLES.get()}.promote(handle)
 }
@@ -402,6 +457,38 @@ pub extern "C" fn sample_stream_promote(handle: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::SampleResource;
+
+    #[test]
+    fn staged_stream_keeps_playing_and_commits_only_complete_planes() {
+        let mut table = SampleResource::new();
+        let handle = table.request(uuid(88));
+        let frames = abi::stream::PAGE + 1;
+        table.stream(handle, frames as u32, 2, 48000.0, 6);
+        assert_eq!(table.stage_page(handle, 1), 0);
+        let base = table.stage_page(handle, 0);
+        assert_ne!(base, 0);
+        assert_eq!(table.stage_page(handle, 0), 0);
+        assert_eq!(table.promote(handle), 0);
+        assert_eq!(table.resolve(handle).unwrap().format, abi::SAMPLE_FORMAT_STREAM);
+        assert_eq!(table.stage_page(handle, u32::MAX), 0);
+        assert_eq!(table.slot(handle).unwrap().storage.capacity(), 0);
+        let base = table.stage_page(handle, 0);
+        let storage = &mut table.slot_mut(handle).unwrap().storage;
+        storage[0] = 42;
+        storage.spare_capacity_mut()[4].write(99);
+        table.resize_stream(handle, 4);
+        assert_eq!(table.stage_page(handle, 1), base);
+        assert_eq!(table.promote(handle), base);
+        let storage = &table.slot(handle).unwrap().storage;
+        assert_eq!(storage.len(), frames * 8);
+        assert_eq!((storage[0], storage[frames * 4]), (42, 99));
+        assert_eq!(&storage[frames * 8 - 4..], &[0; 4]);
+        assert_eq!(table.resolve(handle).unwrap().format, abi::SAMPLE_FORMAT_F32);
+        assert_eq!(table.stage_page(handle, u32::MAX), 0);
+        assert_eq!(table.slot(handle).unwrap().storage.len(), frames * 8);
+        table.free(uuid(88));
+        assert_eq!(table.stage_page(handle, 0), 0);
+    }
 
     #[test]
     fn stream_respects_handle_generation_and_float_requests() {
@@ -600,6 +687,56 @@ mod tests {
         resource.convert_floats();
         assert_eq!(resource.conversions.capacity(), capacity);
         assert_eq!(resource.debug_counts(), (2, 2));
+    }
+
+    #[test]
+    fn bound_float_reader_reserves_during_load_and_converts_only_on_demand() {
+        let mut resource = SampleResource::new();
+        let handle = resource.request(uuid(61));
+        resource.prepare_floats(handle);
+        let values = vec![42; super::FLOAT_BUDGET + 10];
+        assert_eq!(sixteen_bit(&mut resource, 61, &values), handle);
+        let floats = resource.buffers(handle).1;
+        assert!(floats.capacity() >= values.len());
+        let ptr = floats.as_ptr();
+        resource.convert_floats();
+        assert!(resource.buffers(handle).1.is_empty());
+        assert!(resource.resolve_floats(handle).is_none());
+        resource.convert_floats();
+        assert_eq!(resource.buffers(handle).1.len(), super::FLOAT_BUDGET);
+        resource.convert_floats();
+        assert!(resource.resolve_floats(handle).is_some());
+        assert_eq!(resource.buffers(handle).1.as_ptr(), ptr);
+    }
+
+    #[test]
+    fn late_reader_reserves_once_and_recycled_samples_stay_compact() {
+        let mut resource = SampleResource::new();
+        let first = sixteen_bit(&mut resource, 62, &[4, 5, 6]);
+        assert_eq!(resource.buffers(first).1.capacity(), 0);
+        resource.prepare_floats(first);
+        assert!(resource.buffers(first).1.capacity() >= 3);
+        let ptr = resource.buffers(first).1.as_ptr();
+        resource.prepare_floats(first);
+        assert_eq!(resource.buffers(first).1.as_ptr(), ptr);
+        resource.free(uuid(62));
+        let next = sixteen_bit(&mut resource, 63, &[7, 8]);
+        resource.prepare_floats(first);
+        assert_eq!(resource.buffers(next).1.capacity(), 0);
+        assert!(resource.resolve_floats(next).is_none());
+        resource.convert_floats();
+        assert!(resource.resolve_floats(next).is_some());
+    }
+
+    #[test]
+    fn failed_prewarm_does_not_allocate_in_live_render_but_offline_can_retry() {
+        let mut resource = SampleResource::new();
+        let handle = sixteen_bit(&mut resource, 64, &[1, 2]);
+        resource.slot_mut(handle).unwrap().float_reader = true;
+        assert!(resource.resolve_floats(handle).is_none());
+        assert_eq!(resource.buffers(handle).1.capacity(), 0);
+        resource.set_float_budget(usize::MAX);
+        assert!(resource.resolve_floats(handle).is_some());
     }
 
     #[test]
